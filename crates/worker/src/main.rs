@@ -9,6 +9,8 @@ mod ai;
 mod avatars;
 mod booth;
 mod jobs;
+#[cfg(test)]
+mod main_tests;
 mod relink;
 
 use std::sync::Arc;
@@ -125,9 +127,25 @@ async fn execute(pool: &PgPool, booth: &Booth, id: i64, kind: &str, params: &Val
             .await?;
     }
     tx.commit().await?;
-    ctx.log(&format!("{status}: {}", summary.or(error).unwrap_or_default())).await?;
+    if let Err(e) = ctx.log(&format!("{status}: {}", summary.or(error).unwrap_or_default())).await {
+        eprintln!("job {id} {kind} log: {e:#}");
+    }
     println!("job {id} {kind} {status}");
     Ok(())
+}
+
+/// Frees the finished job's lane, or stops the daemon if the task panicked or failed to update the `jobs` row
+/// (leaving the row stuck in `'running'`, which `start` clears when the container restarts).
+fn reap_job(busy: &mut Vec<String>, done: Option<std::result::Result<Result<String>, tokio::task::JoinError>>) -> Result<()> {
+    match done {
+        Some(Ok(Ok(kind))) => {
+            busy.retain(|l| l != lane(&kind));
+            Ok(())
+        }
+        Some(Ok(Err(e))) => Err(e),
+        Some(Err(e)) => anyhow::bail!("job task failed: {e}"),
+        None => Ok(()),
+    }
 }
 
 /// Jobs in one lane run one at a time; lanes run side by side. Grouped by the outside service they load.
@@ -184,21 +202,16 @@ async fn daemon(pool: PgPool, booth: Arc<Booth>) -> Result<()> {
             busy.push(lane(&kind).to_owned());
             let (pool, booth) = (pool.clone(), booth.clone());
             running.spawn(async move {
-                if let Err(e) = execute(&pool, &booth, id, &kind, &params, true).await {
-                    eprintln!("job {id}: {e:#}");
-                }
-                kind
+                execute(&pool, &booth, id, &kind, &params, true)
+                    .await
+                    .with_context(|| format!("job {id} ({kind})"))?;
+                Ok(kind)
             });
             continue; // another lane may have work too
         }
         tokio::select! {
             done = running.join_next(), if !running.is_empty() => {
-                match done {
-                    Some(Ok(kind)) => busy.retain(|l| l != lane(&kind)),
-                    // a panicked job leaves its lane marked busy, so stop and let the container restart us
-                    Some(Err(e)) => anyhow::bail!("job task failed: {e}"),
-                    None => {}
-                }
+                reap_job(&mut busy, done)?;
             }
             _ = tokio::time::sleep(Duration::from_secs(5)) => {}
         }
@@ -228,44 +241,5 @@ async fn main() -> Result<()> {
         }
         Some("migrate") => Ok(()), // migrations already ran above
         Some(other) => anyhow::bail!("unknown command {other}; use `run`, `once <kind>` or `migrate`"),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[sqlx::test(migrations = "../core/migrations")]
-    #[ignore = "requires PostgreSQL with pgvector"]
-    async fn start_fails_jobs_left_running_and_queues_a_relink(pool: sqlx::PgPool) {
-        sqlx::raw_sql(
-            "insert into jobs (kind, status, started_at) values ('refresh', 'running', now());
-             update avatars set aliases = aliases || '{nothing}' where slug = 'manuka';
-             update job_schedules set enabled = false where kind = 'enrich';",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        super::start(&pool).await.unwrap();
-        let jobs: Vec<(String, String, serde_json::Value)> = sqlx::query_as("select kind, status, params from jobs order by id").fetch_all(&pool).await.unwrap();
-        let expected = [("refresh", "failed", serde_json::json!({})), ("enrich", "queued", serde_json::json!({ "relink_only": true }))];
-        assert_eq!(jobs, expected.map(|(k, s, p)| (k.to_owned(), s.to_owned(), p)));
-    }
-
-    #[sqlx::test(migrations = "../core/migrations")]
-    #[ignore = "requires PostgreSQL with pgvector"]
-    async fn cleanup_drops_only_expired_sessions_and_old_jobs(pool: sqlx::PgPool) {
-        sqlx::query("insert into users (id, username, email, display_name, password_hash) values (1, 'u', 'u@x', 'u', 'h')").execute(&pool).await.unwrap();
-        sqlx::query("insert into sessions (token_hash, user_id, expires_at) values ('\x01', 1, now() - interval '1 minute'), ('\x02', 1, now() + interval '1 day')")
-            .execute(&pool).await.unwrap();
-        // old finished, recent finished, old but still queued (no finished_at)
-        sqlx::query("insert into jobs (id, kind, status, created_at, finished_at) values
-                     (1, 'refresh', 'succeeded', now() - interval '100 days', now() - interval '100 days'),
-                     (2, 'refresh', 'failed', now() - interval '10 days', now() - interval '10 days'),
-                     (3, 'sweep', 'queued', now() - interval '100 days', null)")
-            .execute(&pool).await.unwrap();
-        assert_eq!(super::cleanup(&pool).await.unwrap(), (1, 1));
-        let sessions: Vec<Vec<u8>> = sqlx::query_scalar("select token_hash from sessions").fetch_all(&pool).await.unwrap();
-        assert_eq!(sessions, [vec![2u8]]);
-        let jobs: Vec<i64> = sqlx::query_scalar("select id from jobs order by id").fetch_all(&pool).await.unwrap();
-        assert_eq!(jobs, [2, 3]);
     }
 }
