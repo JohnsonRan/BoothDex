@@ -94,6 +94,17 @@ test("defaults are omitted and unknown values ignored", () => {
   });
 });
 
+test("malformed percent-encoding in query keys or values does not throw", () => {
+  expect(
+    parseFilters("?%E0%A4%A=1&q=hat%20%E0%A4%A&tags=hair+bad%2&%71=ignored"),
+  ).toEqual({
+    ...DEFAULT_FILTERS,
+    q: "hat%20%E0%A4%A",
+    tags: ["hair", "bad%2"],
+  });
+  expect(parseFilters("?%")).toEqual(DEFAULT_FILTERS);
+});
+
 test("the words as typed (typo=0) round-trip with the query, and a new query drops them", () => {
   const f = { ...DEFAULT_FILTERS, q: "chifon dress", noTypo: true };
   expect(filtersToQuery(f)).toBe("q=chifon%20dress&typo=0");
