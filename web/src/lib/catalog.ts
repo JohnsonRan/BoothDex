@@ -172,19 +172,22 @@ export const DEFAULT_FILTERS: Filters = {
 /** Request header carrying the home page's raw query string (proxy.ts), the only form `parseFilters` can read. */
 export const RAW_QUERY_HEADER = "x-raw-query";
 
+function decodePart(part: string): string {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+}
+
 /** Reads filters from a query string, splitting list values on a literal "+" like the API does. */
 export function parseFilters(search: string): Filters {
   const raw = new Map<string, string[]>();
   for (const pair of search.replace(/^\?/, "").split("&").filter(Boolean)) {
     const [k, v = ""] = pair.split("=");
-    if (raw.has(k)) continue;
-    raw.set(
-      decodeURIComponent(k),
-      v
-        .split("+")
-        .map((s) => decodeURIComponent(s))
-        .filter(Boolean),
-    );
+    const key = decodePart(k);
+    if (raw.has(key)) continue;
+    raw.set(key, v.split("+").map(decodePart).filter(Boolean));
   }
   const one = (k: string) => raw.get(k)?.join(" ") ?? "";
   const num = (k: string) => Math.max(0, Number.parseInt(one(k), 10) || 0);
