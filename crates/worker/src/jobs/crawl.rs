@@ -122,7 +122,7 @@ pub async fn sweep(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
         let (html, l) = ctx.booth.listing_html(&tag, page).await?;
         last = last.max(l);
         let cards = crate::booth::parse_cards(&html);
-        if cards.is_empty() && page > 1 {
+        if cards.is_empty() {
             break;
         }
         seen += cards.len() as u64;
@@ -137,9 +137,13 @@ pub async fn sweep(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
         page += 1;
         tokio::time::sleep(delay).await;
     }
-    if page < last {
-        bump_catalog(ctx.pool).await?;
-        return Ok(format!("partial walk: {seen} seen on {page}/{last} pages, delisting check skipped"));
+    match sweep_walk_outcome(page, last, seen) {
+        SweepWalk::Empty => anyhow::bail!("listing walk saw no items on {page}/{last} pages; delisting check skipped"),
+        SweepWalk::Partial => {
+            bump_catalog(ctx.pool).await?;
+            return Ok(format!("partial walk: {seen} seen on {page}/{last} pages, delisting check skipped"));
+        }
+        SweepWalk::Complete => {}
     }
     let missing = unseen_by_walk(ctx.pool, started, &tag, max_confirm).await?;
     ctx.log(&format!("listing walk done: {seen} seen, {touched} known items updated; confirming {} missing items", missing.len())).await?;
@@ -182,4 +186,34 @@ async fn unseen_by_walk(pool: &PgPool, started: chrono::DateTime<chrono::Utc>, t
     .bind(limit)
     .fetch_all(pool)
     .await?)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum SweepWalk {
+    Empty,
+    Partial,
+    Complete,
+}
+
+fn sweep_walk_outcome(page: u32, last: u32, seen: u64) -> SweepWalk {
+    if seen == 0 {
+        SweepWalk::Empty
+    } else if page < last {
+        SweepWalk::Partial
+    } else {
+        SweepWalk::Complete
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SweepWalk, sweep_walk_outcome};
+
+    #[test]
+    fn sweep_skips_delisting_check_when_walk_sees_no_items() {
+        assert_eq!(sweep_walk_outcome(1, 1, 0), SweepWalk::Empty);
+        assert_eq!(sweep_walk_outcome(1, 3400, 0), SweepWalk::Empty);
+        assert_eq!(sweep_walk_outcome(5, 3400, 300), SweepWalk::Partial);
+        assert_eq!(sweep_walk_outcome(3400, 3400, 200_000), SweepWalk::Complete);
+    }
 }
