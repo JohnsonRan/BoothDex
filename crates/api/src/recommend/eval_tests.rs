@@ -32,6 +32,7 @@ const HISTORIES: &[(&str, &[Part])] = &[
     ("manuka dresses + shinano hats", &[(Some("manuka"), DRESSES, 20), (Some("shinano"), HATS, 20)]),
     ("manuka dresses, casual, hats", &[(Some("manuka"), DRESSES, 14), (Some("manuka"), CASUAL, 13), (Some("manuka"), HATS, 13)]),
     ("world props", &[(None, PROPS, 40)]),
+    ("manuka dresses + world props", &[(Some("manuka"), DRESSES, 28), (None, PROPS, 12)]),
 ];
 
 /// The share of the top `n` that fits one of the history's avatars, has no avatar, or fits none of them; the share in

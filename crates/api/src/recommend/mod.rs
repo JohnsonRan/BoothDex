@@ -12,6 +12,8 @@ mod db_tests;
 #[cfg(test)]
 mod eval_tests;
 #[cfg(test)]
+mod explore_tests;
+#[cfg(test)]
 mod tests;
 
 use std::sync::Arc;

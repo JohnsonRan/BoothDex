@@ -10,11 +10,17 @@ const MAX_POOL: usize = 500;
 const SHOP_CAP_TOP30: usize = 2;
 const SHOP_CAP_TOP100: usize = 4;
 const SHOP_CAP_ALL: usize = 12;
+/// The share of the greedy top that goes to items outside the history's known subcategories: For You guesses, so it
+/// shows some items the history does not predict (owner, 2026-12-02).
+const EXPLORE_SHARE: f32 = 0.2;
+/// Candidates scanned per pick on each side of the exploration split, so a pool led by one side still offers the other.
+const SCAN_PER_SIDE: usize = 400;
 
 struct Candidate {
     doc: u32,
     shop: u32,
     cluster: Option<usize>,
+    explore: bool,
     base_score: f32,
 }
 
@@ -88,7 +94,7 @@ pub(super) fn rank_with_profile(
                 (true, None) => (0.45 * struct_score, None),
                 (false, _) => (struct_score, None),
             };
-            Candidate { doc, shop: catalog.shop_of(doc), cluster, base_score }
+            Candidate { doc, shop: catalog.shop_of(doc), cluster, explore: profile.explores(catalog, doc), base_score }
         })
         .collect();
     candidates.sort_unstable_by(|a, b| {
@@ -117,14 +123,23 @@ fn rerank_diverse(candidates: &[Candidate], targets: &[f32]) -> Vec<u32> {
     let mut used = vec![false; candidates.len()];
     let mut shop_counts: FxHashMap<u32, usize> = FxHashMap::default();
     let mut cluster_counts = vec![0usize; targets.len()];
+    // picks so far that stay in the history's subcategories (0) and that explore (1)
+    let mut side_counts = [0usize; 2];
     let mut selected = Vec::with_capacity(candidates.len().min(MAX_POOL));
 
     let greedy_limit = candidates.len().min(100).min(MAX_POOL);
     for rank_idx in 0..greedy_limit {
         let cap = if rank_idx < 30 { SHOP_CAP_TOP30 } else { SHOP_CAP_TOP100 };
         let mut best: Option<(usize, f32)> = None;
-        let mut scanned = 0usize;
+        let mut scanned = [0usize; 2];
         for (i, c) in candidates.iter().enumerate() {
+            let side = c.explore as usize;
+            if scanned[side] >= SCAN_PER_SIDE {
+                if scanned[1 - side] >= SCAN_PER_SIDE {
+                    break;
+                }
+                continue;
+            }
             if used[i] {
                 continue;
             }
@@ -138,16 +153,17 @@ fn rerank_diverse(candidates: &[Candidate], targets: &[f32]) -> Vec<u32> {
                 let excess = (cluster_counts[k] as f32 - expected).max(0.0);
                 adj /= 1.0 + 0.5 * excess;
             }
+            let share = if c.explore { EXPLORE_SHARE } else { 1.0 - EXPLORE_SHARE };
+            let excess = (side_counts[side] as f32 - share * (rank_idx + 1) as f32).max(0.0);
+            adj /= 1.0 + 0.5 * excess;
             if best.is_none_or(|(_, best_adj)| adj > best_adj) {
                 best = Some((i, adj));
             }
-            scanned += 1;
-            if scanned >= 400 {
-                break;
-            }
+            scanned[side] += 1;
         }
         let Some((pick, _)) = best else { break };
         used[pick] = true;
+        side_counts[candidates[pick].explore as usize] += 1;
         *shop_counts.entry(candidates[pick].shop).or_default() += 1;
         if let Some(k) = candidates[pick].cluster
             && let Some(slot) = cluster_counts.get_mut(k)

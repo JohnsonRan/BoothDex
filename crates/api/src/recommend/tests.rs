@@ -8,7 +8,7 @@ use crate::catalog::{Catalog, DocInput, Scope};
 use crate::params::Params;
 use crate::search_request::{Adult, SearchRequest};
 
-fn doc(id: i64, shop: &str) -> DocInput {
+pub(super) fn doc(id: i64, shop: &str) -> DocInput {
     DocInput {
         id,
         title: format!("Item {id}"),
@@ -231,9 +231,10 @@ fn structured_score_follows_avatar_subcategory_and_specific_tags() {
         item(13, &["karin"], DRESS, &["ニット"]),
         stuffed,
         item(15, &["manuka"], DRESS, &["マヌカ"]),
+        item(16, &[], DRESS, &["ニット"]),
     ];
     // fillers keep the shared tags under the broad-tag share
-    docs.extend((100..160).map(|id| doc(id, "filler")));
+    docs.extend((100..170).map(|id| doc(id, "filler")));
     let mut catalog = Catalog::build(docs, now, None).unwrap();
     catalog.profile.drop_tags(|t| t == "マヌカ", |_| false);
     catalog.profile.mark_parent_cats(|c| !c.contains("--"));
@@ -256,4 +257,6 @@ fn structured_score_follows_avatar_subcategory_and_specific_tags() {
     assert!(score(10) > score(14), "{} {}", score(10), score(14));
     // a tag that restates the avatar adds nothing
     assert!(score(10) > score(15), "{} {}", score(10), score(15));
+    // an item without an avatar fits any avatar: half a match for a history of avatar items
+    assert!(score(10) - score(16) > 0.1 && score(16) - score(13) > 0.1, "fit {} universal {} misfit {}", score(10), score(16), score(13));
 }
