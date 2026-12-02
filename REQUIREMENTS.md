@@ -72,7 +72,7 @@ same data (in the development database, not with this script) took 7.3 ms per it
 
 ## Recommendation calibration
 
-`crates/api/src/recommend/eval_tests.rs` ranks five synthetic For You histories of 40 items each on a full
+`crates/api/src/recommend/eval_tests.rs` ranks six synthetic For You histories of 40 items each on a full
 catalogue: once on profile signals alone, and once with item vectors as `v=for-you` ranks them. For the top 30 and
 top 100 it prints the share that fits one of the history's avatars (fit), has no avatar (universal), or fits none of
 them (misfit), the share in one of its subcategories (leaf) and in their parent categories, and the number of shops.
