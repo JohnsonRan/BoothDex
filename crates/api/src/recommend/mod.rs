@@ -24,7 +24,7 @@ use rustc_hash::FxHashMap;
 
 pub use cache::RecommendationCache;
 pub(crate) use cache::{RecommendationStatus, on_favourite_added, on_item_viewed};
-use cache::Recommended;
+pub(crate) use cache::Recommended;
 use candidates::Seed;
 use cluster::EmbeddedSeed;
 
