@@ -14,7 +14,6 @@ import { DEFAULT_FILTERS, type Filters, filtersToQuery } from "@/lib/catalog";
 import { browserMessages, MESSAGES, translator } from "@/lib/dictionaries";
 import type { SearchOutcome } from "@/lib/server-data";
 import { DEFAULT_SETTINGS } from "@/lib/settings-core";
-import { FIRST_TILES } from "./item-tile";
 import { ExpansionNote, RelatedSearches, TypoNote } from "./result-notes";
 import { ResultPages } from "./result-pages";
 import {
@@ -43,7 +42,6 @@ const results = (
   opts: {
     filters?: Filters;
     related?: { label: string; q: string }[];
-    navigation?: boolean;
   } = {},
 ) =>
   Results({
@@ -58,7 +56,6 @@ const results = (
     filters: opts.filters ?? { ...DEFAULT_FILTERS, q: "skirt" },
     names: { categories: [], avatars: [], tags: {} },
     noSemantic: false,
-    navigation: opts.navigation ?? false,
   });
 
 const collect = (tree: unknown, type: unknown) => {
@@ -211,38 +208,29 @@ test("an empty search offers typo escape and related searches inside the empty s
   expect(await emptyPage([])).not.toContain("Related searches");
 });
 
-test("a client navigation's payload carries the whole page, and a stricter-limit refusal offers the check", async () => {
-  const items = Array.from({ length: 100 }, (_, i) => ({ ...item, id: i + 1 }));
-  const base = { items, count: 100, page: 1, totalPages: 1, pageSize: 100 };
-  const navigated = collect(
-    await results(base, { filters: DEFAULT_FILTERS, navigation: true }),
+test("Results passes the full 24-item batch to ResultPages, and stricter-limit refusal offers the check", async () => {
+  const items = Array.from({ length: 24 }, (_, i) => ({ ...item, id: i + 1 }));
+  const base = { items, count: 48, page: 2, totalPages: 2, pageSize: 24 };
+  const rendered = collect(
+    await results(base, { filters: DEFAULT_FILTERS }),
     ResultPages,
   )[0]?.props;
-  expect(navigated?.tiles).toHaveLength(FIRST_TILES);
-  expect(navigated?.rest).toHaveLength(100 - FIRST_TILES);
-  const loaded = collect(
-    await results(base, { filters: DEFAULT_FILTERS, navigation: false }),
-    ResultPages,
-  )[0]?.props;
-  expect(loaded?.tiles).toHaveLength(FIRST_TILES);
-  expect(loaded?.partial).toBe(true);
-  expect(loaded?.rest).toBeUndefined();
+  expect(rendered?.tiles).toHaveLength(24);
+  expect(rendered?.page).toBe(2);
+  expect(rendered?.pageSize).toBe(24);
 
   const offer = { siteKey: "0x-site" };
-  for (const navigation of [true, false]) {
-    const shown = (await Results({
-      related: Promise.resolve([]),
-      outcome: Promise.resolve({ state: "error", offer }),
-      rates: Promise.resolve({}),
-      settings: DEFAULT_SETTINGS,
-      filters: DEFAULT_FILTERS,
-      names: { categories: [], avatars: [], tags: {} },
-      noSemantic: false,
-      navigation,
-    })) as { type: unknown; props: Record<string, unknown> };
-    expect(shown.type).toBe(KeepResults);
-    expect(shown.props).toEqual({ failure: "error", offer });
-  }
+  const shown = (await Results({
+    related: Promise.resolve([]),
+    outcome: Promise.resolve({ state: "error", offer }),
+    rates: Promise.resolve({}),
+    settings: DEFAULT_SETTINGS,
+    filters: DEFAULT_FILTERS,
+    names: { categories: [], avatars: [], tags: {} },
+    noSemantic: false,
+  })) as { type: unknown; props: Record<string, unknown> };
+  expect(shown.type).toBe(KeepResults);
+  expect(shown.props).toEqual({ failure: "error", offer });
 });
 
 test("pending and unavailable semantic notes render both with results and when empty", async () => {
@@ -291,7 +279,6 @@ test("signed-out favourites render a sign-in prompt and omit the count", async (
     filters,
     names: { categories: [], avatars: [], tags: {} },
     noSemantic: false,
-    navigation: false,
   })) as { type: unknown };
   expect(body.type).toBe(SignInRequired);
   const html = wrap(filters, body as ReactNode);
@@ -317,7 +304,6 @@ test("signed-out and cold-start For you views render their own states, while fil
     filters,
     names: { categories: [], avatars: [], tags: {} },
     noSemantic: false,
-    navigation: false,
   })) as { type: unknown };
   expect(unauth.type).toBe(SignInRequired);
   expect(wrap(filters, unauth as ReactNode)).toContain(
@@ -350,37 +336,4 @@ test("signed-out and cold-start For you views render their own states, while fil
   expect(collect(filteredTree, ForYouEmpty)).toHaveLength(0);
   expect(collect(filteredTree, EmptyResults)).toHaveLength(1);
   expect(wrap(filtered, filteredTree)).toContain(MESSAGES.en["list.empty"]);
-});
-
-test("document loads hydrated to FIRST_TILES mark partial only when the page holds more items", async () => {
-  const firstScreen = Array.from({ length: FIRST_TILES }, (_, i) => ({
-    ...item,
-    id: i + 1,
-  }));
-  const more = collect(
-    await results(
-      { items: firstScreen, count: 100, page: 1, totalPages: 1, pageSize: 100 },
-      { filters: DEFAULT_FILTERS, navigation: false },
-    ),
-    ResultPages,
-  )[0]?.props;
-  expect(more?.tiles).toHaveLength(FIRST_TILES);
-  expect(more?.partial).toBe(true);
-  expect(more?.rest).toBeUndefined();
-
-  const exact = collect(
-    await results(
-      {
-        items: firstScreen,
-        count: FIRST_TILES,
-        page: 1,
-        totalPages: 1,
-        pageSize: 100,
-      },
-      { filters: DEFAULT_FILTERS, navigation: false },
-    ),
-    ResultPages,
-  )[0]?.props;
-  expect(exact?.tiles).toHaveLength(FIRST_TILES);
-  expect(exact?.partial).toBe(false);
 });

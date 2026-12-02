@@ -52,7 +52,7 @@ const changeSort = async (p) => (await openSort(p))();
 // the settings cookie with reduced motion switched on (settings-core.ts `motion`)
 const SWITCHED_ON = encodeURIComponent(JSON.stringify({ motion: "reduce" }));
 // the site's own motion (lib/motion.ts ids, app/strip.css keyframes); anything else running is a component's
-const SITE = /^(page-enter|row-enter|swap-in|strip-)/;
+const SITE = /^(page-enter|row-enter|swap-in|strip-|pull-)/;
 // what runs on screen as a click opens something: sampled at once and twice more within its entrance. A dialog
 // body's edge fade (globals.css `body-fade`) is not counted: a mask that follows the body's scroll, nothing moves
 const opening = async (p, click) => {
@@ -172,6 +172,20 @@ const settings = (p) => () =>
       ]);
     const p = await ctx.newPage();
     await p.addInitScript(RECORDER);
+    // the page's /api/search reads in flight, and when the last one started or ended
+    const searches = { open: 0, at: Date.now() };
+    const isSearch = (r) => new URL(r.url()).pathname === "/api/search";
+    p.on("request", (r) => {
+      if (!isSearch(r)) return;
+      searches.open++;
+      searches.at = Date.now();
+    });
+    for (const done of ["requestfinished", "requestfailed"])
+      p.on(done, (r) => {
+        if (!isSearch(r)) return;
+        searches.open--;
+        searches.at = Date.now();
+      });
 
     await lab(proxy, { delay: 0 });
     await p.goto(url, { waitUntil: "load" });
@@ -293,6 +307,12 @@ const settings = (p) => () =>
       await p.evaluate(() => {
         window.__grid = document.querySelector(".astryx-grid");
       });
+      // the return to the tile reads pages until it is back in place: one still in flight as the failures start
+      // fails too and puts up its own retry at the grid's end. Wait until the reads have been quiet for 500 ms.
+      for (let i = 0; i < 100; i++) {
+        if (searches.open === 0 && Date.now() - searches.at >= 500) break;
+        await p.waitForTimeout(100);
+      }
       await lab(proxy, { delay: 0, fail: 1 });
       await changeSort(p);
       const banner = p.getByText("Couldn't load items");

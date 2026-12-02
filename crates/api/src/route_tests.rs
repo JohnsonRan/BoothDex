@@ -235,3 +235,52 @@ async fn the_feed_the_palette_and_item_records_wait_for_a_search_permit() {
         assert_eq!(r.headers()[header::RETRY_AFTER], "2");
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn search_head_charges_capped_records_not_full_page_size() {
+    use std::sync::Arc;
+
+    use axum::extract::{RawQuery, State};
+    use axum::http::{HeaderMap, StatusCode};
+    use axum::response::IntoResponse;
+
+    let mut state = test_state();
+    {
+        let s = Arc::get_mut(&mut state).unwrap();
+        s.limits.search = crate::limit::Tiered::new((10.0, 10.0), (10.0, 10.0));
+        s.limits.records = crate::limit::RateLimiter::new(0.001, 50.0, 64);
+    }
+    let strict = || crate::limit::Tier::Strict {
+        config: Arc::new(crate::turnstile::TurnstileConfig {
+            site_key: Some("0x-site".into()),
+            secret: None,
+            site_key_from_env: false,
+            secret_from_env: false,
+            auth: false,
+            strict_limits: true,
+        }),
+        session: None,
+    };
+    let call = |ip: &str, q: &str| {
+        let state = state.clone();
+        let ip = super::limit::ClientIp(ip.parse().unwrap());
+        let tier = strict();
+        let q = q.to_owned();
+        async move {
+            super::search::search(State(state), ip, tier, HeaderMap::new(), RawQuery(Some(q)))
+                .await
+                .unwrap_or_else(IntoResponse::into_response)
+                .status()
+        }
+    };
+
+    // head=24 with pageSize=100 charges 24 records (24 + 24 <= 50, third fails on 72 > 50).
+    assert_eq!(call("203.0.113.81", "pageSize=100&head=24").await, StatusCode::OK);
+    assert_eq!(call("203.0.113.81", "pageSize=100&head=24").await, StatusCode::OK);
+    assert_eq!(call("203.0.113.81", "pageSize=100&head=24").await, StatusCode::TOO_MANY_REQUESTS);
+
+    // head=200 with pageSize=24 clamps to pageSize (24 records per call).
+    assert_eq!(call("203.0.113.82", "pageSize=24&head=200").await, StatusCode::OK);
+    assert_eq!(call("203.0.113.82", "pageSize=24&head=200").await, StatusCode::OK);
+    assert_eq!(call("203.0.113.82", "pageSize=24&head=200").await, StatusCode::TOO_MANY_REQUESTS);
+}

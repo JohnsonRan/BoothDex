@@ -2,7 +2,7 @@
 // `--ease-standard`; every animation on the site reads these, so retuning one number retunes it everywhere.
 // Only transform and opacity move, and reduced motion leaves everything static.
 
-const EASE = "cubic-bezier(0.24, 1, 0.4, 1)";
+export const EASE = "cubic-bezier(0.24, 1, 0.4, 1)";
 
 const MOTION = {
   /** a page section rises this far and fades in */
@@ -23,6 +23,22 @@ const MOTION = {
   swapDuration: 240,
   /** the avatar strip opened or folded by hand */
   turnDuration: 240,
+  /** results pulled down past their top: the stretch approaches this many px */
+  pullMax: 140,
+  /** a stretch this far loads the page above on release */
+  pullArm: 64,
+  /** the stretch held while the page above loads */
+  pullHold: 48,
+  /** the stretch springs back over this long, overshooting once */
+  pullDuration: 560,
+} as const;
+
+/** The pull for the page above (catalog/results/pull-prev.tsx): its stretch, arm and hold (px) and spring (ms). */
+export const PULL = {
+  max: MOTION.pullMax,
+  arm: MOTION.pullArm,
+  hold: MOTION.pullHold,
+  duration: MOTION.pullDuration,
 } as const;
 
 /** `Animation.id`s (tools/motion.cjs matches them), so checks can tell the entrance from a component's own motion. */

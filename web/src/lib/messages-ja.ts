@@ -105,6 +105,10 @@ export const ja: Dict = {
   "list.loading": "読み込み中",
   "list.allLoaded": "全{n}件を読み込みました",
   "list.page": "{n}ページ目",
+  "list.pullPrev": "上にスクロールすると{n}ページ目を読み込みます",
+  "list.loadingPrev": "{n}ページ目を読み込み中",
+  "list.prevFailed":
+    "{n}ページ目を読み込めませんでした。もう一度上にスクロールしてください。",
   "strip.label": "アバターで絞り込む",
   "strip.collapse": "アバターを折りたたむ",
   "strip.expand": "アバターを展開",

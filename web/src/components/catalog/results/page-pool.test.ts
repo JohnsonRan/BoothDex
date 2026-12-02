@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { ItemResponse, SearchResponse } from "@/lib/api-types";
-import { fetchRebased, withRebased } from "./page-pool";
+import { withRebased } from "@/lib/result-pages";
+import { fetchRebased } from "./page-pool";
 import { item as baseItem } from "./results-grid.test";
 
 const mkItem = (id: number): ItemResponse => ({
@@ -20,7 +21,7 @@ const mkRes = (
   count,
   page,
   totalPages,
-  pageSize: 100,
+  pageSize: 24,
   sort: "price",
   dir: "asc",
   boothCounts: {},
@@ -44,22 +45,20 @@ const tilesMap = (pages: Map<number, ItemResponse[]>) =>
     [...pages].map(([n, items]) => [n, items.map((i) => ({ id: i.id }))]),
   );
 
-test("rebases visible page 1 and page 2 when pool advances after favouriting", async () => {
-  // Items 2..126 before favourite 2 (page 1 = 2..101); after favourite 2, pool becomes 3..126 (total 124)
-  const v2Pool = Array.from({ length: 124 }, (_, i) => mkItem(i + 3));
+test("rebases all loaded pages up to 6 pages when pool advances after favouriting", async () => {
+  const v2Pool = Array.from({ length: 48 }, (_, i) => mkItem(i + 3));
   const curPages = [
-    { n: 1, tiles: Array.from({ length: 100 }, (_, i) => ({ id: i + 2 })) },
+    { n: 1, tiles: Array.from({ length: 24 }, (_, i) => ({ id: i + 2 })) },
   ];
   const fetched: number[] = [];
 
   const outcome = await fetchRebased(
     curPages,
     2,
-    mkRes(v2Pool.slice(100, 200), 2, 2, 124, 2),
+    mkRes(v2Pool.slice(24, 48), 2, 2, 48, 2),
     async (n) => {
       fetched.push(n);
-      const slice = v2Pool.slice((n - 1) * 100, n * 100);
-      return mkRes(slice, n, 2, 124, 2);
+      return mkRes(v2Pool.slice((n - 1) * 24, n * 24), n, 2, 48, 2);
     },
   );
 
@@ -70,42 +69,44 @@ test("rebases visible page 1 and page 2 when pool advances after favouriting", a
     outcome.totalPages,
   );
   const ids = rebased.flatMap((q) => q.tiles.map((t) => t.id));
-  expect(ids.slice(96, 105)).toEqual([
-    99, 100, 101, 102, 103, 104, 105, 106, 107,
-  ]);
-  expect(ids).toContain(102);
+  expect(ids.slice(22, 27)).toEqual([25, 26, 27, 28, 29]);
+  expect(ids).toContain(26);
   expect(ids).not.toContain(2);
 });
 
-test("rebases partial SSR page 1 after favourite in one request without double-fetching", async () => {
-  const v2Page1 = Array.from({ length: 100 }, (_, i) => mkItem(i + 3));
+test("skips collapsed pages past 6 pages and preserves collapsed state on visible rebase", async () => {
   const curPages = [
-    {
-      n: 1,
-      tiles: Array.from({ length: 24 }, (_, i) => ({ id: i + 2 })),
-      partial: true,
-    },
+    { n: 1, tiles: [{ id: 1 }], collapsed: true },
+    { n: 2, tiles: [{ id: 2 }], collapsed: true },
+    { n: 3, tiles: [{ id: 3 }], collapsed: true },
+    { n: 4, tiles: [{ id: 4 }], collapsed: true },
+    { n: 5, tiles: [{ id: 5 }] },
+    { n: 6, tiles: [{ id: 6 }] },
+    { n: 7, tiles: [{ id: 7 }] },
   ];
   const fetched: number[] = [];
-
   const outcome = await fetchRebased(
     curPages,
-    1,
-    mkRes(v2Page1, 1, 2, 124, 2),
+    8,
+    mkRes([mkItem(80)], 8, 9, 200, 2),
     async (n) => {
       fetched.push(n);
-      return mkRes(v2Page1, n, 2, 124, 2);
+      return mkRes([mkItem(n * 10)], n, 9, 200, 2);
     },
   );
 
-  expect(fetched).toEqual([]);
+  expect(fetched).toEqual([5, 6, 7]);
   const rebased = withRebased(
     curPages,
     tilesMap(outcome.pages),
     outcome.totalPages,
   );
-  expect(rebased[0].tiles.slice(0, 3).map((t) => t.id)).toEqual([3, 4, 5]);
-  expect(rebased[0].partial).toBeUndefined();
+  expect(rebased).toEqual([
+    { n: 5, tiles: [{ id: 50 }] },
+    { n: 6, tiles: [{ id: 60 }] },
+    { n: 7, tiles: [{ id: 70 }] },
+    { n: 8, tiles: [{ id: 80 }] },
+  ]);
 });
 
 test("retries stale pages once if pool advances mid-rebase so all pages share latest version", async () => {
@@ -115,11 +116,10 @@ test("retries stale pages once if pool advances mid-rebase so all pages share la
   const outcome = await fetchRebased(
     curPages,
     2,
-    mkRes([mkItem(200)], 2, 2, 120, 2),
+    mkRes([mkItem(200)], 2, 2, 48, 2),
     async (n) => {
       calls.push(`p${n}#${calls.length}`);
-      // While fetching page 1, pool advances to v3; loop then re-fetches page 2 at v3
-      return mkRes([mkItem(n * 100 + 3)], n, 2, 119, 3);
+      return mkRes([mkItem(n * 100 + 3)], n, 2, 47, 3);
     },
   );
 
@@ -130,7 +130,7 @@ test("retries stale pages once if pool advances mid-rebase so all pages share la
 });
 
 test("drops pages past totalPages when pool shrinks on rebase", async () => {
-  const curPages = [{ n: 1, tiles: [{ id: 2 }, { id: 3 }] }];
+  const curPages = [{ n: 1, tiles: [{ id: 2 }, { id: 3 }], collapsed: true }];
   const outcome = await fetchRebased(
     curPages,
     2,
@@ -144,7 +144,7 @@ test("drops pages past totalPages when pool shrinks on rebase", async () => {
     tilesMap(outcome.pages),
     outcome.totalPages,
   );
-  expect(rebased.map((q) => q.n)).toEqual([1]);
+  expect(rebased).toEqual([{ n: 1, tiles: [{ id: 3 }], collapsed: true }]);
 });
 
 test("rejects instead of committing mixed versions when retries are exhausted", async () => {
@@ -203,22 +203,4 @@ test("terminates immediately if pool turns empty mid-rebase", async () => {
   expect(fetched).toEqual([1]);
   expect(outcome.count).toBe(0);
   expect(outcome.totalPages).toBe(0);
-});
-
-test("withRebased replaces visible pages, resets far tiles to unread boxes, and drops trimmed pages", () => {
-  const p = [
-    { n: 1, tiles: [] },
-    { n: 2, tiles: [{ id: 10 }], heights: [300] },
-    { n: 3, tiles: [{ id: 20 }], partial: true },
-    { n: 4, tiles: [{ id: 30 }] },
-  ];
-  const fresh = new Map([
-    [3, [{ id: 21 }, { id: 22 }]],
-    [5, [{ id: 40 }]],
-  ]);
-  expect(withRebased(p, fresh, 3)).toEqual([
-    { n: 1, tiles: [] },
-    { n: 2, tiles: [] },
-    { n: 3, tiles: [{ id: 21 }, { id: 22 }], gradual: true },
-  ]);
 });

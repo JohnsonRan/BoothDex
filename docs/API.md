@@ -26,7 +26,8 @@ The public HTTP API of `api`, reached through `web` under `/api/`. What a search
 |---|---|
 | `v=for-you` | Returns personalized recommendations for the signed-in session from its favourites and viewing history (401 `sign_in_required` when signed out); defaults to recommended order (`sort=recommended`) and supports filtering, sorting and paging |
 | `fields=card` | Returns compact card records: `bio`, `variations`, `booth_tags`, `linked_avatars` and `categories` emptied, translations keeping only titles, `booth_images` and `media` at most 2. The default response is unchanged; fetch full records through `/api/items?ids=` |
-| `head=` | Positive integer capping the number of `items` hydrated for the page (e.g., `head=24` for first-screen SSR); `count`, `page`, `totalPages`, `pageSize` and facet counts stay unchanged |
+| `head=` | Positive integer capping the number of `items` hydrated for the page (e.g., `head=24`); `count`, `page`, `totalPages`, `pageSize` and facet counts stay unchanged, and strict record-limit billing counts `min(pageSize, head)` |
+| `facets=0` | Skips disjunctive facet counts (`boothCounts`, `smartCounts` and `featureCounts` are returned empty), used for paging requests that already hold the search's facets |
 | `without=` | Groups of filter names, `+` between groups and `,` within one, at most 8, such as `without=sc+pmin,pmax`. A search that finds nothing then also returns `widerCounts`: what it finds without each group, in order |
 | `xl=0` | Leaves out the BOOTH tags that translate the query (`expandedWith`); the words still match the tag dictionary's words |
 | `typo=0` | Reads no word as a misspelt avatar; a name spelt right still counts |

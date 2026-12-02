@@ -368,6 +368,9 @@ async fn check_expansion(pool: PgPool) {
 
     // sem=0: no embedding is asked for. The words' own matches rank first, the tag's follow and are counted.
     let both = search_json(&state, "q=skirt&sem=0&pageSize=100").await;
+    let light = search_json(&state, "q=skirt&sem=0&pageSize=100&facets=0").await;
+    assert_eq!((&light["count"], &light["boothCounts"], &light["smartCounts"], &light["featureCounts"]), (&both["count"], &json!({}), &json!({}), &json!({})), "{light}");
+    assert_eq!(ids(&light), ids(&both));
     assert_eq!((&both["count"], &both["expandedWith"]), (&json!(22), &json!(["スカート"])), "{both}");
     assert_eq!(both["boothCounts"], json!({ "3D Clothing": 12, "3D Accessory": 10 }));
     let mut first = ids(&both)[..12].to_vec();

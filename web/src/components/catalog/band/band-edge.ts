@@ -18,8 +18,7 @@ export function attachBar(el: HTMLElement | null) {
 /**
  * The viewport px above the line the band's bottom edge holds once stuck with its strip shrunk (opened by hand or
  * not, so a place saved and the same place restored agree): content above it is under the top bar or the band.
- * Scrolling does not change it, so a place measured from it is found again at the same scroll. deep-start.ts
- * reads the same line before the page hydrates.
+ * Scrolling does not change it, so a place measured from it is found again at the same scroll.
  */
 export function covered() {
   if (!band || !bar) return 0;
