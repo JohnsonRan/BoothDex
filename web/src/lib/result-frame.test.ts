@@ -2,10 +2,8 @@ import { afterEach, expect, jest, test } from "bun:test";
 import {
   anchorAt,
   createScrollSettler,
-  type Frame,
   firstBelow,
   framePages,
-  pageToRead,
   restoreStep,
 } from "./result-frame";
 import type { Page } from "./result-pages";
@@ -31,114 +29,44 @@ test("anchorAt takes the first tile within the viewport, else the child it start
   expect(anchorAt(1, 4, 900, top, () => true)).toBe(1);
 });
 
-const frame = (over: Partial<Frame> = {}): Frame => ({
-  tops: [-5000, 0, 3000],
-  bottoms: [-1900, 3000, 6000],
-  height: 900,
-  edge: 100,
-  scrolling: false,
-  ...over,
-});
-const never = (): number[] => {
-  throw new Error("not measured");
-};
-
-test("framePages keeps every page that stays as it is", () => {
+test("framePages keeps pages whose state matches distance", () => {
   const p: Page<T>[] = [
-    { n: 1, tiles: [tile(1)], heights: [300] },
+    { n: 1, tiles: [tile(1)], collapsed: true },
     { n: 2, tiles: [tile(2)] },
-    { n: 3, tiles: [], near: false },
-  ];
-  const next = framePages(p, frame(), never);
-  expect(next.every((q, j) => q === p[j])).toBe(true);
-});
-
-test("framePages gives a far page's tiles up for their heights, unless focus holds it", () => {
-  const p: Page<T>[] = [
-    { n: 1, tiles: [tile(1), tile(2)] },
-    { n: 2, tiles: [tile(3)] },
-  ];
-  const f = frame({ tops: [-5000, 0], bottoms: [-1900, 3000] });
-  expect(framePages(p, f, () => [300, 310])[0]).toEqual({
-    n: 1,
-    tiles: [tile(1), tile(2)],
-    heights: [300, 310],
-    gradual: true,
-  });
-  expect(framePages(p, f, () => undefined)[0]).toBe(p[0]);
-});
-
-test("framePages draws a page back near view, gradually only from below the screen", () => {
-  const p: Page<T>[] = [
-    { n: 1, tiles: [tile(1)], heights: [300] },
-    { n: 2, tiles: [tile(2)], heights: [300] },
+    { n: 3, tiles: [tile(3)], collapsed: true },
   ];
   const next = framePages(
     p,
-    frame({ tops: [-500, 1000], bottoms: [1000, 2000] }),
-    never,
+    [-5000, 0, 3000],
+    [-1900, 3000, 6000],
+    900,
+    () => true,
   );
-  expect(next[0]).toEqual({
-    n: 1,
-    tiles: [tile(1)],
-    heights: undefined,
-    gradual: false,
-  });
-  expect(next[1].gradual).toBe(true);
+  expect(next.every((q, j) => q === p[j])).toBe(true);
 });
 
-test("framePages turns a box near view to silhouettes, above the page in view as below it", () => {
+test("framePages collapses far pages unless blocked, and expands near ones", () => {
   const p: Page<T>[] = [
-    { n: 1, tiles: [] },
-    { n: 2, tiles: [tile(2)] },
-    { n: 3, tiles: [] },
+    { n: 1, tiles: [tile(1), tile(2)] },
+    { n: 2, tiles: [tile(3)], collapsed: true },
+    { n: 3, tiles: [tile(4)] },
   ];
-  const f = frame({ tops: [-800, 50, 1000], bottoms: [50, 1000, 1900] });
-  const next = framePages(p, f, never);
-  expect(next[0].near).toBe(true);
-  expect(next[2].near).toBe(true);
-  // one starting above the band waits for scrolling to stop
-  expect(framePages(p, { ...f, scrolling: true }, never)[0]).toBe(p[0]);
-  // a box gone far again stops being silhouettes
-  const far = framePages(
-    [{ n: 1, tiles: [], near: true }],
-    frame({ tops: [5000], bottoms: [9000] }),
-    never,
-  );
-  expect(far[0].near).toBe(false);
-  // a box that is the page in view (a deep start, a jump)
-  const inView = framePages(
-    [{ n: 1, tiles: [] }],
-    frame({ tops: [0], bottoms: [900] }),
-    never,
-  );
-  expect(inView[0].near).toBe(true);
-});
+  const tops = [-5000, -500, 3500];
+  const bottoms = [-1900, 800, 6000];
 
-test("pageToRead picks the page in view, else the nearest unread near page", () => {
-  const p: Page<T>[] = [
-    { n: 1, tiles: [] },
-    { n: 2, tiles: [] },
-    { n: 3, tiles: [tile(3)] },
-    { n: 4, tiles: [], failed: true },
-    { n: 5, tiles: [] },
-  ];
-  const near = (...on: number[]) =>
-    p.map((q, j) => ({ ...q, near: on.includes(j) }));
-  expect(pageToRead(p, near(0, 1, 4), 1)).toBe(1);
-  expect(pageToRead(p, near(0, 4), 2)).toBe(0);
-  expect(pageToRead(p, near(3, 4), 3)).toBe(4);
-  expect(pageToRead(p, near(2, 3), 2)).toBeUndefined();
+  const guarded = framePages(p, tops, bottoms, 900, (j) => j !== 0);
+  expect(guarded[0]).toBe(p[0]);
+  expect(guarded[1]).toEqual({ n: 2, tiles: [tile(3)] });
+  expect(guarded[2]).toEqual({ n: 3, tiles: [tile(4)], collapsed: true });
 });
 
 test("restoreStep ends at the place, reads on while short of it, and stops when nothing is left", () => {
-  const whole: Page<T> = { n: 3, tiles: [tile(1)] };
-  expect(restoreStep(0.5, whole, 9)).toBe("done");
-  expect(restoreStep(1.5, whole, 9)).toBe("read");
-  expect(restoreStep(40, whole, 9)).toBe("read");
-  expect(restoreStep(40, { ...whole, n: 9 }, 9)).toBe("done");
-  expect(restoreStep(undefined, whole, 9)).toBe("done");
-  expect(restoreStep(undefined, { ...whole, partial: true }, 9)).toBe("read");
+  expect(restoreStep(0.5, 3, 9)).toBe("done");
+  expect(restoreStep(-40, 3, 9)).toBe("done");
+  expect(restoreStep(1.5, 3, 9)).toBe("read");
+  expect(restoreStep(40, 3, 9)).toBe("read");
+  expect(restoreStep(40, 9, 9)).toBe("done");
+  expect(restoreStep(undefined, 3, 9)).toBe("done");
 });
 
 afterEach(() => {
@@ -163,7 +91,6 @@ test("createScrollSettler waits for scrollend when supported and cleans up on di
   const settler = createScrollSettler(() => settled++, 200, target);
   expect(listeners.has("scrollend")).toBe(true);
 
-  // stray scrollend before any scroll mark does nothing
   listeners.get("scrollend")?.(new Event("scrollend"));
   expect(settled).toBe(0);
 

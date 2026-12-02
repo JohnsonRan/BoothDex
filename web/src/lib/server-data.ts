@@ -30,7 +30,7 @@ import {
 } from "./settings-core";
 
 const API_ORIGIN = process.env.API_ORIGIN ?? "http://127.0.0.1:3000";
-export const PAGE_SIZE = 100;
+export const PAGE_SIZE = 24;
 /** How long the rate service may take before prices fall back to yen (the results wait for the rates). */
 const RATES_TIMEOUT_MS = 2000;
 /** How long the related searches may take before the results show without them: /api/related answers within 20 ms
@@ -142,13 +142,12 @@ export async function searchItems(
   page: number,
   noSemantic: boolean,
   without: string[][] = [],
-  head?: number,
 ): Promise<SearchOutcome> {
   const forwarded = visitorHeaders(await headers());
   const start = performance.now();
   try {
     const result = await getJson<SearchResponse>(
-      `/api/search?${searchQuery(filters, page, PAGE_SIZE)}&fields=card${head && head > 0 ? `&head=${head}` : ""}${noSemantic ? "&sem=0" : ""}${without.length ? `&without=${without.map((g) => g.join(",")).join("+")}` : ""}`,
+      `/api/search?${searchQuery(filters, page, PAGE_SIZE)}&fields=card${noSemantic ? "&sem=0" : ""}${without.length ? `&without=${without.map((g) => g.join(",")).join("+")}` : ""}`,
       { cache: "no-store", headers: forwarded },
     );
     return { state: "ok", result, ms: performance.now() - start };

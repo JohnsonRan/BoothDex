@@ -19,7 +19,7 @@ import { translator } from "@/lib/dictionaries";
 import { drawnWith, pageQuery } from "@/lib/result-pages";
 import type { SearchOutcome } from "@/lib/server-data";
 import { LOCALES, type Rates, type Settings } from "@/lib/settings-core";
-import { FIRST_TILES, tileOf } from "./item-tile";
+import { tileOf } from "./item-tile";
 import { PageInView } from "./page-in-view";
 import { ExpansionNote, RelatedSearches, TypoNote } from "./result-notes";
 import { ResultPages } from "./result-pages";
@@ -81,7 +81,6 @@ export async function Results({
   filters,
   names,
   noSemantic,
-  navigation,
 }: {
   outcome: Promise<SearchOutcome>;
   /** `relatedSearches` of the same search (server-data.ts) */
@@ -91,8 +90,6 @@ export async function Results({
   filters: Filters;
   names: ClauseNames;
   noSemantic: boolean;
-  /** rendered for a client navigation's payload, which becomes no HTML (home-screen.tsx) */
-  navigation: boolean;
 }) {
   const o = await outcome;
   const t = translator(settings.ui);
@@ -164,15 +161,7 @@ export async function Results({
     );
   }
   const [known, searches] = await Promise.all([rates, related]);
-  // The HTML carries the first screen only, the browser reading the rest of the page itself (the size budget,
-  // REQUIREMENTS.md "Numbers"); a navigation's payload carries the whole page, so the page is searched once.
   const tiles = result.items.map((item) => tileOf(item, settings, known, t));
-  const onPage = Math.min(
-    result.pageSize,
-    Math.max(0, result.count - (result.page - 1) * result.pageSize),
-  );
-  const partial =
-    tiles.length > FIRST_TILES || (!navigation && tiles.length < onPage);
   const href = (n: number) =>
     `?${pageQuery(filtersToQuery(filters), n, lexical)}`;
   return (
@@ -200,9 +189,8 @@ export async function Results({
             total={result.totalPages}
             count={result.count}
             pageSize={result.pageSize}
-            tiles={tiles.slice(0, FIRST_TILES)}
-            partial={partial}
-            rest={navigation ? tiles.slice(FIRST_TILES) : undefined}
+            tiles={tiles}
+            prevLabel={t("page.prev")}
             filters={filters}
             lexical={lexical}
             recVer={result.recommendationVersion}

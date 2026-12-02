@@ -2,33 +2,7 @@
 import type { ItemResponse, SearchResponse } from "@/lib/api-types";
 import type { Page as ResultPage } from "@/lib/result-pages";
 
-/** Replaces loaded pages from `fresh` after the recommendation pool changed, dropping pages past `totalPages`. */
-export function withRebased<T>(
-  pages: ResultPage<T>[],
-  fresh: Map<number, T[]>,
-  totalPages: number,
-): ResultPage<T>[] {
-  const max = Math.max(1, totalPages);
-  const seen = new Set<number>();
-  const next: ResultPage<T>[] = [];
-  for (const q of pages) {
-    if (q.n > max) continue;
-    seen.add(q.n);
-    const items = fresh.get(q.n);
-    next.push(
-      items
-        ? { n: q.n, tiles: items, gradual: true }
-        : q.tiles.length
-          ? { n: q.n, tiles: [] }
-          : { ...q },
-    );
-  }
-  for (const [n, items] of fresh) {
-    if (n <= max && !seen.has(n)) next.push({ n, tiles: items, gradual: true });
-  }
-  next.sort((a, b) => a.n - b.n);
-  return next.length ? next : [{ n: 1, tiles: fresh.get(1) ?? [] }];
-}
+const MAX_FULL_REBASE_PAGES = 6;
 
 export type RebaseResult = {
   kind: "rebased";
@@ -46,7 +20,7 @@ const emptyRebase = (): RebaseResult => ({
   count: 0,
 });
 
-/** Re-reads `requestedPage` plus every visible loaded page so cross-page boundaries match a single pool version. */
+/** Re-reads `requestedPage` plus loaded pages (non-collapsed only past 6 pages) so borders share one pool version. */
 export async function fetchRebased<T>(
   curPages: ResultPage<T>[],
   requestedPage: number,
@@ -68,11 +42,13 @@ export async function fetchRebased<T>(
     });
   }
   const need = new Set<number>([requestedPage]);
+  const full = curPages.length <= MAX_FULL_REBASE_PAGES;
   for (const q of curPages) {
-    if (q.tiles.length > 0 && !q.heights) need.add(q.n);
+    if (full || !q.collapsed) need.add(q.n);
   }
   for (let attempt = 0; attempt < 2; attempt++) {
     const maxPage = Math.max(1, totalPages);
+    if (![...need].some((n) => n <= maxPage)) need.add(1);
     const stale = [...need].filter(
       (n) =>
         n <= maxPage && (!loaded.has(n) || loaded.get(n)?.ver !== targetVer),

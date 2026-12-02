@@ -1,17 +1,11 @@
 // The results' page state outside React (components/catalog/results/result-pages.tsx): the address of a results page,
-// which page is in view, which pages are far enough to give up their tiles, where Back or a reload returns to, and
-// the list of pages as the grid draws it.
+// which page is in view, which pages are far enough to collapse into placeholder blocks, where Back or a reload
+// returns to, and the list of pages as the grid draws it.
 
 import type { Settings } from "./settings-core";
 
-/** Pages further than this many screens from the viewport hold placeholders; the next page loads this far ahead. */
+/** Pages further than this many screens from the viewport collapse into placeholder blocks; the next page loads this far ahead. */
 export const SCREENS = 2;
-/**
- * Pages put above a start past page 1 at once, as boxes; more go up as the reader nears the top of them. It keeps
- * the document far below the engines' element height limits (WebKit and Chromium near 33 million px, Firefox near
- * 18 million): 2,000 pages of 100 on a two-column phone would be about 30 million px.
- */
-export const ABOVE = 40;
 /** Loaded pages kept for a return to the results this long, before they are read again. */
 const KEPT_MS = 5 * 60_000;
 
@@ -54,7 +48,7 @@ export function withPage(search: string, page: number, noSemantic: boolean) {
   return query ? `?${query}` : "";
 }
 
-/** The index of the page in view: the last whose first tile starts above `line`, given the starts in order. */
+/** The index of the page in view: the last whose first child starts above `line`, given the starts in order. */
 export const pageAt = (tops: number[], line: number) =>
   Math.max(
     0,
@@ -79,10 +73,10 @@ export function readSnapshot(state: unknown, key: string): Snapshot | null {
 export type Kept<P> = { key: string; pages: P[]; width: number; at: number };
 
 /**
- * How to return to `snap`: the pages kept from the last visit when they are recent and laid out at this width
- * (placeholders keep their heights), else the anchor's page read again (the server's page when it is that one).
+ * How to return to `snap`: the pages kept from the last visit when they are recent and laid out at this width,
+ * else the anchor's page read again (the server's page when it is that one).
  */
-export function restorePlan<P>(
+export function restorePlan<P extends { n: number }>(
   snap: Snapshot,
   kept: Kept<P> | undefined,
   width: number,
@@ -92,142 +86,92 @@ export function restorePlan<P>(
     kept &&
     kept.key === snap.key &&
     kept.width === width &&
-    now - kept.at < KEPT_MS
+    now - kept.at < KEPT_MS &&
+    kept.pages.some((q) => q.n === snap.page)
   )
     return { pages: kept.pages };
   return { page: snap.page };
 }
 
 /**
- * The boxes page `n` draws while it is not read: `lead` cells closing the row the page above ends in, `rows` whole
- * rows, and `tail` cells opening the next row. The page fills exactly its own cells of the whole result set (every
- * page before the last is full), so the next page's first tile lands in its own column.
+ * The block spans a collapsed page of `count` tiles draws from cumulative tile index `startIndex` at `cols` columns:
+ * `lead` cells closing the previous row, `rows` whole rows, and `tail` cells opening the next row.
  */
-export function boxParts(n: number, pageSize: number, cols: number) {
-  const lead = Math.min(
-    pageSize,
-    (cols - (((n - 1) * pageSize) % cols)) % cols,
-  );
+export function blockParts(startIndex: number, count: number, cols: number) {
+  if (count <= 0) return { lead: 0, rows: 0, tail: 0 };
+  const width = Math.max(1, cols);
+  const col = startIndex % width;
+  const lead = col === 0 ? 0 : Math.min(count, width - col);
+  const rem = count - lead;
   return {
     lead,
-    rows: Math.floor((pageSize - lead) / cols),
-    tail: (pageSize - lead) % cols,
+    rows: Math.floor(rem / width),
+    tail: rem % width,
   };
 }
 
-/** The empty cells before the first page drawn, page `n`, so its first tile stands in its column of the whole set. */
-export const leadOffset = (n: number, pageSize: number, cols: number) =>
-  ((n - 1) * pageSize) % cols;
-
-/** A results page as the grid draws it, with tiles of type `T`. */
+/** A loaded results page in the grid: its tiles, or collapsed into block placeholders while far from view. */
 export type Page<T> = {
   n: number;
-  /** none: not read yet, drawn as the boxes of its cells (boxParts; near view: silhouette tiles) */
   tiles: T[];
-  /** the server's first screen of its page; the rest is still to draw */
-  partial?: boolean;
-  /** the rest of a partial page, when the server sent it (a client navigation); else it is read again */
-  rest?: T[];
-  /** far from view: a box of each tile's height stands in for it */
-  heights?: number[];
-  /** its tiles come and go a few a frame (PageTiles): the change moves nothing in view */
-  gradual?: boolean;
-  near?: boolean;
-  /** reading it failed: a notice to retry stands in its place */
-  failed?: boolean;
+  collapsed?: boolean;
 };
 
-/** Which way a read goes: the next page at the end, or a page above the reader. */
-export type Dir = "next" | "prev";
-
-/** The grid children a page draws at `cols` columns: its tiles, a notice, a page of silhouettes near view, else its boxes. */
-export function kidsOf<T>(q: Page<T>, pageSize: number, cols: number) {
-  if (q.tiles.length) return q.tiles.length;
-  if (q.failed) return 1;
-  if (q.near) return pageSize;
-  const { lead, rows, tail } = boxParts(q.n, pageSize, cols);
+/** The grid children a page draws at `cols` columns: all of its tiles, or 1–3 placeholder blocks when collapsed. */
+export function kidsOf<T>(q: Page<T>, startIndex: number, cols: number) {
+  if (!q.collapsed) return q.tiles.length;
+  const { lead, rows, tail } = blockParts(startIndex, q.tiles.length, cols);
   return [lead, rows, tail].filter(Boolean).length;
 }
 
 /**
- * The index of each page's first grid child, after the child offsetting the first page (leadOffset) when there is
- * one, and last the index past the last page's children.
+ * Returns `starts` (each page's first grid child index plus the end index) and `offsets` (each page's cumulative
+ * tile start index) at `cols` columns.
  */
-export function pageStarts<T>(
-  pages: Page<T>[],
-  pageSize: number,
-  cols: number,
-) {
-  const at = [Number(leadOffset(pages[0].n, pageSize, cols) > 0)];
-  for (const q of pages) at.push(at[at.length - 1] + kidsOf(q, pageSize, cols));
-  return at;
+export function pageStarts<T>(pages: Page<T>[], cols: number) {
+  const starts = [0];
+  const offsets: number[] = [];
+  let offset = 0;
+  for (const q of pages) {
+    offsets.push(offset);
+    starts.push(starts[starts.length - 1] + kidsOf(q, offset, cols));
+    offset += q.tiles.length;
+  }
+  return { starts, offsets };
 }
 
-/** The pages before `n`, at most ABOVE of them, not read yet. */
-export function boxesBefore<T>(n: number): Page<T>[] {
-  const from = Math.max(1, n - ABOVE);
-  return Array.from({ length: n - from }, (_, i) => ({
-    n: from + i,
-    tiles: [],
-  }));
+/** Appends `nextPage` with tiles not already present across `pages`, ignoring empty leftovers. */
+export function withNext<T extends { id: number }>(
+  pages: Page<T>[],
+  nextPage: number,
+  fresh: T[],
+): Page<T>[] {
+  if ((pages.at(-1)?.n ?? 0) >= nextPage) return pages;
+  const seen = new Set<number>();
+  for (const q of pages) for (const t of q.tiles) seen.add(t.id);
+  const unique = fresh.filter((t) => {
+    if (seen.has(t.id)) return false;
+    seen.add(t.id);
+    return true;
+  });
+  return unique.length ? [...pages, { n: nextPage, tiles: unique }] : pages;
 }
 
-/**
- * The pages before page `first` put above it while it leads `pages`, else `pages` as they are: run twice (React
- * Strict Mode runs a mount effect twice in development), it puts them up once.
- */
-export const withAbove = <T>(pages: Page<T>[], first: number) =>
-  pages[0].n === first ? [...boxesBefore<T>(first), ...pages] : pages;
-
-/** The rest of partial page `n`, sent or read: the tiles not `seen` go after the server's, drawn a few a frame. */
-export const withRest = <T extends { id: number }>(
+/** Replaces loaded pages from `fresh` after the recommendation pool changed, preserving collapsed state. */
+export function withRebased<T>(
   pages: Page<T>[],
-  n: number,
-  fresh: T[],
-  seen: Set<number>,
-): Page<T>[] =>
-  pages.map((q) =>
-    q.n === n && q.partial
-      ? {
-          n: q.n,
-          tiles: [...q.tiles, ...fresh.filter((i) => !seen.has(i.id))],
-          gradual: true,
-        }
-      : q,
-  );
-
-/** The page after `last` read: it goes at the end while `last` is still the last page. */
-export const withNext = <T>(
-  pages: Page<T>[],
-  last: number,
-  fresh: T[],
-): Page<T>[] =>
-  pages.at(-1)?.n === last
-    ? [...pages, { n: last + 1, tiles: fresh, gradual: true }]
-    : pages;
-
-/** Page `n` read into its box, drawn a few a frame when it is below the reader. */
-export const withInto = <T>(
-  pages: Page<T>[],
-  n: number,
-  fresh: T[],
-  dir: Dir,
-): Page<T>[] =>
-  pages.map((q) =>
-    q.n === n && !q.tiles.length
-      ? { n, tiles: fresh, gradual: dir === "next" }
-      : q,
-  );
-
-/** Page `n` with its failure notice shown or taken away. */
-export const withFailed = <T>(pages: Page<T>[], n: number, failed: boolean) =>
-  pages.map((q) => (q.n === n ? { ...q, failed } : q));
-
-/**
- * The pages at a new width: a page given up for boxes takes `tile` px per tile. The pages drawn reflow by
- * themselves, and the boxes of a page not read follow the columns and the measured row pitch.
- */
-export const resized = <T>(pages: Page<T>[], tile: number) =>
-  pages.map((q) =>
-    q.heights ? { ...q, heights: q.heights.map(() => tile) } : q,
-  );
+  fresh: Map<number, T[]>,
+  totalPages: number,
+): Page<T>[] {
+  const max = Math.max(1, totalPages);
+  const collapsed = new Set(pages.filter((q) => q.collapsed).map((q) => q.n));
+  const next: Page<T>[] = [];
+  for (const [n, tiles] of fresh) {
+    if (n <= max)
+      next.push(
+        collapsed.has(n) ? { n, tiles, collapsed: true } : { n, tiles },
+      );
+  }
+  next.sort((a, b) => a.n - b.n);
+  return next.length ? next : [{ n: 1, tiles: fresh.get(1) ?? [] }];
+}

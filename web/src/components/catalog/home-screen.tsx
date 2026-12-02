@@ -25,7 +25,6 @@ import type {
   SearchMark,
 } from "@/components/catalog/filter/filter-style";
 import { FilterUrlProvider } from "@/components/catalog/filter/filter-url";
-import { FIRST_TILES } from "@/components/catalog/results/item-tile";
 import { ResultCount, Results } from "@/components/catalog/results/results";
 import { SiteFrame } from "@/components/frame/site-frame";
 import { itemParam } from "@/components/item/item-data";
@@ -42,7 +41,6 @@ import {
   parseFilters,
   RAW_QUERY_HEADER,
 } from "@/lib/catalog";
-import { DEEP_START } from "@/lib/deep-start";
 import { browserMessages, translator } from "@/lib/dictionaries";
 import { catalogTitle } from "@/lib/seo";
 import {
@@ -79,10 +77,6 @@ export async function HomeScreen({
   // the filters from the raw query: decoded `searchParams` lose the "+" that separates list values (proxy.ts)
   const filters = parseFilters(request.get(RAW_QUERY_HEADER) ?? "");
   const page = Math.max(1, Number.parseInt(String(params.page), 10) || 1);
-  // A client navigation fetches the page's payload, a document load navigates to it. Next hides its own `rsc`
-  // request header from headers() and Proxy, so the browser's Sec-Fetch-Dest tells them apart; a browser that sends
-  // none is served as a document load.
-  const navigation = request.get("sec-fetch-dest") === "empty";
   // started here: the item dialog (prices) and the results use them; nothing waits for them
   const rates =
     settings.currency === "JPY"
@@ -111,7 +105,6 @@ export async function HomeScreen({
               filters={filters}
               page={page}
               noSemantic={params.sem === "0"}
-              navigation={navigation}
               rates={rates}
             />
           </Arrival>
@@ -189,14 +182,12 @@ async function Catalog({
   filters,
   page,
   noSemantic,
-  navigation,
   rates,
 }: {
   settings: Settings;
   filters: Filters;
   page: number;
   noSemantic: boolean;
-  navigation: boolean;
   rates: Promise<Rates>;
 }) {
   const t = translator(settings.ui);
@@ -213,7 +204,6 @@ async function Catalog({
         noSemantic,
         // an empty answer counts what each clause, dropped alone, would find (the empty state, results.tsx)
         clauseParams(filters).map(([, params]) => params),
-        navigation ? undefined : FIRST_TILES,
       );
   const related = relatedSearches(
     outcome,
@@ -349,16 +339,9 @@ async function Catalog({
                   filters={filters}
                   names={names}
                   noSemantic={noSemantic}
-                  navigation={navigation}
                 />
               )}
             </Pending>
-            {page > 1 && !recent && (
-              <script
-                // biome-ignore lint/security/noDangerouslySetInnerHtml: static inline script, no user input
-                dangerouslySetInnerHTML={{ __html: DEEP_START }}
-              />
-            )}
           </FilterBand>
         </LayoutContent>
       }

@@ -16,7 +16,7 @@
 // chip row stays in the flow, the results slide up, the band has no shrink
 // (`--strip-d` 0, as covered() and changeTop() read it) and the scroll morphs nothing. Expanded, it grows back in
 // place, or, scrolled past, comes back with the window as far down and opens over the results. Part-way shrunk,
-// it scrolls to the shrink's end. A start past page 1 opens scrolled there (deep-start.ts).
+// it scrolls to the shrink's end. A start past page 1 opens with its strip folded (home-screen.tsx).
 // The state is the page's own, as the Collapsible blocks' custom disclosure (CollapsibleHookUsage.tsx:14-42: the
 // open state, a trigger with aria-expanded and aria-controls, the content it shows).
 
