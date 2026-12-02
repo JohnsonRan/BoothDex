@@ -201,3 +201,59 @@ fn shop_diversity_and_cluster_balance_hold_and_small_catalogues_fill() {
     let c2_top20 = ordered.iter().take(20).filter(|&&id| (55..70).contains(&id)).count();
     assert!(c2_top20 >= 3, "expected secondary cluster representation in top 20, got {c2_top20}");
 }
+
+/// The structured profile follows the history's main avatar, its subcategory and its specific tags, not tag volume
+/// or tags that restate the avatar.
+#[test]
+fn structured_score_follows_avatar_subcategory_and_specific_tags() {
+    let now = 1_700_000_000i64;
+    let cats = |leaf: &str| vec![(leaf.to_owned(), true), (leaf.split_once("--").unwrap().0.to_owned(), true)];
+    let item = |id: i64, avatars: &[&str], leaf: &str, tags: &[&str]| {
+        let mut d = doc(id, &format!("shop-{id}"));
+        d.avatars = avatars.iter().map(|&a| a.into()).collect();
+        d.categories = cats(leaf);
+        d.booth_tags = tags.iter().map(|&t| t.into()).collect();
+        d
+    };
+    const DRESS: &str = "clothing--outfit-dresses";
+    const HATS: &str = "avatar-accessories--hats-headwear";
+    let mut stuffed = item(14, &["manuka"], DRESS, &["ニット"]);
+    stuffed.booth_tags.extend((0..20).map(|i| format!("x{i}")));
+    // a Manuka dress history of multi-avatar items (1-3); Shinano fits one of them. Item 4 is item 3 as a hat.
+    let mut docs = vec![
+        item(1, &["manuka", "shinano", "kikyo", "moe"], DRESS, &["マヌカ", "ニット"]),
+        item(2, &["manuka", "kikyo", "lime", "moe"], DRESS, &["マヌカ", "ニット"]),
+        item(3, &["manuka", "chiffon", "lime", "rurune"], DRESS, &["マヌカ", "ニット"]),
+        item(4, &["manuka", "chiffon", "lime", "rurune"], HATS, &["マヌカ", "ニット"]),
+        item(10, &["manuka"], DRESS, &["ニット"]),
+        item(11, &["manuka"], "clothing--outfit-casual-wear-comfy", &["ニット"]),
+        item(12, &["manuka"], HATS, &["ニット"]),
+        item(13, &["karin"], DRESS, &["ニット"]),
+        stuffed,
+        item(15, &["manuka"], DRESS, &["マヌカ"]),
+    ];
+    // fillers keep the shared tags under the broad-tag share
+    docs.extend((100..160).map(|id| doc(id, "filler")));
+    let mut catalog = Catalog::build(docs, now, None).unwrap();
+    catalog.profile.drop_tags(|t| t == "マヌカ", |_| false);
+    catalog.profile.mark_parent_cats(|c| !c.contains("--"));
+
+    let history = |ids: [i64; 3]| {
+        let seeds: Vec<Seed> = ids.map(|id| Seed { doc: catalog.doc(id).unwrap(), item_id: id, weight: 1.0 }).into();
+        super::candidates::UserProfile::build(&catalog, &seeds)
+    };
+    let profile = history([1, 2, 3]);
+    let score = |id: i64| profile.struct_score(&catalog, catalog.doc(id).unwrap(), now);
+
+    // the avatar every seed fits counts fully, although each seed lists four
+    assert!(score(10) - score(13) > 0.3, "fit {} misfit {}", score(10), score(13));
+    // a sibling subcategory is half a match, another parent category none
+    assert!(score(10) > score(11) && score(11) > score(12), "{} {} {}", score(10), score(11), score(12));
+    // the main subcategory of a broader history (a hat instead of a third dress) still matches fully
+    let broad = history([1, 2, 4]).struct_score(&catalog, catalog.doc(10).unwrap(), now);
+    assert!((broad - score(10)).abs() < 1e-6, "broad {broad} narrow {}", score(10));
+    // twenty extra tags do not match by volume
+    assert!(score(10) > score(14), "{} {}", score(10), score(14));
+    // a tag that restates the avatar adds nothing
+    assert!(score(10) > score(15), "{} {}", score(10), score(15));
+}

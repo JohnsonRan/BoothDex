@@ -45,3 +45,28 @@ fn csr_and_doc_profile_resolve_deterministic_ids_and_empty_docs() {
     assert_eq!(profile.cats_of(2).iter().map(|&id| profile.cat_name(id)).collect::<Vec<_>>(), ["clothing"]);
     assert_eq!(profile.smart_tags_of(2).iter().map(|&id| profile.smart_tag_name(id)).collect::<Vec<_>>(), ["dress"]);
 }
+
+#[test]
+fn dropped_tags_leave_the_profile_and_parent_categories_are_marked() {
+    let mut booth_tags = Index::default();
+    booth_tags.add("マヌカ", 0);
+    booth_tags.add("ニット", 0);
+    booth_tags.add("マヌカ", 1);
+    let mut smart_tags = Index::default();
+    smart_tags.add("hakka", 0);
+    smart_tags.add("dress", 0);
+    let mut cats = Index::default();
+    cats.add("clothing", 0);
+    cats.add("clothing--outfit-dresses", 0);
+
+    let mut profile = DocProfile::build(&Index::default(), &Index::default(), &cats, &smart_tags, &booth_tags, 2);
+    profile.drop_tags(|t| t == "マヌカ", |t| t == "hakka");
+    profile.mark_parent_cats(|c| c == "clothing");
+
+    let booth = |d| profile.booth_tags_of(d).iter().map(|&t| profile.booth_tag_name(t)).collect::<Vec<_>>();
+    assert_eq!(booth(0), ["ニット"]);
+    assert!(booth(1).is_empty());
+    assert_eq!(profile.smart_tags_of(0).iter().map(|&t| profile.smart_tag_name(t)).collect::<Vec<_>>(), ["dress"]);
+    let cats: Vec<(&str, bool)> = profile.cats_of(0).iter().map(|&c| (profile.cat_name(c), profile.is_parent_cat(c))).collect();
+    assert_eq!(cats, [("clothing", true), ("clothing--outfit-dresses", false)]);
+}

@@ -54,6 +54,20 @@ impl Csr {
         Self { names, starts, ids }
     }
 
+    /// Keeps only the features whose names pass `keep`; feature ids and names stay as they were.
+    fn retain(&mut self, keep: impl Fn(&str) -> bool) {
+        let kept: Vec<bool> = self.names.iter().map(|n| keep(n)).collect();
+        let mut starts = Vec::with_capacity(self.starts.len());
+        starts.push(0);
+        let mut ids = Vec::with_capacity(self.ids.len());
+        for span in self.starts.windows(2) {
+            ids.extend(self.ids[span[0] as usize..span[1] as usize].iter().copied().filter(|&id| kept[id as usize]));
+            starts.push(ids.len() as u32);
+        }
+        self.starts = starts;
+        self.ids = ids;
+    }
+
     pub(crate) fn ids_of(&self, doc: u32) -> &[u32] {
         let idx = doc as usize;
         let start = self.starts[idx] as usize;
@@ -72,6 +86,8 @@ pub(crate) struct DocProfile {
     shop_names: Vec<String>,
     avatars: Csr,
     cats: Csr,
+    /// By category id: a top-level category, which every item of its subcategories carries too.
+    parent_cats: Vec<bool>,
     smart_tags: Csr,
     booth_tags: Csr,
 }
@@ -105,9 +121,26 @@ impl DocProfile {
             shop_names,
             avatars: Csr::from_index(avatars, doc_count),
             cats: Csr::from_index(cats, doc_count),
+            parent_cats: Vec::new(),
             smart_tags: Csr::from_index(smart_tags, doc_count),
             booth_tags: Csr::from_index(booth_tags, doc_count),
         }
+    }
+
+    /// Leaves the BOOTH tags and smart tags that `drop_booth` and `drop_smart` name out of the profile; the catalogue's
+    /// own tag indexes keep them.
+    pub(crate) fn drop_tags(&mut self, drop_booth: impl Fn(&str) -> bool, drop_smart: impl Fn(&str) -> bool) {
+        self.booth_tags.retain(|t| !drop_booth(t));
+        self.smart_tags.retain(|t| !drop_smart(t));
+    }
+
+    /// Marks the categories `is_parent` names as top-level.
+    pub(crate) fn mark_parent_cats(&mut self, is_parent: impl Fn(&str) -> bool) {
+        self.parent_cats = self.cats.names.iter().map(|n| is_parent(n)).collect();
+    }
+
+    pub(crate) fn is_parent_cat(&self, id: u32) -> bool {
+        self.parent_cats.get(id as usize).copied().unwrap_or(false)
     }
 
     pub(crate) fn shop_of(&self, doc: u32) -> u32 {
