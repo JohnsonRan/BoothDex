@@ -451,6 +451,14 @@ async function stablePlace(p) {
     firstId,
     { timeout: 10000 },
   );
+  // the address follows once the scroll settles (use-scroll-viewport.ts SETTLE_MS), a frame or more after the tiles
+  await virt
+    .waitForFunction(
+      () => !new URLSearchParams(location.search).has("page"),
+      null,
+      { timeout: 2000 },
+    )
+    .catch(() => {});
   check(
     "scrolling back up restores page 1 live tiles",
     param(virt, "page") === null,
