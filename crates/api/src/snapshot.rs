@@ -1,7 +1,7 @@
 //! The in-memory catalogue snapshot: built from PostgreSQL at startup, rebuilt when the worker bumps
 //! catalog_meta.version, and swapped in atomically while the old one keeps serving.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -225,6 +225,15 @@ async fn avatar_lookup(pool: &PgPool, catalog: &Catalog) -> Result<(Lookup, Avat
     Ok((Lookup::new(lookup), names))
 }
 
+/// Readies the recommender's per-item profile with what the catalogue build does not read. A BOOTH tag that names an
+/// avatar (`マヌカ`, `桔梗対応`) repeats the avatar signal, and one spelt like a smart tag (`ドレス`) repeats that tag,
+/// so the profile counts neither again; a smart tag that names an avatar (`hakka`) is left out the same way. The
+/// top-level categories are marked, because every item of a subcategory carries its parent too.
+fn refine_profile(catalog: &mut Catalog, avatars: &AvatarNames, smart_spellings: &HashSet<String>, parents: &HashSet<String>) {
+    catalog.profile.drop_tags(|t| smart_spellings.contains(&t.to_lowercase()) || avatars.named_in(&fold(t)), |t| avatars.named_in(&fold(t)));
+    catalog.profile.mark_parent_cats(|slug| parents.contains(slug));
+}
+
 /// `centroids`: the previous snapshot's tag centroids, which carry over while they are recent (related.rs). `dir`:
 /// the text index's directory (`index_dir`); text content selects the index there, so metadata-only reloads reuse it.
 pub(crate) async fn build_snapshot(pool: &PgPool, version: i64, centroids: Option<Arc<TagCentroids>>, dir: Option<std::path::PathBuf>) -> Result<Snapshot> {
@@ -235,7 +244,7 @@ pub(crate) async fn build_snapshot(pool: &PgPool, version: i64, centroids: Optio
     println!("loaded {} docs and {} tag translations in {:.1}s", docs.len(), tag_rows.len(), t0.elapsed().as_secs_f64());
     let t1 = Instant::now();
     let tag_words = TagWords::new(tag_rows.iter().map(TagRow::words));
-    let catalog = tokio::task::spawn_blocking(move || Catalog::build_with_tag_words(docs, &tag_words, chrono::Utc::now().timestamp(), dir.as_deref())).await??;
+    let mut catalog = tokio::task::spawn_blocking(move || Catalog::build_with_tag_words(docs, &tag_words, chrono::Utc::now().timestamp(), dir.as_deref())).await??;
     let labels = TagLabels::new(&tag_rows, catalog.tags());
     drop(tag_rows);
     println!("built index in {:.1}s, bitmaps ~{} KB", t1.elapsed().as_secs_f64(), catalog.bitmap_bytes() / 1024);
@@ -247,9 +256,11 @@ pub(crate) async fn build_snapshot(pool: &PgPool, version: i64, centroids: Optio
         .into_iter()
         .map(|(name, icon)| (vec![name.clone()], json!({ "name": name, "image_url": icon }), catalog.authors.len(&name)))
         .collect();
-    let tags = sqlx::query_as::<_, (i32, String, String, Option<String>, Vec<String>)>("select id, name, display, display_zh, aliases from smart_tags")
+    let smart_rows = sqlx::query_as::<_, (i32, String, String, Option<String>, Vec<String>)>("select id, name, display, display_zh, aliases from smart_tags")
         .fetch_all(&pool)
-        .await?
+        .await?;
+    let smart_spellings: HashSet<String> = smart_rows.iter().flat_map(|(_, name, display, _, aliases)| db::smart_tag_spellings(name, display, aliases)).collect();
+    let tags = smart_rows
         .into_iter()
         .map(|(id, name, display, display_zh, aliases)| {
             let n = catalog.smart_tags.len(&name);
@@ -266,6 +277,13 @@ pub(crate) async fn build_snapshot(pool: &PgPool, version: i64, centroids: Optio
          from smart_categories p where p.parent_slug is null",
     )
     .fetch_one(&pool)
+    .await?;
+    let parents: HashSet<String> = categories.as_array().into_iter().flatten().filter_map(|c| c["slug"].as_str().map(str::to_owned)).collect();
+    // matching every distinct BOOTH tag against the avatar names takes about 0.3 s on a full catalogue
+    let (catalog, avatar_names) = tokio::task::spawn_blocking(move || {
+        refine_profile(&mut catalog, &avatar_names, &smart_spellings, &parents);
+        (catalog, avatar_names)
+    })
     .await?;
     let t2 = Instant::now();
     let previous = centroids.clone();
@@ -372,6 +390,30 @@ mod name_tests {
         assert_eq!(models.split_names("Kumaly", |_| false).1, vec![("kumaly".to_string(), vec!["Kumaly"])]);
         // related searches leave out a tag that is an alias
         assert!(names.named_in(&fold("クマリ")));
+    }
+
+    #[sqlx::test(migrations = "../core/migrations")]
+    #[ignore = "requires PostgreSQL with pgvector"]
+    async fn the_recommender_profile_drops_restated_tags_and_marks_parent_categories(pool: PgPool) {
+        // クマリ names an avatar, 衣装 spells the smart tag clothing, ハッカ the smart tag hakka, which names an avatar
+        sqlx::raw_sql(
+            "update avatars set aliases = '{クマリ}' where slug = 'kumaly';
+             insert into items (id, title, author_name, author_uri, is_adult, status, scraped_at, booth_tags)
+                 values (1, 'コート', 's', 'u', false, 'ok', now(), '{クマリ,衣装,ハッカ,ニット}');
+             insert into item_categories (item_id, category_slug, is_primary) values (1, 'clothing--coats-and-jackets', true);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let snap = build_snapshot(&pool, 1, None, None).await.unwrap();
+        let (catalog, doc) = (&snap.catalog, snap.catalog.doc(1).unwrap());
+        let p = &catalog.profile;
+        assert_eq!(p.booth_tags_of(doc).iter().map(|&t| p.booth_tag_name(t)).collect::<Vec<_>>(), ["ニット"]);
+        assert_eq!(p.smart_tags_of(doc).iter().map(|&t| p.smart_tag_name(t)).collect::<Vec<_>>(), ["clothing"]);
+        let cats: Vec<(&str, bool)> = p.cats_of(doc).iter().map(|&c| (p.cat_name(c), p.is_parent_cat(c))).collect();
+        assert_eq!(cats, [("clothing", true), ("clothing--coats-and-jackets", false)]);
+        // search still reads every tag
+        assert_eq!(catalog.booth_tags.len("クマリ"), 1);
     }
 
     #[test]

@@ -246,12 +246,17 @@ struct Row {
     relisted: bool,
 }
 
+/// The lowercased spellings that make a BOOTH tag a smart tag: a booth tag maps to a master tag when it equals
+/// (case-insensitively) its name, display or an alias.
+pub(crate) fn smart_tag_spellings<'a>(name: &'a str, display: &'a str, aliases: &'a [String]) -> impl Iterator<Item = String> + 'a {
+    aliases.iter().map(String::as_str).chain([name, display]).map(str::to_lowercase)
+}
+
 pub async fn load_docs(pool: &PgPool) -> Result<Vec<DocInput>> {
-    // smart tags: a booth tag maps to a master tag when it equals (case-insensitively) its name, display or an alias
     let mut alias: HashMap<String, String> = HashMap::new();
     for (name, display, aliases) in sqlx::query_as::<_, (String, String, Vec<String>)>("select name, display, aliases from smart_tags").fetch_all(pool).await? {
-        for a in aliases.iter().chain([&name, &display]) {
-            alias.insert(a.to_lowercase(), name.clone());
+        for spelling in smart_tag_spellings(&name, &display, &aliases) {
+            alias.insert(spelling, name.clone());
         }
     }
     let parent: HashMap<String, String> =

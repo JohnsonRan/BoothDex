@@ -54,6 +54,20 @@ impl Csr {
         Self { names, starts, ids }
     }
 
+    /// Keeps only the features whose names pass `keep`; feature ids and names stay as they were.
+    fn retain(&mut self, keep: impl Fn(&str) -> bool) {
+        let kept: Vec<bool> = self.names.iter().map(|n| keep(n)).collect();
+        let mut starts = Vec::with_capacity(self.starts.len());
+        starts.push(0);
+        let mut ids = Vec::with_capacity(self.ids.len());
+        for span in self.starts.windows(2) {
+            ids.extend(self.ids[span[0] as usize..span[1] as usize].iter().copied().filter(|&id| kept[id as usize]));
+            starts.push(ids.len() as u32);
+        }
+        self.starts = starts;
+        self.ids = ids;
+    }
+
     pub(crate) fn ids_of(&self, doc: u32) -> &[u32] {
         let idx = doc as usize;
         let start = self.starts[idx] as usize;
@@ -72,6 +86,8 @@ pub(crate) struct DocProfile {
     shop_names: Vec<String>,
     avatars: Csr,
     cats: Csr,
+    /// By category id: a top-level category, which every item of its subcategories carries too.
+    parent_cats: Vec<bool>,
     smart_tags: Csr,
     booth_tags: Csr,
 }
@@ -105,9 +121,26 @@ impl DocProfile {
             shop_names,
             avatars: Csr::from_index(avatars, doc_count),
             cats: Csr::from_index(cats, doc_count),
+            parent_cats: Vec::new(),
             smart_tags: Csr::from_index(smart_tags, doc_count),
             booth_tags: Csr::from_index(booth_tags, doc_count),
         }
+    }
+
+    /// Leaves the BOOTH tags and smart tags that `drop_booth` and `drop_smart` name out of the profile; the catalogue's
+    /// own tag indexes keep them.
+    pub(crate) fn drop_tags(&mut self, drop_booth: impl Fn(&str) -> bool, drop_smart: impl Fn(&str) -> bool) {
+        self.booth_tags.retain(|t| !drop_booth(t));
+        self.smart_tags.retain(|t| !drop_smart(t));
+    }
+
+    /// Marks the categories `is_parent` names as top-level.
+    pub(crate) fn mark_parent_cats(&mut self, is_parent: impl Fn(&str) -> bool) {
+        self.parent_cats = self.cats.names.iter().map(|n| is_parent(n)).collect();
+    }
+
+    pub(crate) fn is_parent_cat(&self, id: u32) -> bool {
+        self.parent_cats.get(id as usize).copied().unwrap_or(false)
     }
 
     pub(crate) fn shop_of(&self, doc: u32) -> u32 {
@@ -188,56 +221,5 @@ impl Catalog {
     /// Doc set for item ids (e.g. a user's favourites); unknown ids are skipped.
     pub fn docs_for(&self, ids: &[i64]) -> RoaringBitmap {
         ids.iter().filter_map(|id| self.doc_of.get(id)).copied().collect()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn csr_and_doc_profile_resolve_deterministic_ids_and_empty_docs() {
-        let mut authors = Index::default();
-        authors.add("ShopB", 0);
-        authors.add("ShopA", 1);
-        authors.add("ShopB", 2);
-
-        let mut avatars = Index::default();
-        avatars.add("shinano", 0);
-        avatars.add("manuka", 0);
-        avatars.add("shinano", 2);
-
-        let mut cats = Index::default();
-        cats.add("hair", 0);
-        cats.add("clothing", 2);
-
-        let mut smart_tags = Index::default();
-        smart_tags.add("bob", 0);
-        smart_tags.add("dress", 2);
-
-        let mut booth_tags = Index::default();
-        booth_tags.add("ショート", 0);
-
-        let profile = DocProfile::build(&authors, &avatars, &cats, &smart_tags, &booth_tags, 3);
-
-        // Deterministic alphabetical order: ShopA -> 0, ShopB -> 1
-        assert_eq!(profile.shop_name(profile.shop_of(0)), "ShopB");
-        assert_eq!(profile.shop_name(profile.shop_of(1)), "ShopA");
-        assert_eq!(profile.shop_name(profile.shop_of(2)), "ShopB");
-        assert_eq!(profile.shop_of(1), 0);
-        assert_eq!(profile.shop_of(0), 1);
-
-        // Multi-value doc 0 gets sorted avatar IDs ("manuka", "shinano")
-        let a0: Vec<&str> = profile.avatars_of(0).iter().map(|&id| profile.avatar_name(id)).collect();
-        assert_eq!(a0, ["manuka", "shinano"]);
-
-        // Empty doc 1 has no avatars, categories, or smart tags
-        assert!(profile.avatars_of(1).is_empty());
-        assert!(profile.cats_of(1).is_empty());
-        assert!(profile.smart_tags_of(1).is_empty());
-
-        // Doc 2 lookup
-        assert_eq!(profile.cats_of(2).iter().map(|&id| profile.cat_name(id)).collect::<Vec<_>>(), ["clothing"]);
-        assert_eq!(profile.smart_tags_of(2).iter().map(|&id| profile.smart_tag_name(id)).collect::<Vec<_>>(), ["dress"]);
     }
 }

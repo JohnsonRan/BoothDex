@@ -8,6 +8,8 @@ mod search;
 #[cfg(test)]
 mod expansion_tests;
 #[cfg(test)]
+mod profile_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod text_tests;

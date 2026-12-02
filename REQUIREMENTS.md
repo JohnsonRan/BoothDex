@@ -70,6 +70,34 @@ The baseline was measured after these paths were reworked on 2026-11-11. Before 
 same data (in the development database, not with this script) took 7.3 ms per item open, 0.53–0.61 ms per trim,
 366–519 ms for `refresh_priority` and 6.5 ms per favourite toggle.
 
+## Recommendation calibration
+
+`crates/api/src/recommend/eval_tests.rs` ranks five synthetic For You histories of 40 items each on a full
+catalogue: once on profile signals alone, and once with item vectors as `v=for-you` ranks them. For the top 30 and
+top 100 it prints the share that fits one of the history's avatars (fit), has no avatar (universal), or fits none of
+them (misfit), the share in one of its subcategories (leaf) and in their parent categories, and the number of shops.
+Run it before and after a change to the recommender's scoring, against a development catalogue and never against
+production:
+
+```sh
+RECOMMEND_EVAL_DATABASE_URL=postgres://postgres:dev@127.0.0.1:5432/catalogue \
+  cargo test -p api --release recommend::eval_tests -- --ignored --nocapture
+```
+
+Without `RECOMMEND_EVAL_DATABASE_URL` the test prints that it skipped and passes, so the merge gate does not run it.
+
+Baseline from 2026-12-02, development catalogue (224,519 items), development host, load not recorded, before and
+after the structured profile's recalibration on the same day. Top 30; on profile signals alone every history's fit is
+1.00 (universal 1.00 for world props) on both sides:
+
+| History | Signals: leaf | Hybrid: leaf | Hybrid: parent | Hybrid: misfit |
+| --- | --- | --- | --- | --- |
+| Manuka dresses | 0.13 → 1.00 | 0.57 → 0.77 | 1.00 → 1.00 | 0.03 → 0.00 |
+| Shinano hats | 0.07 → 1.00 | 0.17 → 0.23 | 0.40 → 0.40 | 0.13 → 0.10 |
+| Manuka dresses and Shinano hats | 0.27 → 1.00 | 0.50 → 0.63 | 1.00 → 1.00 | 0.03 → 0.00 |
+| Manuka dresses, casual wear and hats | 0.47 → 1.00 | 0.57 → 0.70 | 0.90 → 0.93 | 0.10 → 0.10 |
+| World props, no avatar | 0.53 → 1.00 | 0.70 → 0.83 | 0.90 → 1.00 | 0.00 → 0.00 |
+
 ## Enforcement
 
 The checks that turn red on a violation, by the rule they guard. Every rule tagged `[rule: <id>]` in
@@ -192,3 +220,7 @@ after a release.
 | Add For You empty-to-nonempty refresh and continued paging to the browser lab | For You final review, 2026-12-02 | The flow passed in Chromium with a disposable catalogue. Keeping that reproduction in the lab needs a reusable account and catalogue fixture. |
 | Benchmark a favourites index on `(user_id, created_at DESC)` | For You performance review, 2026-12-02 | The sample had too few favourites to justify a migration. Measure accounts with many favourites before adding the index. |
 | Tune PostgreSQL buffers for the recommendation vector index | For You performance review, 2026-12-02 | A larger buffer setting needs measurement against the deployment host's memory budget. |
+| Retune the structured profile's weights (avatar 0.35, tags 0.30, category 0.15, shop 0.12, quality 0.08). Moving 0.15 from tags to category raised the Shinano hats history's hybrid top 30 from 0.23 to 0.37 in its subcategory and lowered misfits from 0.10 to 0.07; avatar 0.30, tags 0.25, category 0.25 gave 0.33 with misfits at 0.13 | For You calibration eval, 2026-12-02 | The eval measures avatar fit and category, not style, so weight moved to category scores better by construction. A holdout of real histories would settle it, and reading production histories needs the owner's go |
+| Let profile matches compete with item vectors in the hybrid pool. For the Shinano hats history all of the hybrid top 30 are vector neighbours and 40% are accessories: a candidate only the profile recalled scores at most 0.45 × profile, against 0.55 × vector + 0.45 × profile for a neighbour (`crates/api/src/recommend/score.rs`) | For You calibration eval, 2026-12-02 | The fusion is outside the profile's calibration; changing it moves every hybrid result and needs the same holdout |
+| Leave avatar-name variants out of the tag profile: 萌対応, 萌用, sinano, kikyou and Eku3D still count as style tags, because `AvatarNames::named_in` matches names, not misspellings or a one-character name with a suffix. Dropping every BOOTH tag whose items fit one avatar at least 80% of the time catches them, and drops 2,940 of the 11,519 tags on 20 or more items, including single-shop style tags such as ベアトップ and 市松模様 | For You calibration eval's tag affinities, development catalogue, 2026-12-02 | Its effect on the ranking is not measured, and the rule would also drop style tags |
+| Lower the broad-tag share (`BROAD_TAG_SHARE`, 15%) so the smart tag `clothing` (12.6% of items) stops leading a hats history's tag affinities | For You calibration eval, 2026-12-02 | At 5%, 3% and 2% the hybrid top 30's subcategory share moved by -0.10 to +0.07 across the five histories, with no consistent direction, and the Shinano hats history's signals-only subcategory share fell from 1.00 to 0.90, 0.87 and 0.63 |

@@ -12,6 +12,11 @@ const MIN_AVATAR_SHARE: f32 = 0.15;
 const TAG_FULL_LIMIT: u64 = 2_000;
 const TAG_BROAD_TRENDING: usize = 500;
 const TAG_UNSCOPED_TRENDING: usize = 1_500;
+/// The tag score divides the matched affinity by the root of an item's tag count, at least this many, so a long tag
+/// list does not match by volume and a single shared tag does not score fully.
+const TAG_NORM_FLOOR: usize = 4;
+/// What a parent category counts for against a matching subcategory: a jacket is half a match for a dress history.
+const PARENT_CAT_SHARE: f32 = 0.5;
 
 #[derive(Clone)]
 pub(super) struct Seed {
@@ -24,7 +29,8 @@ pub(super) struct UserProfile {
     avatar_aff: FxHashMap<u32, f32>,
     avatar_focus: f32,
     shop_aff: FxHashMap<u32, f32>,
-    cat_aff: FxHashMap<u32, f32>,
+    leaf_cat_aff: FxHashMap<u32, f32>,
+    parent_cat_aff: FxHashMap<u32, f32>,
     smart_tag_aff: FxHashMap<u32, f32>,
     booth_tag_aff: FxHashMap<u32, f32>,
 }
@@ -37,7 +43,8 @@ impl UserProfile {
         let mut avatar_seed_w = 0.0f32;
         let mut raw_avatar: FxHashMap<u32, f32> = FxHashMap::default();
         let mut raw_shop: FxHashMap<u32, f32> = FxHashMap::default();
-        let mut raw_cat: FxHashMap<u32, f32> = FxHashMap::default();
+        let mut raw_leaf: FxHashMap<u32, f32> = FxHashMap::default();
+        let mut raw_parent: FxHashMap<u32, f32> = FxHashMap::default();
         let mut raw_smart: FxHashMap<u32, f32> = FxHashMap::default();
         let mut raw_booth: FxHashMap<u32, f32> = FxHashMap::default();
 
@@ -53,11 +60,10 @@ impl UserProfile {
                 }
             }
 
-            let cats = catalog.profile.cats_of(s.doc);
-            if !cats.is_empty() {
-                let add = s.weight / (cats.len() as f32);
+            let (parents, leaves): (Vec<u32>, Vec<u32>) = catalog.profile.cats_of(s.doc).iter().partition(|&&c| catalog.profile.is_parent_cat(c));
+            for (cats, raw) in [(&leaves, &mut raw_leaf), (&parents, &mut raw_parent)] {
                 for &c in cats {
-                    *raw_cat.entry(c).or_default() += add;
+                    *raw.entry(c).or_default() += s.weight / cats.len() as f32;
                 }
             }
 
@@ -70,18 +76,20 @@ impl UserProfile {
         }
 
         let avatar_focus = (avatar_seed_w / total_w).clamp(0.0, 1.0);
-        let avatar_aff = if avatar_seed_w > 0.0 {
-            raw_avatar.into_iter().map(|(k, w)| (k, (w / avatar_seed_w).clamp(0.0, 1.0))).collect()
-        } else {
-            FxHashMap::default()
-        };
         let shop_aff = raw_shop.into_iter().map(|(k, w)| (k, (w / total_w).sqrt().clamp(0.0, 1.0))).collect();
-        let cat_aff = raw_cat.into_iter().map(|(k, w)| (k, (w / total_w).clamp(0.0, 1.0))).collect();
 
         let smart_tag_aff = idf_normalize(raw_smart, listed, |id| catalog.smart_tags.len(catalog.profile.smart_tag_name(id)) as f32);
         let booth_tag_aff = idf_normalize(raw_booth, listed, |id| catalog.booth_tags.len(catalog.profile.booth_tag_name(id)) as f32);
 
-        Self { avatar_aff, avatar_focus, shop_aff, cat_aff, smart_tag_aff, booth_tag_aff }
+        Self {
+            avatar_aff: scale_to_max(raw_avatar),
+            avatar_focus,
+            shop_aff,
+            leaf_cat_aff: scale_to_max(raw_leaf),
+            parent_cat_aff: scale_to_max(raw_parent),
+            smart_tag_aff,
+            booth_tag_aff,
+        }
     }
 
     pub(super) fn struct_score(&self, catalog: &Catalog, doc: u32, now: i64) -> f32 {
@@ -92,11 +100,17 @@ impl UserProfile {
             avs.iter().filter_map(|a| self.avatar_aff.get(a)).copied().fold(0.0f32, f32::max)
         };
 
-        let smart_sum: f32 = catalog.profile.smart_tags_of(doc).iter().filter_map(|t| self.smart_tag_aff.get(t)).sum();
-        let booth_sum: f32 = catalog.profile.booth_tags_of(doc).iter().filter_map(|t| self.booth_tag_aff.get(t)).sum();
-        let tag_score = 1.0 - (-2.0 * (smart_sum + booth_sum)).exp();
+        let smart = catalog.profile.smart_tags_of(doc);
+        let booth = catalog.profile.booth_tags_of(doc);
+        let matched: f32 = smart.iter().filter_map(|t| self.smart_tag_aff.get(t)).chain(booth.iter().filter_map(|t| self.booth_tag_aff.get(t))).sum();
+        let tag_score = (matched / ((smart.len() + booth.len()).max(TAG_NORM_FLOOR) as f32).sqrt()).min(1.0);
 
-        let cat_score = catalog.profile.cats_of(doc).iter().filter_map(|c| self.cat_aff.get(c)).copied().fold(0.0f32, f32::max);
+        let cat_score = catalog
+            .profile
+            .cats_of(doc)
+            .iter()
+            .map(|c| self.leaf_cat_aff.get(c).copied().unwrap_or(0.0).max(PARENT_CAT_SHARE * self.parent_cat_aff.get(c).copied().unwrap_or(0.0)))
+            .fold(0.0f32, f32::max);
         let shop_score = self.shop_aff.get(&catalog.shop_of(doc)).copied().unwrap_or(0.0);
 
         let likes_norm = ((1.0 + catalog.likes(doc).max(0) as f32).ln() / 9.0).clamp(0.0, 1.0);
@@ -110,7 +124,8 @@ impl UserProfile {
     pub(super) fn recall(&self, catalog: &Catalog, allowed: &RoaringBitmap, now: i64) -> Vec<u32> {
         let mut seen = RoaringBitmap::new();
         let top_avatars = top_keys(&self.avatar_aff, 3);
-        let top_cats = top_keys(&self.cat_aff, 4);
+        let cat_aff: FxHashMap<u32, f32> = self.leaf_cat_aff.iter().chain(&self.parent_cat_aff).map(|(&c, &a)| (c, a)).collect();
+        let top_cats = top_keys(&cat_aff, 4);
         let mut avatar_mask = RoaringBitmap::new();
         for &(aid, _) in &top_avatars {
             if let Some(abm) = catalog.avatars.get(catalog.profile.avatar_name(aid)) {
@@ -177,19 +192,24 @@ impl UserProfile {
 }
 
 fn idf_normalize(raw: FxHashMap<u32, f32>, listed: f32, df_of: impl Fn(u32) -> f32) -> FxHashMap<u32, f32> {
-    let mut weighted: Vec<(u32, f32)> = raw
-        .into_iter()
-        .filter_map(|(id, w)| {
-            let df = df_of(id);
-            (df > 0.0 && df <= BROAD_TAG_SHARE * listed).then(|| (id, w * (1.0 + listed / (10.0 + df)).ln()))
-        })
-        .collect();
-    let max_w = weighted.iter().map(|(_, w)| *w).fold(0.0f32, f32::max);
-    if max_w <= 0.0 {
+    scale_to_max(
+        raw.into_iter()
+            .filter_map(|(id, w)| {
+                let df = df_of(id);
+                (df > 0.0 && df <= BROAD_TAG_SHARE * listed).then(|| (id, w * (1.0 + listed / (10.0 + df)).ln()))
+            })
+            .collect(),
+    )
+}
+
+/// Scales affinities so the strongest is 1: the main interest of a broad history counts as fully as that of a narrow
+/// one, and the profile's signals share one scale.
+fn scale_to_max(raw: FxHashMap<u32, f32>) -> FxHashMap<u32, f32> {
+    let max = raw.values().copied().fold(0.0f32, f32::max);
+    if max <= 0.0 {
         return FxHashMap::default();
     }
-    weighted.iter_mut().for_each(|(_, w)| *w = (*w / max_w).clamp(0.0, 1.0));
-    weighted.into_iter().collect()
+    raw.into_iter().map(|(k, w)| (k, w / max)).collect()
 }
 
 /// Top avatar slugs representing at least `MIN_AVATAR_SHARE` of a cluster's avatar-carrying seed weight.
