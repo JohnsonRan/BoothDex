@@ -172,6 +172,20 @@ const settings = (p) => () =>
       ]);
     const p = await ctx.newPage();
     await p.addInitScript(RECORDER);
+    // the page's /api/search reads in flight, and when the last one started or ended
+    const searches = { open: 0, at: Date.now() };
+    const isSearch = (r) => new URL(r.url()).pathname === "/api/search";
+    p.on("request", (r) => {
+      if (!isSearch(r)) return;
+      searches.open++;
+      searches.at = Date.now();
+    });
+    for (const done of ["requestfinished", "requestfailed"])
+      p.on(done, (r) => {
+        if (!isSearch(r)) return;
+        searches.open--;
+        searches.at = Date.now();
+      });
 
     await lab(proxy, { delay: 0 });
     await p.goto(url, { waitUntil: "load" });
@@ -293,6 +307,12 @@ const settings = (p) => () =>
       await p.evaluate(() => {
         window.__grid = document.querySelector(".astryx-grid");
       });
+      // the return to the tile reads pages until it is back in place: one still in flight as the failures start
+      // fails too and puts up its own retry at the grid's end. Wait until the reads have been quiet for 500 ms.
+      for (let i = 0; i < 100; i++) {
+        if (searches.open === 0 && Date.now() - searches.at >= 500) break;
+        await p.waitForTimeout(100);
+      }
       await lab(proxy, { delay: 0, fail: 1 });
       await changeSort(p);
       const banner = p.getByText("Couldn't load items");
