@@ -40,7 +40,7 @@ fn metadata_reload_reuses_text_index_and_preserves_complete_results() {
     ] {
         let p = request(query);
         for sem in [None, Some(semantic)] {
-            assert_eq!(cached.search(&p, 0, Some(&favourites), sem, None, true).unwrap(), rebuilt.search(&p, 0, Some(&favourites), sem, None, true).unwrap(), "query {query:?}");
+            assert_eq!(cached.search(&p, 0, Some(Scope::Favourites(&favourites)), sem, None, true).unwrap(), rebuilt.search(&p, 0, Some(Scope::Favourites(&favourites)), sem, None, true).unwrap(), "query {query:?}");
         }
     }
     assert_ne!(original.search_plain("free=1", 0, None).unwrap().count, cached.search_plain("free=1", 0, None).unwrap().count);

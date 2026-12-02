@@ -69,6 +69,7 @@ pub(super) async fn add_favourite(State(s): State<Arc<AppState>>, headers: Heade
     match sqlx::query("insert into favourites (user_id, item_id) values ($1, $2) on conflict do nothing").bind(u.id).bind(item).execute(&s.pool).await {
         Ok(_) => {
             s.favourites.changed(u.id);
+            crate::recommend::on_favourite_added(&s, u.id, item);
             Ok(Json(json!({ "ok": true })).into_response())
         }
         Err(e) if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("23503") => Err(Refusal::UnknownItem.into()),
@@ -80,6 +81,7 @@ pub(super) async fn remove_favourite(State(s): State<Arc<AppState>>, headers: He
     let u = require_user(&s, &headers).await?;
     sqlx::query("delete from favourites where user_id = $1 and item_id = $2").bind(u.id).bind(item).execute(&s.pool).await?;
     s.favourites.changed(u.id);
+    s.recommendations.invalidate(u.id);
     Ok(Json(json!({ "ok": true })).into_response())
 }
 

@@ -31,13 +31,15 @@ const renderNav = (pathname: string, view: Filters["view"] = "items") =>
 test("activeNavKey matches catalogue views and clears on non-catalogue routes", () => {
   expect(activeNavKey("/", "items")).toBe("all");
   expect(activeNavKey("/", "avatars")).toBe("all");
+  expect(activeNavKey("/", "for-you")).toBe("for-you");
   expect(activeNavKey("/", "favourites")).toBe("favourites");
   expect(activeNavKey("/", "recent")).toBe("recent");
   expect(activeNavKey("/privacy", "items")).toBeNull();
   expect(activeNavKey("/terms", "favourites")).toBeNull();
+  expect(activeNavKey("/terms", "for-you")).toBeNull();
 });
 
-test("SiteNav renders the three view links with SSR selection and no pre-load badges", () => {
+test("SiteNav renders the four view links with SSR selection and no pre-load badges", () => {
   const cases: {
     path: string;
     view: Filters["view"];
@@ -45,6 +47,7 @@ test("SiteNav renders the three view links with SSR selection and no pre-load ba
   }[] = [
     { path: "/", view: "items", currentHref: "/" },
     { path: "/", view: "avatars", currentHref: "/" },
+    { path: "/", view: "for-you", currentHref: "/?v=for-you" },
     { path: "/", view: "favourites", currentHref: "/?v=favourites" },
     { path: "/", view: "recent", currentHref: "/?v=recent" },
     { path: "/privacy", view: "items", currentHref: null },
@@ -53,11 +56,13 @@ test("SiteNav renders the three view links with SSR selection and no pre-load ba
   for (const { path, view, currentHref } of cases) {
     const html = renderNav(path, view);
     expect(html).toContain('href="/"');
+    expect(html).toContain('data-account-slot="in"');
+    expect(html).toContain('href="/?v=for-you"');
     expect(html).toContain('href="/?v=favourites"');
     expect(html).toContain('href="/?v=recent"');
     expect(html).not.toContain("astryx-badge");
     const links = [...html.matchAll(/<a [^>]*>/g)].map((m) => m[0]);
-    expect(links).toHaveLength(3);
+    expect(links).toHaveLength(4);
     const activeLinks = links.filter((tag) =>
       tag.includes('aria-current="page"'),
     );

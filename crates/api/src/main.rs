@@ -22,6 +22,7 @@ mod lookups;
 mod palette;
 mod params;
 mod pass;
+mod recommend;
 mod related;
 mod rss;
 mod search;

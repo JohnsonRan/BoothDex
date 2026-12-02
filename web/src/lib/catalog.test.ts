@@ -76,7 +76,7 @@ test("new filters round-trip", () => {
   expect(parseFilters("?pmin=-5&range=2y&gender=x")).toEqual(DEFAULT_FILTERS);
 });
 
-test("favourites view round-trips", () => {
+test("favourites and for-you views round-trip", () => {
   const f = {
     ...DEFAULT_FILTERS,
     view: "favourites" as const,
@@ -84,6 +84,15 @@ test("favourites view round-trips", () => {
   };
   expect(filtersToQuery(f)).toBe("v=favourites&sort=newest");
   expect(parseFilters("?v=favourites&sort=newest")).toEqual(f);
+
+  const fy = {
+    ...DEFAULT_FILTERS,
+    view: "for-you" as const,
+    avatar: "shinano",
+    free: true,
+  };
+  expect(filtersToQuery(fy)).toBe("v=for-you&avatars=shinano&free=1");
+  expect(parseFilters("?v=for-you&avatars=shinano&free=1")).toEqual(fy);
 });
 
 test("defaults are omitted and unknown values ignored", () => {

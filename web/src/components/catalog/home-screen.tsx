@@ -25,6 +25,7 @@ import type {
   SearchMark,
 } from "@/components/catalog/filter/filter-style";
 import { FilterUrlProvider } from "@/components/catalog/filter/filter-url";
+import { FIRST_TILES } from "@/components/catalog/results/item-tile";
 import { ResultCount, Results } from "@/components/catalog/results/results";
 import { SiteFrame } from "@/components/frame/site-frame";
 import { itemParam } from "@/components/item/item-data";
@@ -212,6 +213,7 @@ async function Catalog({
         noSemantic,
         // an empty answer counts what each clause, dropped alone, would find (the empty state, results.tsx)
         clauseParams(filters).map(([, params]) => params),
+        navigation ? undefined : FIRST_TILES,
       );
   const related = relatedSearches(
     outcome,
@@ -286,7 +288,9 @@ async function Catalog({
             <HStack gap={3} vAlign="center" wrap="wrap">
               <Heading level={1}>{title}</Heading>
               {recent && <RecentCount />}
-              {(recent || filters.view === "favourites") && <ViewActions />}
+              {(recent ||
+                filters.view === "favourites" ||
+                filters.view === "for-you") && <ViewActions />}
             </HStack>
           </Section>
         </LayoutHeader>

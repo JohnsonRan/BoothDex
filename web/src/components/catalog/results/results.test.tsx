@@ -17,7 +17,13 @@ import { DEFAULT_SETTINGS } from "@/lib/settings-core";
 import { FIRST_TILES } from "./item-tile";
 import { ExpansionNote, RelatedSearches, TypoNote } from "./result-notes";
 import { ResultPages } from "./result-pages";
-import { PendingNote, SemanticNote, SignInRequired } from "./result-states";
+import {
+  EmptyResults,
+  ForYouEmpty,
+  PendingNote,
+  SemanticNote,
+  SignInRequired,
+} from "./result-states";
 import { ResultCount, Results } from "./results";
 import { item } from "./results-grid.test";
 
@@ -299,4 +305,82 @@ test("signed-out favourites render a sign-in prompt and omit the count", async (
       hasQuery: false,
     }),
   ).toBeNull();
+});
+
+test("signed-out and cold-start For you views render their own states, while filtered-empty keeps wider suggestions", async () => {
+  const filters = { ...DEFAULT_FILTERS, view: "for-you" as const };
+  const unauth = (await Results({
+    related: Promise.resolve([]),
+    outcome: Promise.resolve({ state: "unauthorized" }),
+    rates: Promise.resolve({}),
+    settings: { ...DEFAULT_SETTINGS, ui: "en" },
+    filters,
+    names: { categories: [], avatars: [], tags: {} },
+    noSemantic: false,
+    navigation: false,
+  })) as { type: unknown };
+  expect(unauth.type).toBe(SignInRequired);
+  expect(wrap(filters, unauth as ReactNode)).toContain(
+    MESSAGES.en["forYou.signInTitle"],
+  );
+  expect(
+    await ResultCount({
+      outcome: Promise.resolve({ state: "unauthorized" }),
+      settings: { ...DEFAULT_SETTINGS, ui: "en" },
+      hasQuery: false,
+    }),
+  ).toBeNull();
+
+  const coldTree = await results(
+    { items: [], count: 0, recommendation: "empty" },
+    { filters },
+  );
+  expect(collect(coldTree, ForYouEmpty)).toHaveLength(1);
+  expect(collect(coldTree, EmptyResults)).toHaveLength(0);
+  const coldHtml = wrap(filters, coldTree);
+  expect(coldHtml).toContain(MESSAGES.en["forYou.empty"]);
+  expect(coldHtml).toContain(MESSAGES.en["forYou.emptyDesc"]);
+  expect(coldHtml).toContain(MESSAGES.en["title.backToAll"]);
+
+  const filtered = { ...filters, free: true };
+  const filteredTree = await results(
+    { items: [], count: 0, recommendation: "hybrid", widerCounts: [5] },
+    { filters: filtered },
+  );
+  expect(collect(filteredTree, ForYouEmpty)).toHaveLength(0);
+  expect(collect(filteredTree, EmptyResults)).toHaveLength(1);
+  expect(wrap(filtered, filteredTree)).toContain(MESSAGES.en["list.empty"]);
+});
+
+test("document loads hydrated to FIRST_TILES mark partial only when the page holds more items", async () => {
+  const firstScreen = Array.from({ length: FIRST_TILES }, (_, i) => ({
+    ...item,
+    id: i + 1,
+  }));
+  const more = collect(
+    await results(
+      { items: firstScreen, count: 100, page: 1, totalPages: 1, pageSize: 100 },
+      { filters: DEFAULT_FILTERS, navigation: false },
+    ),
+    ResultPages,
+  )[0]?.props;
+  expect(more?.tiles).toHaveLength(FIRST_TILES);
+  expect(more?.partial).toBe(true);
+  expect(more?.rest).toBeUndefined();
+
+  const exact = collect(
+    await results(
+      {
+        items: firstScreen,
+        count: FIRST_TILES,
+        page: 1,
+        totalPages: 1,
+        pageSize: 100,
+      },
+      { filters: DEFAULT_FILTERS, navigation: false },
+    ),
+    ResultPages,
+  )[0]?.props;
+  expect(exact?.tiles).toHaveLength(FIRST_TILES);
+  expect(exact?.partial).toBe(false);
 });

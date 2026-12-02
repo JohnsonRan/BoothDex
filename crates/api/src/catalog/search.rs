@@ -7,15 +7,17 @@ use roaring::RoaringBitmap;
 use rustc_hash::FxHashMap;
 
 use super::fusion::fuse;
-use super::{Catalog, FEATURES, Facets, Group, Index, PRICE_CAP, SearchResult, Semantic, TextHits};
+use super::{Catalog, FEATURES, Facets, Group, Index, PRICE_CAP, Scope, SearchResult, Semantic, TextHits};
 use crate::search_request::{Adult, Range, SearchRequest, Sort, Support, View};
 use crate::text::TextMatches;
 
 impl Catalog {
-    pub(super) fn constraints(&self, r: &SearchRequest, now: i64, text: Option<&TextHits>, favourites: Option<&RoaringBitmap>) -> Vec<(Group, RoaringBitmap)> {
+    pub(super) fn constraints(&self, r: &SearchRequest, now: i64, text: Option<&TextHits>, scope: Option<Scope<'_>>) -> Vec<(Group, RoaringBitmap)> {
         let mut out = Vec::new();
-        let mut view = match (r.view, favourites) {
-            (View::Favourites, Some(f)) => f.clone(), // favourites span both items and avatar bodies
+        let mut view = match (r.view, scope) {
+            (View::Favourites, Some(Scope::Favourites(f))) => f.clone(), // favourites span both items and avatar bodies
+            (View::ForYou, Some(Scope::ForYou(rec))) => rec.docs.clone(),
+            (View::ForYou, _) => RoaringBitmap::new(),
             (View::Avatars(support), _) => &match support {
                 Support::All => self.avatar_items.clone(),
                 Support::Unsupported => &self.avatar_items - &self.supported,
@@ -159,12 +161,12 @@ impl Catalog {
         r: &SearchRequest,
         wider: &[SearchRequest],
         now: i64,
-        favourites: Option<&RoaringBitmap>,
+        scope: Option<Scope<'_>>,
         semantic: Option<Semantic>,
         expand: Option<&str>,
     ) -> Result<Vec<u64>> {
         let text = self.text_hits(r, semantic, expand)?;
-        Ok(wider.iter().map(|w| self.intersect(&self.constraints(w, now, text.as_ref(), favourites), None).len()).collect())
+        Ok(wider.iter().map(|w| self.intersect(&self.constraints(w, now, text.as_ref(), scope), None).len()).collect())
     }
 
     /// `semantic`: item ids nearest to the query by meaning (see search.rs); they join the text hits and, when
@@ -174,13 +176,13 @@ impl Catalog {
         &self,
         r: &SearchRequest,
         now: i64,
-        favourites: Option<&RoaringBitmap>,
+        scope: Option<Scope<'_>>,
         semantic: Option<Semantic>,
         expand: Option<&str>,
         count_facets: bool,
     ) -> Result<SearchResult> {
         let text = self.text_hits(r, semantic, expand)?;
-        let cs = self.constraints(r, now, text.as_ref(), favourites);
+        let cs = self.constraints(r, now, text.as_ref(), scope);
         let hits = self.intersect(&cs, None);
 
         // disjunctive facets: each group's counts ignore that group's own selection
@@ -196,18 +198,23 @@ impl Catalog {
         }
 
         let asc = r.asc;
-        let (sort, scores) = match (r.sort, &text) {
-            (Sort::Relevant, Some(t)) => ("relevant", Some(&t.matches.scores)),
-            (Sort::Newest, _) => ("newest", None),
-            (Sort::Price, _) => ("price", None),
-            (Sort::Likes, _) => ("likes", None),
-            (Sort::Title, _) => ("title", None),
+        let rec_scores = match scope {
+            Some(Scope::ForYou(rec)) => Some(&rec.scores),
+            _ => None,
+        };
+        let (sort, scores) = match (r.sort, &text, rec_scores) {
+            (Sort::Relevant, Some(t), _) => ("relevant", Some(&t.matches.scores)),
+            (Sort::Relevant, None, Some(s)) => ("recommended", Some(s)),
+            (Sort::Newest, _, _) => ("newest", None),
+            (Sort::Price, _, _) => ("price", None),
+            (Sort::Likes, _, _) => ("likes", None),
+            (Sort::Title, _, _) => ("title", None),
             _ => ("trending", None),
         };
         let key = |i: u32| -> f64 {
             let i = i as usize;
             match sort {
-                "relevant" => scores.and_then(|s| s.get(&(i as u32))).copied().unwrap_or(0.0) as f64,
+                "relevant" | "recommended" => scores.and_then(|s| s.get(&(i as u32))).copied().unwrap_or(0.0) as f64,
                 "newest" => self.published[i] as f64,
                 "price" => self.price[i].map_or(if asc { f64::INFINITY } else { f64::NEG_INFINITY }, f64::from),
                 "likes" => self.likes[i] as f64,
@@ -218,7 +225,11 @@ impl Catalog {
         let cmp = |a: &u32, b: &u32| {
             let o = key(*b).total_cmp(&key(*a));
             let o = if asc { o.reverse() } else { o };
-            let o = if sort == "relevant" { o.then_with(|| self.trending[*b as usize].total_cmp(&self.trending[*a as usize])) } else { o };
+            let o = if matches!(sort, "relevant" | "recommended") {
+                o.then_with(|| self.trending[*b as usize].total_cmp(&self.trending[*a as usize]))
+            } else {
+                o
+            };
             o.then(a.cmp(b))
         };
 

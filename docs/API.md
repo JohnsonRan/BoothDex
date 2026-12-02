@@ -24,7 +24,9 @@ The public HTTP API of `api`, reached through `web` under `/api/`. What a search
 
 | Parameter | Effect |
 |---|---|
+| `v=for-you` | Returns personalized recommendations for the signed-in session from its favourites and viewing history (401 `sign_in_required` when signed out); defaults to recommended order (`sort=recommended`) and supports filtering, sorting and paging |
 | `fields=card` | Returns compact card records: `bio`, `variations`, `booth_tags`, `linked_avatars` and `categories` emptied, translations keeping only titles, `booth_images` and `media` at most 2. The default response is unchanged; fetch full records through `/api/items?ids=` |
+| `head=` | Positive integer capping the number of `items` hydrated for the page (e.g., `head=24` for first-screen SSR); `count`, `page`, `totalPages`, `pageSize` and facet counts stay unchanged |
 | `without=` | Groups of filter names, `+` between groups and `,` within one, at most 8, such as `without=sc+pmin,pmax`. A search that finds nothing then also returns `widerCounts`: what it finds without each group, in order |
 | `xl=0` | Leaves out the BOOTH tags that translate the query (`expandedWith`); the words still match the tag dictionary's words |
 | `typo=0` | Reads no word as a misspelt avatar; a name spelt right still counts |
@@ -38,6 +40,8 @@ The public HTTP API of `api`, reached through `web` under `/api/`. What a search
 | `nameTypo` | True when a misspelt word was read as an avatar; that avatar's entry in `recognized` has `typo` true |
 | `expandedWith` | The BOOTH tags that translate the query and were searched too, listed when items only they found are among the results |
 | `semantic` | See below |
+| `recommendation` | How `v=for-you` built the candidate pool: `hybrid` (multi-cluster item vectors fused with profile signals), `signals` (profile signals only), `empty` (no history or favourites yet), or `off` for other views |
+| `recommendationVersion` | Monotonic candidate pool version for non-empty `v=for-you` responses (omitted otherwise); advances when the pool is rebuilt or patched so paged UI reloads cleanly |
 
 `/api/palette` searches the translating tags too. `/api/rss` leaves them out, so a feed's items do not move with the tags chosen to translate its query; its words still match the tag dictionary's words.
 

@@ -56,9 +56,11 @@ nameTypo: boolean,
  * BOOTH tags that translate the query, searched too, when items only they found are among the results;
  * `xl=0` asks for the words alone
  */
-expandedWith: Array<string>, };
+expandedWith: Array<string>, recommendation: RecommendationStatus, recommendationVersion?: number, };
 
 export type SemanticStatus = "used" | "off" | "unavailable" | "pending" | "skipped";
+
+export type RecommendationStatus = "off" | "hybrid" | "signals" | "empty";
 
 export type Recognized = { kind: RecognizedKind, slug: string, 
 /**

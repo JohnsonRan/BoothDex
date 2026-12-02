@@ -173,6 +173,7 @@ export function useClauses(
     />,
     <TagClause key="tags" label={texts.tags} />,
     f.view !== "favourites" &&
+      f.view !== "for-you" &&
       preset("view", t("view.avatars"), avatars, (on) =>
         apply({
           view: on ? "avatars" : "items",

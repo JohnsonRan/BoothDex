@@ -10,6 +10,7 @@ use axum::response::{IntoResponse, Response};
 
 use crate::error::Refusal;
 use crate::params::Params;
+use crate::recommend::{self, RecommendationStatus};
 use crate::search_request::{SearchRequest, View, query_without, without_groups};
 use crate::{ApiError, AppState, account, catalog, db, limit};
 
@@ -57,6 +58,10 @@ pub(crate) struct SearchResponse {
     /// BOOTH tags that translate the query, searched too, when items only they found are among the results;
     /// `xl=0` asks for the words alone
     expanded_with: Vec<String>,
+    recommendation: RecommendationStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    recommendation_version: Option<u64>,
 }
 
 /// Query words the search took as a model (matching what fits it) or a smart category (matching what is in it):
@@ -167,13 +172,18 @@ pub(crate) async fn search(
     trace.start();
     // one snapshot for the whole request, so a reload during it cannot mix two catalogues
     let snap = s.snap.load_full();
-    let favourites = if matches!(req.view, View::Favourites) {
-        let u = account::current_user(&s.pool, &headers).await?.ok_or(Refusal::SignInRequired)?;
-        let f = snap.catalog.docs_for(&account::favourite_ids(&s, u.id).await?);
-        trace.step("favourites");
-        Some(f)
-    } else {
-        None
+    let (favourites, for_you_user) = match req.view {
+        View::Favourites => {
+            let u = account::current_user(&s.pool, &headers).await?.ok_or(Refusal::SignInRequired)?;
+            let f = snap.catalog.docs_for(&account::favourite_ids(&s, u.id).await?);
+            trace.step("favourites");
+            (Some(f), None)
+        }
+        View::ForYou => {
+            let u = account::current_user(&s.pool, &headers).await?.ok_or(Refusal::SignInRequired)?;
+            (None, Some(u.id))
+        }
+        _ => (None, None),
     };
     // page 1 decides whether meaning-based matches are used; the site sends sem=0 for later pages when they
     // weren't, so the result set can't change between pages if the provider answers late
@@ -218,16 +228,33 @@ pub(crate) async fn search(
         snap.category_phrases.get(&crate::text::fold(&meaning.split_whitespace().collect::<String>())).cloned().into_iter().collect();
     let recognized = recognized(&named, &misspelt, categories.first(), &meaning);
     let catalog_now = chrono::Utc::now().timestamp();
+    let rec = if let Some(uid) = for_you_user {
+        let rec = recommend::for_user(&s, &snap, uid, req.adult, catalog_now).await?;
+        trace.step("recommend");
+        Some(rec)
+    } else {
+        None
+    };
     let semantic = (semantic.is_some() || !categories.is_empty() || !models.is_empty())
         .then(|| catalog::Semantic { ids: semantic.as_deref().unwrap_or_default(), categories: &categories, models: &models, rest: &meaning });
     // xl=0 (the site's "without translated matches"): the words are not also searched as the tags that translate them
     let expand = (!names_item && p.get("xl").as_deref() != Some("0")).then_some(meaning.as_str());
     let search_start = Instant::now();
+    let scope = match (&favourites, &rec) {
+        (Some(f), _) => Some(catalog::Scope::Favourites(f)),
+        (_, Some(r)) => Some(catalog::Scope::ForYou(&r.data)),
+        _ => None,
+    };
     let (r, wider_counts) =
-        tokio::task::block_in_place(|| search_and_wider(&snap.catalog, raw, &req, catalog_now, favourites.as_ref(), semantic, expand))?;
+        tokio::task::block_in_place(|| search_and_wider(&snap.catalog, raw, &req, catalog_now, scope, semantic, expand))?;
     let search_ms = search_start.elapsed().as_secs_f64() * 1e3;
     trace.step("search");
-    let items = db::load_items(&s.pool, &r.ids, p.get("fields").as_deref() == Some("card")).await?;
+    let head = p.get("head").and_then(|v| v.parse::<usize>().ok()).filter(|&n| n > 0);
+    let load_ids = match head {
+        Some(n) => &r.ids[..r.ids.len().min(n)],
+        None => &r.ids,
+    };
+    let items = db::load_items(&s.pool, load_ids, p.get("fields").as_deref() == Some("card")).await?;
     trace.step("items");
     Ok(Json(SearchResponse {
         count: r.count,
@@ -248,6 +275,8 @@ pub(crate) async fn search(
         typo_tolerant: r.typo || name_typo,
         name_typo,
         expanded_with: r.expanded_with,
+        recommendation: rec.as_ref().map_or(RecommendationStatus::Off, |r| r.status),
+        recommendation_version: rec.as_ref().filter(|r| r.version > 0).map(|r| r.version),
     })
     .into_response())
 }
@@ -259,16 +288,16 @@ pub(crate) fn search_and_wider(
     raw: &str,
     req: &SearchRequest,
     now: i64,
-    favourites: Option<&roaring::RoaringBitmap>,
+    scope: Option<catalog::Scope<'_>>,
     semantic: Option<catalog::Semantic>,
     expand: Option<&str>,
 ) -> anyhow::Result<(catalog::SearchResult, Vec<u64>)> {
-    let r = catalog.search(req, now, favourites, semantic, expand, true)?;
+    let r = catalog.search(req, now, scope, semantic, expand, true)?;
     if r.count > 0 {
         return Ok((r, Vec::new()));
     }
     let wider: Vec<SearchRequest> = without_groups(raw).iter().map(|g| SearchRequest::from(&Params::parse(&query_without(raw, g)))).collect();
-    let counts = if wider.is_empty() { Vec::new() } else { catalog.counts(req, &wider, now, favourites, semantic, expand)? };
+    let counts = if wider.is_empty() { Vec::new() } else { catalog.counts(req, &wider, now, scope, semantic, expand)? };
     Ok((r, counts))
 }
 

@@ -39,7 +39,7 @@ pub(super) fn dictionary(rows: &[(&str, &[&str])]) -> TagWords {
 
 impl Catalog {
     pub(super) fn search_plain(&self, query: &str, now: i64, favourites: Option<&RoaringBitmap>) -> Result<SearchResult> {
-        self.search(&request(query), now, favourites, None, None, true)
+        self.search(&request(query), now, favourites.map(Scope::Favourites), None, None, true)
     }
 }
 
@@ -154,8 +154,8 @@ fn facets_ignore_own_group_and_skipping_facets_preserves_results() {
     ] {
         let p = request(query);
         for sem in [None, Some(semantic)] {
-            let mut full = c.search(&p, 0, Some(&favourites), sem, None, true).unwrap();
-            let light = c.search(&p, 0, Some(&favourites), sem, None, false).unwrap();
+            let mut full = c.search(&p, 0, Some(Scope::Favourites(&favourites)), sem, None, true).unwrap();
+            let light = c.search(&p, 0, Some(Scope::Favourites(&favourites)), sem, None, false).unwrap();
             assert_eq!(light.facets, Facets::default());
             full.facets = Facets::default();
             assert_eq!(full, light, "query {query:?}");

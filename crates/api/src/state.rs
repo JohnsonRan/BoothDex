@@ -9,7 +9,7 @@ use sqlx::PgPool;
 use crate::search::{EMBED_CACHE_CAP, EmbedWatch};
 use crate::snapshot::Snapshot;
 use crate::turnstile::TurnstileConfig;
-use crate::{account, admin, gallery, limit, pass, turnstile};
+use crate::{account, admin, gallery, limit, pass, recommend, turnstile};
 
 pub(crate) struct AppState {
     pub(crate) pool: PgPool,
@@ -25,6 +25,7 @@ pub(crate) struct AppState {
     /// item opens not yet written to item_stats; see `gallery::flush_views`
     pub(crate) view_counts: gallery::ViewCounts,
     pub(crate) favourites: account::FavouriteCache,
+    pub(crate) recommendations: recommend::RecommendationCache,
     pub(crate) sys: admin::SysMetrics,
     pub(crate) http: reqwest::Client,
     pub(crate) imgproxy_url: Option<String>,
@@ -79,6 +80,7 @@ impl AppState {
             gallery,
             view_counts: Default::default(),
             favourites: account::FavouriteCache::new(),
+            recommendations: recommend::RecommendationCache::new(),
             sys: admin::SysMetrics::new(),
             http,
             imgproxy_url,

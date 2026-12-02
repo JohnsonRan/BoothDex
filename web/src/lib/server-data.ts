@@ -142,12 +142,13 @@ export async function searchItems(
   page: number,
   noSemantic: boolean,
   without: string[][] = [],
+  head?: number,
 ): Promise<SearchOutcome> {
   const forwarded = visitorHeaders(await headers());
   const start = performance.now();
   try {
     const result = await getJson<SearchResponse>(
-      `/api/search?${searchQuery(filters, page, PAGE_SIZE)}&fields=card${noSemantic ? "&sem=0" : ""}${without.length ? `&without=${without.map((g) => g.join(",")).join("+")}` : ""}`,
+      `/api/search?${searchQuery(filters, page, PAGE_SIZE)}&fields=card${head && head > 0 ? `&head=${head}` : ""}${noSemantic ? "&sem=0" : ""}${without.length ? `&without=${without.map((g) => g.join(",")).join("+")}` : ""}`,
       { cache: "no-store", headers: forwarded },
     );
     return { state: "ok", result, ms: performance.now() - start };
@@ -169,6 +170,7 @@ export async function relatedSearches(
   forwarded: Record<string, string>,
   ui: string,
 ): Promise<RelatedSearch[]> {
+  if (filters.view === "for-you") return [];
   const o = await outcome;
   if (o.state !== "ok") return [];
   const { count, semantic } = o.result;

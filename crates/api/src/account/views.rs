@@ -72,7 +72,7 @@ pub(super) async fn add_views(State(s): State<Arc<AppState>>, headers: HeaderMap
     // no transaction or lock, so an item open is one statement; concurrent writes can at worst leave a few rows
     // over the cap until the next trim
     // missing at defaults to now(); future timestamps are clamped to server now()
-    sqlx::query(
+    let res = sqlx::query(
         "insert into item_views (user_id, item_id, viewed_at)
          select $1, v.id, least(coalesce(to_timestamp(v.at_sec), now()), now())
          from unnest($2::bigint[], $3::double precision[]) as v(id, at_sec) join items i on i.id = v.id
@@ -85,6 +85,11 @@ pub(super) async fn add_views(State(s): State<Arc<AppState>>, headers: HeaderMap
     .await?;
     if ids.len() > 1 || getrandom::u32().is_ok_and(|r| r % TRIM_VIEWS_ONE_IN == 0) {
         trim_views(&s.pool, u.id).await?;
+    }
+    if ids.len() > 1 {
+        s.recommendations.invalidate(u.id);
+    } else if res.rows_affected() > 0 {
+        crate::recommend::on_item_viewed(&s, u.id, ids[0]);
     }
     Ok(Json(json!({ "ok": true })).into_response())
 }
@@ -106,6 +111,7 @@ async fn trim_views(pool: &PgPool, user_id: i64) -> Result<(), sqlx::Error> {
 pub(super) async fn clear_views(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
     let u = require_user(&s, &headers).await?;
     sqlx::query("delete from item_views where user_id = $1").bind(u.id).execute(&s.pool).await?;
+    s.recommendations.invalidate(u.id);
     Ok(Json(json!({ "ok": true })).into_response())
 }
 

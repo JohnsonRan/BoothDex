@@ -111,7 +111,7 @@ export function Toolbar({
     setCreating((c) => c && false);
     setEditing((e) => e && null);
   }
-  const hasSaved = filters.view !== "favourites";
+  const hasSaved = filters.view !== "favourites" && filters.view !== "for-you";
   const query = savedQuery(filters);
   const active = isBarOpen
     ? store.items?.find((s) => savedQuery(parseFilters(s.query)) === query)

@@ -397,10 +397,12 @@ pub async fn load_items(pool: &PgPool, ids: &[i64], card: bool) -> Result<Vec<It
             'categories', case when $2 then '[]'::jsonb else coalesce((select jsonb_agg(jsonb_build_object('slug', ic.category_slug, 'is_primary', ic.is_primary))
                                from item_categories ic where ic.item_id = i.id), '[]'::jsonb) end,
             -- Booth image URLs (canonical); `media` keeps the archived VRCatalogue CDN URLs for delisted items
-            'booth_images', (select to_jsonb(case when $2 then b.images[1:2] else b.images end) from booth_images b where b.item_id = i.id),
-            'booth_images_complete', (select b.complete from booth_images b where b.item_id = i.id),
+            'booth_images', to_jsonb(case when $2 then b.images[1:2] else b.images end),
+            'booth_images_complete', b.complete,
             'relisted_as', i.relisted_as)
-         from items i where i.id = any($1)",
+         from items i
+         left join booth_images b on b.item_id = i.id
+         where i.id = any($1)",
     )
     .bind(ids)
     .bind(card)

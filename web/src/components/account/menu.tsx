@@ -12,7 +12,11 @@ import {
 } from "@astryxdesign/core/DropdownMenu";
 import { Icon } from "@astryxdesign/core/Icon";
 import { useFilterUrl } from "@/components/catalog/filter/filter-url";
-import { FAVOURITES_PATCH, RECENT_PATCH } from "@/components/frame/site-nav";
+import {
+  FAVOURITES_PATCH,
+  FOR_YOU_PATCH,
+  RECENT_PATCH,
+} from "@/components/frame/site-nav";
 import { useUi } from "@/components/providers";
 import { type Me, useAccount } from "./session";
 import { AccountTrigger } from "./trigger";
@@ -35,6 +39,11 @@ export default function AccountMenu({
   const name = me.display_name || me.username;
   // a section title sits on the rows' inset; the menu's `header` is for controls and has none
   const lists: DropdownMenuItemData[] = [
+    {
+      label: t("title.forYou"),
+      icon: icon("site:forYou"),
+      onClick: () => apply(FOR_YOU_PATCH),
+    },
     {
       label: t("account.myFavourites"),
       icon: icon("site:favourite"),

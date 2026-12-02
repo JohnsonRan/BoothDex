@@ -1,6 +1,7 @@
 "use client";
-// Primary view links in the desktop top bar (>= lg): All items, My favourites and Recently viewed, with live count
-// badges once read in the browser so first paint matches server markup (hidden below lg in app/globals.css).
+// Primary view links in the desktop top bar (>= lg): All items, For you (signed in), My favourites and Recently
+// viewed, with live count badges once read in the browser so first paint matches server markup (hidden below lg in
+// app/globals.css).
 
 import { Badge } from "@astryxdesign/core/Badge";
 import { Icon } from "@astryxdesign/core/Icon";
@@ -16,6 +17,18 @@ import { LOCALES } from "@/lib/settings-core";
 
 /** Matches the recent view's single-page cap (`components/account/recent.tsx`, PAGE). */
 export const RECENT_BADGE_CAP = 100;
+
+/** For you view clears search, shop, avatar, category and sort filters; shares behaviour with AccountMenu. */
+export const FOR_YOU_PATCH: Partial<Filters> = {
+  view: "for-you",
+  avatar: "",
+  q: "",
+  author: "",
+  sc: "",
+  features: [],
+  sort: "trending",
+  dir: "desc",
+};
 
 /** Favourites view clears search, shop, avatar and category filters; shares behaviour with AccountMenu. */
 export const FAVOURITES_PATCH: Partial<Filters> = {
@@ -36,7 +49,7 @@ export const RECENT_PATCH: Partial<Filters> = {
   features: [],
 };
 
-export type NavKey = "all" | "favourites" | "recent";
+export type NavKey = "all" | "for-you" | "favourites" | "recent";
 
 /** Active primary nav tab for the current route and view, or null on non-catalogue routes (`/privacy`, `/terms`). */
 export function activeNavKey(
@@ -44,6 +57,7 @@ export function activeNavKey(
   view: Filters["view"],
 ): NavKey | null {
   if (pathname !== "/") return null;
+  if (view === "for-you") return "for-you";
   if (view === "favourites") return "favourites";
   if (view === "recent") return "recent";
   return "all";
@@ -103,6 +117,20 @@ export function SiteNav() {
           else apply({ view: "items" });
         }}
       />
+      <span data-account-slot="in">
+        <TopNavItem
+          label={t("title.forYou")}
+          href="/?v=for-you"
+          icon={<Icon icon="site:forYou" size="sm" />}
+          isSelected={active === "for-you"}
+          onClick={(e) => {
+            if (!plainClick(e)) return;
+            e.preventDefault();
+            if (home && filters.view === "for-you") scrollTop();
+            else apply(FOR_YOU_PATCH);
+          }}
+        />
+      </span>
       <TopNavItem
         label={t("title.favourites")}
         href="/?v=favourites"

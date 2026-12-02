@@ -14,6 +14,7 @@ import type { MessageKey } from "@/lib/messages";
 
 const STEPS = new Set([
   "favourites",
+  "recommend",
   "prepare",
   "settings",
   "embed_memory",

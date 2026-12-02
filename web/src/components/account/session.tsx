@@ -212,9 +212,9 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
       signOut: async () => {
         await api("/api/account/logout", { method: "POST" }).catch(() => {});
         await load();
-        // the favourites view belongs to the account
-        if (new URLSearchParams(location.search).get("v") === "favourites")
-          router.replace("/");
+        // the favourites and for-you views belong to the account
+        const v = new URLSearchParams(location.search).get("v");
+        if (v === "favourites" || v === "for-you") router.replace("/");
         else router.refresh();
       },
       toggleFav: (id) => {

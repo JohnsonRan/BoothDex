@@ -48,9 +48,17 @@ export const SORTS = [
   ["price", "desc", "sort.priceDesc"],
 ] as const satisfies readonly [Filters["sort"], Filters["dir"], MessageKey][];
 
-/** The sort's label; a text search's default order is relevance (see searchQuery). */
+/** The sort's label; a text search ranks by relevance and For you ranks by recommendation (see searchQuery). */
 export const sortLabel = (f: Filters, t: Translate, key = sortKey(f)) =>
-  t(key === "sort.trending" && f.q ? "sort.relevant" : key);
+  t(
+    key === "sort.trending"
+      ? f.q
+        ? "sort.relevant"
+        : f.view === "for-you"
+          ? "sort.recommended"
+          : key
+      : key,
+  );
 
 /** The current sort's message key, which also names it in the sort menu. */
 export const sortKey = (f: Filters) =>
