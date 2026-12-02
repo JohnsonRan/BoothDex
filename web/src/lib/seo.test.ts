@@ -127,6 +127,8 @@ test("catalogue titles use the active filters and interface language", () => {
     homeMetadata(true, catalogTitle(translator(ui), parseFilters(raw))).title;
   expect(title("?q=kimono", "zh")).toBe("搜索 kimono — BoothDex");
   expect(title("?v=favourites")).toBe("My favourites — BoothDex");
+  expect(title("?v=for-you")).toBe("For you — BoothDex");
+  expect(title("?v=for-you", "zh")).toBe("猜你想看 — BoothDex");
   expect(title("?v=recent&q=skirt", "zh")).toBe("最近已看 — BoothDex");
   expect(title("?v=avatars")).toBe("Avatar bodies — BoothDex");
   expect(title("?authors=Milk%2BShop&v=favourites")).toBe(

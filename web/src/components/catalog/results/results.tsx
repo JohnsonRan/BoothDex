@@ -25,6 +25,7 @@ import { ExpansionNote, RelatedSearches, TypoNote } from "./result-notes";
 import { ResultPages } from "./result-pages";
 import {
   EmptyResults,
+  ForYouEmpty,
   PendingNote,
   SemanticNote,
   SignInRequired,
@@ -94,14 +95,20 @@ export async function Results({
   navigation: boolean;
 }) {
   const o = await outcome;
-  if (o.state === "unauthorized") return <SignInRequired />;
+  const t = translator(settings.ui);
+  if (o.state === "unauthorized") {
+    return filters.view === "for-you" ? (
+      <SignInRequired icon="site:forYou" title={t("forYou.signInTitle")} />
+    ) : (
+      <SignInRequired />
+    );
+  }
   if (o.state !== "ok")
     return <KeepResults failure={o.state} offer={o.offer} />;
   const { result } = o;
   // this page's search went without meaning-based matches, asked to or not: the rest of the page and the later
   // pages are read the same way, so the result set stays the one the first tiles came from
   const lexical = noSemantic || (!!filters.q && result.semantic !== "used");
-  const t = translator(settings.ui);
   // after the results (or the empty state), so nothing moves for them; keyed by the search, so a new search waits anew
   const unavailable = result.semantic === "unavailable" && (
     <SemanticNote text={t("list.semanticUnavailable")} />
@@ -114,6 +121,18 @@ export async function Results({
     />
   );
   if (result.items.length === 0) {
+    if (filters.view === "for-you" && result.recommendation === "empty") {
+      return (
+        <KeepResults>
+          <Swap>
+            <ForYouEmpty
+              title={t("forYou.empty")}
+              description={t("forYou.emptyDesc")}
+            />
+          </Swap>
+        </KeepResults>
+      );
+    }
     const searches = await related;
     return (
       <KeepResults>
@@ -148,6 +167,12 @@ export async function Results({
   // The HTML carries the first screen only, the browser reading the rest of the page itself (the size budget,
   // REQUIREMENTS.md "Numbers"); a navigation's payload carries the whole page, so the page is searched once.
   const tiles = result.items.map((item) => tileOf(item, settings, known, t));
+  const onPage = Math.min(
+    result.pageSize,
+    Math.max(0, result.count - (result.page - 1) * result.pageSize),
+  );
+  const partial =
+    tiles.length > FIRST_TILES || (!navigation && tiles.length < onPage);
   const href = (n: number) =>
     `?${pageQuery(filtersToQuery(filters), n, lexical)}`;
   return (
@@ -176,10 +201,11 @@ export async function Results({
             count={result.count}
             pageSize={result.pageSize}
             tiles={tiles.slice(0, FIRST_TILES)}
-            partial={tiles.length > FIRST_TILES}
+            partial={partial}
             rest={navigation ? tiles.slice(FIRST_TILES) : undefined}
             filters={filters}
             lexical={lexical}
+            recVer={result.recommendationVersion}
             settings={settings}
             rates={known}
           />

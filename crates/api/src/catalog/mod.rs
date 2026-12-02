@@ -3,6 +3,7 @@
 
 mod build;
 mod fusion;
+mod profile;
 mod search;
 #[cfg(test)]
 mod expansion_tests;
@@ -15,6 +16,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use anyhow::Result;
+pub(crate) use profile::DocProfile;
+pub use profile::{Recommendations, Scope};
 use roaring::RoaringBitmap;
 use rustc_hash::FxHashMap;
 use serde::Serialize;
@@ -99,17 +102,19 @@ pub struct Catalog {
     pub(super) adult_only: RoaringBitmap,
     pub(super) suggestive: RoaringBitmap,
     pub(super) relisted: RoaringBitmap,
+    pub(super) adult_allowed: [[RoaringBitmap; 4]; 2],
     pub avatars: Index,
     pub authors: Index,
     pub smart_tags: Index,
     pub booth_tags: Index,
     pub(super) booth_cats: Index,
-    pub(super) cats: Index,
+    pub(crate) cats: Index,
     pub(super) cats_primary: Index,
     pub(super) features: Index,
     pub(super) gender: Index,
     pub(super) text: TextIndex,
     pub(super) equivalents: Equivalents,
+    pub(crate) profile: DocProfile,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -193,10 +198,6 @@ impl Catalog {
         &self.equivalents
     }
 
-    pub(crate) fn doc(&self, id: i64) -> Option<u32> {
-        self.doc_of.get(&id).copied()
-    }
-
     /// How many items search can show: all but the re-uploaded ones.
     pub(crate) fn listed(&self) -> u64 {
         self.all.len() - self.relisted.len()
@@ -213,8 +214,8 @@ impl Catalog {
     }
 
     /// The docs `r`'s filters, adult setting and view let through, whatever its text.
-    pub(crate) fn allowed(&self, r: &SearchRequest, now: i64, favourites: Option<&RoaringBitmap>) -> RoaringBitmap {
-        self.intersect(&self.constraints(r, now, None, favourites), None)
+    pub(crate) fn allowed(&self, r: &SearchRequest, now: i64, scope: Option<Scope<'_>>) -> RoaringBitmap {
+        self.intersect(&self.constraints(r, now, None, scope), None)
     }
 
     /// The docs that fit one of `models`.
@@ -229,14 +230,14 @@ impl Catalog {
         &self,
         r: &SearchRequest,
         now: i64,
-        favourites: Option<&RoaringBitmap>,
+        scope: Option<Scope<'_>>,
         models: &[String],
         rest: &str,
         expand: Option<&str>,
     ) -> Result<bool> {
         let semantic = (!models.is_empty()).then_some(Semantic { ids: &[], categories: &[], models, rest });
         let text = self.text_hits(r, semantic, expand)?;
-        Ok(!self.intersect(&self.constraints(r, now, text.as_ref(), favourites), None).is_empty())
+        Ok(!self.intersect(&self.constraints(r, now, text.as_ref(), scope), None).is_empty())
     }
 
     /// The doc of the item `q` names by itself (`item_reference`): `Some(None)` for a link to an item the catalogue
@@ -264,10 +265,5 @@ impl Catalog {
 
     pub(super) fn scan(&self, pred: impl Fn(usize) -> bool) -> RoaringBitmap {
         RoaringBitmap::from_sorted_iter((0..self.len()).filter(|&i| pred(i)).map(|i| i as u32)).expect("ascending")
-    }
-
-    /// Doc set for item ids (e.g. a user's favourites); unknown ids are skipped.
-    pub fn docs_for(&self, ids: &[i64]) -> RoaringBitmap {
-        ids.iter().filter_map(|id| self.doc_of.get(id)).copied().collect()
     }
 }

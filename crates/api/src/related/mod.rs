@@ -27,7 +27,7 @@ use roaring::RoaringBitmap;
 use rustc_hash::FxHashMap;
 
 use self::labels::{forms, respelling};
-use crate::catalog::Catalog;
+use crate::catalog::{Catalog, Scope};
 use crate::expansion::{LANGUAGES, MIN_CHARS};
 use crate::params::Params;
 use crate::search_request::{SearchRequest, View};
@@ -103,8 +103,9 @@ pub(crate) fn choose(catalog: &Catalog, related: &Related, centroids: &TagCentro
     });
     let models: Vec<String> = asked.named.iter().map(|(slug, _)| slug.clone()).collect();
     let kept: Vec<&str> = asked.named.iter().flat_map(|(_, words)| words.iter().copied()).collect();
+    let scope = asked.favourites.map(Scope::Favourites);
     // what a destination's matches must reach; with models named, among the items fitting them
-    let mut allowed = catalog.allowed(asked.req, asked.now, asked.favourites);
+    let mut allowed = catalog.allowed(asked.req, asked.now, scope);
     if !models.is_empty() {
         allowed &= catalog.fitting(&models);
     }
@@ -112,7 +113,7 @@ pub(crate) fn choose(catalog: &Catalog, related: &Related, centroids: &TagCentro
     // else their text matches, with the tags that translate them (the site drops xl=0 with new words)
     let finds = |words: &str| -> Result<bool> {
         let dest = SearchRequest { q: Some(kept.iter().copied().chain([words]).collect::<Vec<_>>().join(" ")), ..asked.req.clone() };
-        let found = |expand| catalog.finds_by_words(&dest, asked.now, asked.favourites, &models, words, expand);
+        let found = |expand| catalog.finds_by_words(&dest, asked.now, scope, &models, words, expand);
         Ok(catalog.booth_tags.get(words).is_some_and(|b| !b.is_disjoint(&allowed)) || found(None)? || found(Some(words))?)
     };
     let destination = |words: &str| kept.iter().copied().chain([words]).collect::<Vec<_>>().join(" ");
@@ -182,6 +183,9 @@ pub(crate) async fn related(
     let p = Params::parse(raw);
     let req = SearchRequest::from(&p);
     let none = || Ok(Json(RelatedResponse { searches: Vec::new() }).into_response());
+    if matches!(req.view, View::ForYou) {
+        return none();
+    }
     let Some(q) = req.q.as_deref() else { return none() };
     let snap = s.snap.load_full();
     if snap.catalog.referenced(q).is_some() {

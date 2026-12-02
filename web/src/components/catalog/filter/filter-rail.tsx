@@ -447,7 +447,7 @@ const RailFields = memo(function RailFields({
           </Section>
         </CollapsibleGroup>
         <VStack gap={3}>
-          {f.view !== "favourites" && (
+          {f.view !== "favourites" && f.view !== "for-you" && (
             <Switch
               label={t("view.avatars")}
               size="sm"

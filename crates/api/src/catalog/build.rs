@@ -6,8 +6,9 @@ use anyhow::Result;
 use roaring::RoaringBitmap;
 use rustc_hash::FxHashMap;
 
-use super::{AVATAR_CATEGORY, Catalog, DocInput, Index};
+use super::{AVATAR_CATEGORY, Catalog, DocInput, DocProfile, Index};
 use crate::expansion::Equivalents;
+use crate::search_request::Adult;
 use crate::tag_words::TagWords;
 use crate::text::{TextDoc, TextIndex};
 
@@ -50,6 +51,7 @@ impl Catalog {
             adult_only: RoaringBitmap::new(),
             suggestive: RoaringBitmap::new(),
             relisted: RoaringBitmap::new(),
+            adult_allowed: Default::default(),
             avatars: Index::default(),
             authors: Index::default(),
             smart_tags: Index::default(),
@@ -73,6 +75,7 @@ impl Catalog {
             )?,
             // built from the BOOTH tags below
             equivalents: Equivalents::build(&Index::default(), &RoaringBitmap::new(), &[], Default::default()),
+            profile: DocProfile::build(&Index::default(), &Index::default(), &Index::default(), &Index::default(), &Index::default(), 0),
         };
 
         let mut by_title: Vec<(String, u32)> = Vec::with_capacity(n);
@@ -133,11 +136,17 @@ impl Catalog {
         for (rank, (_, i)) in by_title.into_iter().enumerate() {
             c.title_rank[i as usize] = rank as u32;
         }
-        let mut shop_of = vec![0; n];
-        for (shop, (_, docs)) in c.authors.entries().enumerate() {
-            docs.iter().for_each(|d| shop_of[d as usize] = shop as u32);
+        c.profile = DocProfile::build(&c.authors, &c.avatars, &c.cats, &c.smart_tags, &c.booth_tags, n);
+        c.equivalents = Equivalents::build(&c.booth_tags, &c.relisted, c.profile.shop_of_slice(), titled);
+        let base_listed = &c.all - &c.relisted;
+        for include_avatar_bodies in [false, true] {
+            let base = if include_avatar_bodies { base_listed.clone() } else { &base_listed - &c.avatar_items };
+            let slot = &mut c.adult_allowed[include_avatar_bodies as usize];
+            slot[Adult::Safe.key() as usize] = &base - &c.adult_only;
+            slot[Adult::Include.key() as usize] = base.clone();
+            slot[Adult::Only.key() as usize] = &base & &c.adult_only;
+            slot[Adult::Suggestive.key() as usize] = &base & &c.suggestive;
         }
-        c.equivalents = Equivalents::build(&c.booth_tags, &c.relisted, &shop_of, titled);
         Ok(c)
     }
 }

@@ -121,8 +121,8 @@ export const RANGES = ["7d", "30d", "90d", "1y"] as const;
 type Range = (typeof RANGES)[number] | "";
 
 export type Filters = {
-  /** items, avatar bodies (API v=avatars), the signed-in user's favourites, or recently viewed (site only) */
-  view: "items" | "avatars" | "favourites" | "recent";
+  /** items, avatar bodies (API v=avatars), the signed-in user's favourites, personalized recommendations, or recently viewed (site only) */
+  view: "items" | "avatars" | "favourites" | "recent" | "for-you";
   q: string;
   /** the query's words as typed (API typo=0): none is read as the model it misspells */
   noTypo: boolean;
@@ -195,7 +195,10 @@ export function parseFilters(search: string): Filters {
   const v = one("v");
   const gender = one("gender");
   return {
-    view: v === "favourites" || v === "avatars" || v === "recent" ? v : "items",
+    view:
+      v === "favourites" || v === "avatars" || v === "recent" || v === "for-you"
+        ? v
+        : "items",
     tags: (raw.get("tags") ?? []).slice(0, 10),
     extags: (raw.get("extags") ?? []).slice(0, 10),
     free: one("free") === "1",

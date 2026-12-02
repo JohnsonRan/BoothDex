@@ -8,8 +8,6 @@ import {
   type SetStateAction,
   startTransition,
   useCallback,
-  useRef,
-  useState,
 } from "react";
 import { covered } from "@/components/catalog/band/band-edge";
 import { useUi } from "@/components/providers";
@@ -22,7 +20,6 @@ import {
   type Dir,
   pageStarts,
   type Page as ResultPage,
-  type Snapshot,
   withFailed,
   withInto,
   withNext,
@@ -30,8 +27,10 @@ import {
 } from "@/lib/result-pages";
 import type { Rates, Settings } from "@/lib/settings-core";
 import { type Tile, tileOf } from "./item-tile";
+import type { ResultRefs } from "./use-result-place";
 
 export type Page = ResultPage<Tile>;
+export type { ResultRefs };
 
 /** The index of the first of `kids[from, to)` reaching below `edge` (their bottoms ascend in grid order). */
 export const firstInView = (
@@ -40,50 +39,6 @@ export const firstInView = (
   to: number,
   edge: number,
 ) => firstBelow(from, to, edge, (i) => kids[i].getBoundingClientRect().bottom);
-
-/**
- * The results' refs, one object for the life of the results, so the hooks that share it (use-result-place.ts,
- * use-result-frame.ts) depend on nothing that changes.
- */
-export function useResultRefs(pages: Page[]) {
-  const grid = useRef<HTMLDivElement>(null);
-  const end = useRef<HTMLDivElement>(null);
-  const top = useRef<HTMLDivElement>(null);
-  const nearTop = useRef(false);
-  const busy = useRef(false);
-  const anchor = useRef<{ el: Element; at: number } | null>(null);
-  /** the anchor (anchorNow) where the last frame drew it: a new width reflows the grid before any script sees it */
-  const seen = useRef<{ el: Element; top: number } | null>(null);
-  const scrolling = useRef(false);
-  /** changes above the reader made while scrolling, put in once scrolling stops */
-  const held = useRef(new Map<string, () => void>());
-  const restoring = useRef<Snapshot | null>(null);
-  /** the place last saved to the history entry */
-  const place = useRef<Snapshot | null>(null);
-  const width = useRef(0);
-  const tick = useRef(() => {});
-  /** the pages last drawn and the columns they were drawn at, for the callbacks and the frame */
-  const now = useRef({ pages, cols: 1 });
-  const [refs] = useState(() => ({
-    grid,
-    end,
-    top,
-    nearTop,
-    busy,
-    anchor,
-    seen,
-    scrolling,
-    held,
-    restoring,
-    place,
-    width,
-    tick,
-    now,
-  }));
-  return refs;
-}
-
-export type ResultRefs = ReturnType<typeof useResultRefs>;
 
 export function usePageReads(
   r: ResultRefs,
@@ -95,6 +50,8 @@ export function usePageReads(
     settings,
     rates,
     setPages,
+    setMeta,
+    onEmpty,
     setLoading,
     setFailed,
     setCols,
@@ -106,6 +63,8 @@ export function usePageReads(
     settings: Settings;
     rates: Rates;
     setPages: Dispatch<SetStateAction<Page[]>>;
+    setMeta: Dispatch<SetStateAction<{ total: number; count: number }>>;
+    onEmpty: () => void;
     setLoading: Dispatch<SetStateAction<Dir | null>>;
     setFailed: Dispatch<SetStateAction<boolean>>;
     setCols: Dispatch<SetStateAction<number>>;
@@ -186,20 +145,63 @@ export function usePageReads(
           },
           dir === "prev",
         );
-      api<SearchResponse>(path(n)).then(
-        (res) => {
-          const fresh = res.items.map((i) => tileOf(i, settings, rates, t));
-          done(() => setPages((p) => place(p, fresh)));
-        },
-        () => {
+      api<SearchResponse>(path(n))
+        .then(async (res) => {
+          const toTiles = (xs: SearchResponse["items"]) =>
+            xs.map((i) => tileOf(i, settings, rates, t));
+          if (
+            res.count === 0 ||
+            (r.ver.current !== undefined &&
+              res.recommendationVersion !== r.ver.current)
+          ) {
+            const { fetchRebased, withRebased } = await import("./page-pool");
+            const next = await fetchRebased(r.now.current.pages, n, res, (p) =>
+              api<SearchResponse>(path(p)),
+            );
+            if (next.count === 0) {
+              done(() => {
+                r.now.current.pages = [];
+                onEmpty();
+              });
+              return;
+            }
+            const tiles = new Map(
+              [...next.pages].map(([p, xs]) => [p, toTiles(xs)]),
+            );
+            done(() => {
+              r.ver.current = next.version;
+              setMeta({ total: next.totalPages, count: next.count });
+              setPages((p) => withRebased(p, tiles, next.totalPages));
+            });
+            return;
+          }
+          const fresh = toTiles(res.items);
+          done(() => {
+            r.ver.current = res.recommendationVersion;
+            setPages((p) => place(p, fresh));
+          });
+        })
+        .catch(() => {
           r.restoring.current = null;
           done(() =>
             inPlace ? setPages((p) => withFailed(p, n, true)) : setFailed(true),
           );
-        },
-      );
+        });
     },
-    [r, path, keep, above, settings, rates, t, setPages, setLoading, setFailed],
+    [
+      r,
+      path,
+      keep,
+      above,
+      settings,
+      rates,
+      t,
+      setPages,
+      setMeta,
+      onEmpty,
+      setLoading,
+      setFailed,
+    ],
   );
 
   const loadNext = useCallback(() => {

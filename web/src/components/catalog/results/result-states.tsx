@@ -33,14 +33,20 @@ import { useApiRecovery } from "@/lib/client-data";
 import { preloadOn } from "@/lib/lazy";
 import { LOCALES } from "@/lib/settings-core";
 
-/** Favourites visited signed out prompts for sign-in, then refreshes the server results in place. */
-export function SignInRequired() {
+/** Favourites or For you visited signed out prompts for sign-in, then refreshes the server results in place. */
+export function SignInRequired({
+  icon = "site:favourite",
+  title,
+}: {
+  icon?: `site:${string}`;
+  title?: string;
+} = {}) {
   const { t } = useUi();
   const { openSignIn } = useAccount();
   return (
     <EmptyState
-      icon={<Icon icon="site:favourite" size="lg" />}
-      title={t("fav.signInTitle")}
+      icon={<Icon icon={icon} size="lg" />}
+      title={title ?? t("fav.signInTitle")}
       description={t("account.desc")}
       actions={
         <Button
@@ -48,6 +54,32 @@ export function SignInRequired() {
           variant="primary"
           onClick={() => openSignIn()}
           {...preloadOn(preloadSignIn)}
+        />
+      }
+    />
+  );
+}
+
+/** Cold-start state for For you when the signed-in user has no browsing history or favourites yet. */
+export function ForYouEmpty({
+  title,
+  description,
+}: {
+  title: string;
+  description: string;
+}) {
+  const { t } = useUi();
+  const { apply } = useFilterUrl();
+  return (
+    <EmptyState
+      icon={<Icon icon="site:forYou" size="lg" />}
+      title={title}
+      description={description}
+      actions={
+        <Button
+          label={t("title.backToAll")}
+          variant="primary"
+          onClick={() => apply({ view: "items" })}
         />
       }
     />

@@ -206,6 +206,8 @@ async fn missing_sessions_and_failures_keep_their_status_and_body() {
     let ip = super::limit::ClientIp("203.0.113.60".parse().unwrap());
     let favourites = super::search::search(State(test_state()), ip, crate::limit::Tier::Base, HeaderMap::new(), RawQuery(Some("v=favourites".into()))).await;
     assert_eq!(answer(favourites).await, (StatusCode::UNAUTHORIZED, json!({ "ok": false, "code": "sign_in_required", "error": "Sign in required" })));
+    let for_you = super::search::search(State(test_state()), ip, crate::limit::Tier::Base, HeaderMap::new(), RawQuery(Some("v=for-you".into()))).await;
+    assert_eq!(answer(for_you).await, (StatusCode::UNAUTHORIZED, json!({ "ok": false, "code": "sign_in_required", "error": "Sign in required" })));
 
     // the cause goes to the log, never to the caller
     let failure: super::ApiError = std::io::Error::other("the cause").into();

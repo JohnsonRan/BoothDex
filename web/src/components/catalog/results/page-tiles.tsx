@@ -3,9 +3,41 @@
 // view, going from one to the other a few tiles a frame.
 
 import { GridSpan } from "@astryxdesign/core/Grid";
-import { useEffect, useRef, useState } from "react";
-import type { Tile } from "./item-tile";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { RefreshFailed } from "@/components/catalog/refresh";
+import { TileSilhouette } from "@/components/catalog/silhouette";
+import { boxParts, type Page } from "@/lib/result-pages";
+import { FIRST_TILES, type Tile } from "./item-tile";
 import { Tiles } from "./tiles";
+
+// a silhouette in the first column, out of the flow and unseen, measured for the boxes' mask
+export const PROBE: CSSProperties = {
+  position: "absolute",
+  gridArea: "1 / 1 / 2 / 2",
+  insetInline: 0,
+  insetBlockStart: 0,
+  visibility: "hidden",
+};
+
+/** A page not read yet as the boxes of its cells (lib/result-pages.ts boxParts): lead cells, whole rows, tail cells. */
+export function PageBoxes({ lead, rows, tail }: ReturnType<typeof boxParts>) {
+  // `n` rows of tiles: a tile's height and a pitch for each row after the first (use-page-reads.ts measure)
+  const box = (columns: number | "full", n: number) => (
+    <GridSpan
+      columns={columns}
+      aria-hidden
+      className="page-box"
+      style={{ blockSize: `calc(var(--_pitch) * ${n - 1} + var(--_tile-h))` }}
+    />
+  );
+  return (
+    <>
+      {lead > 0 && box(lead, 1)}
+      {rows > 0 && box("full", rows)}
+      {tail > 0 && box(tail, 1)}
+    </>
+  );
+}
 
 // tiles a gradual page draws or gives up a frame: four rows at six columns. Each step lays the whole grid out
 // again, so twelve a frame (nine steps a page) held the main thread over 100 ms more often than the page at once
@@ -65,5 +97,51 @@ export function PageTiles({
         />
       ))}
     </>
+  );
+}
+
+/** Renders a failed retry bar, unread placeholder boxes/silhouettes, or live tiles for one page. */
+export function PageSlot({
+  entry,
+  serverPage,
+  pageSize,
+  cols,
+  restoring,
+  favLabel,
+  onRetry,
+}: {
+  entry: Page<Tile>;
+  serverPage: number;
+  pageSize: number;
+  cols: number;
+  restoring: boolean;
+  favLabel: string;
+  onRetry: () => void;
+}) {
+  if (entry.failed) {
+    return (
+      <GridSpan columns="full">
+        <RefreshFailed starting={false} onRetry={onRetry} />
+      </GridSpan>
+    );
+  }
+  if (!entry.tiles.length) {
+    return entry.near ? (
+      Array.from({ length: pageSize }, (_, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a page of silhouettes
+        <TileSilhouette key={i} />
+      ))
+    ) : (
+      <PageBoxes {...boxParts(entry.n, pageSize, cols)} />
+    );
+  }
+  return (
+    <PageTiles
+      tiles={entry.tiles}
+      heights={entry.heights}
+      gradual={!!entry.gradual && !restoring}
+      from={entry.n === serverPage ? 0 : FIRST_TILES}
+      favLabel={favLabel}
+    />
   );
 }

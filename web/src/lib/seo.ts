@@ -62,6 +62,7 @@ export function catalogTitle(
   if (avatar) return t("title.avatar", { name: avatar });
   if (view === "avatars") return t("title.avatars");
   if (view === "favourites") return t("title.favourites");
+  if (view === "for-you") return t("title.forYou");
 }
 
 export function homeMetadata(hasQuery: boolean, viewTitle?: string): Metadata {

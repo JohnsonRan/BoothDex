@@ -72,7 +72,7 @@ Browsing and accounts:
   filterable by gender.
 - A "Back to top" button after one screen of scrolling, which keeps the filters and results.
 - An item opens in a dialog with the full BOOTH gallery, variations, title translations and image download.
-- Favourites, recently viewed items, a remembered avatar, and saved searches you can rename and follow by RSS.
+- Personalized recommendations (for signed-in accounts, based on favourites and viewing history), favourites, recently viewed items, a remembered avatar, and saved searches you can rename and follow by RSS.
 - Display name and password in Settings; a new password signs your other devices out.
 - A guestbook in the top bar that needs no account (a nickname, up to 500 characters in 10 lines and a
   Cloudflare Turnstile check). An admin hides or deletes messages and closes one as completed or as not planned.

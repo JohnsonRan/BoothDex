@@ -31,9 +31,11 @@
 import { Grid, GridSpan } from "@astryxdesign/core/Grid";
 import { VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
+import { useRouter } from "next/navigation";
 import {
   type CSSProperties,
-  Fragment,
+  startTransition,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -46,56 +48,15 @@ import {
 import { useUi } from "@/components/providers";
 import { type Filters, searchQuery } from "@/lib/catalog";
 import { ROWS } from "@/lib/motion";
-import { boxParts, type Dir, leadOffset, withFailed } from "@/lib/result-pages";
+import { type Dir, leadOffset, withFailed } from "@/lib/result-pages";
 import { LOCALES, type Rates, type Settings } from "@/lib/settings-core";
-import { FIRST_TILES, GRID, type Tile } from "./item-tile";
-import { PageTiles } from "./page-tiles";
-import { type Page, usePageReads, useResultRefs } from "./use-page-reads";
+import { GRID, type Tile } from "./item-tile";
+import { PageSlot, PROBE } from "./page-tiles";
+import { type Page, usePageReads } from "./use-page-reads";
 import { useResultFrame } from "./use-result-frame";
-import { useResultPlace } from "./use-result-place";
+import { useResultPlace, useResultRefs } from "./use-result-place";
 
-// a silhouette in the first column, out of the flow and unseen, measured for the boxes' mask
-const PROBE: CSSProperties = {
-  position: "absolute",
-  gridArea: "1 / 1 / 2 / 2",
-  insetInline: 0,
-  insetBlockStart: 0,
-  visibility: "hidden",
-};
-
-/** A page not read yet as the boxes of its cells (lib/result-pages.ts boxParts): lead cells, whole rows, tail cells. */
-function PageBoxes({ lead, rows, tail }: ReturnType<typeof boxParts>) {
-  // `n` rows of tiles: a tile's height and a pitch for each row after the first (use-page-reads.ts measure)
-  const box = (columns: number | "full", n: number) => (
-    <GridSpan
-      columns={columns}
-      aria-hidden
-      className="page-box"
-      style={{ blockSize: `calc(var(--_pitch) * ${n - 1} + var(--_tile-h))` }}
-    />
-  );
-  return (
-    <>
-      {lead > 0 && box(lead, 1)}
-      {rows > 0 && box("full", rows)}
-      {tail > 0 && box(tail, 1)}
-    </>
-  );
-}
-
-export function ResultPages({
-  page,
-  total,
-  count,
-  pageSize,
-  tiles,
-  partial,
-  rest,
-  filters,
-  lexical,
-  settings,
-  rates,
-}: {
+type ResultPagesProps = {
   /** the page the server rendered */
   page: number;
   total: number;
@@ -110,17 +71,63 @@ export function ResultPages({
   filters: Filters;
   /** the first page went without meaning-based matches: the others are read the same way */
   lexical: boolean;
+  /** server recommendation pool version for `v=for-you` */
+  recVer?: number;
   settings: Settings;
   rates: Rates;
+};
+
+export function ResultPages(props: ResultPagesProps) {
+  const router = useRouter();
+  const [empty, setEmpty] = useState(props.count === 0);
+  const [prevTiles, setPrevTiles] = useState(props.tiles);
+  const [epoch, setEpoch] = useState(0);
+  if (props.tiles !== prevTiles) {
+    setPrevTiles(props.tiles);
+    if (empty && props.count > 0) {
+      setEmpty(false);
+      setEpoch((e) => e + 1);
+    }
+  }
+  useEffect(() => {
+    if (empty) startTransition(() => router.refresh());
+  }, [empty, router]);
+  if (empty) return null;
+  return (
+    <ResultPagesGrid key={epoch} props={props} onEmpty={() => setEmpty(true)} />
+  );
+}
+
+function ResultPagesGrid({
+  props,
+  onEmpty,
+}: {
+  props: ResultPagesProps;
+  onEmpty: () => void;
 }) {
+  const {
+    page,
+    total,
+    count,
+    pageSize,
+    tiles,
+    partial,
+    rest,
+    filters,
+    lexical,
+    recVer,
+    settings,
+    rates,
+  } = props;
   const { t } = useUi();
   const [pages, setPages] = useState<Page[]>(() => [
     { n: page, tiles, partial, rest },
   ]);
+  const [meta, setMeta] = useState({ total, count });
   const [loading, setLoading] = useState<Dir | null>(null);
   const [failed, setFailed] = useState(false);
   const [cols, setCols] = useState(1);
-  const r = useResultRefs(pages);
+  const r = useResultRefs(pages, recVer);
   // the boxes' tile mask; a hidden silhouette stands until it is measured
   const [tileMask, setMask] = useState<CSSProperties>();
   const probe = useRef<HTMLDivElement>(null);
@@ -137,10 +144,12 @@ export function ResultPages({
     filters,
     pageSize,
     lexical,
-    total,
+    total: meta.total,
     settings,
     rates,
     setPages,
+    setMeta,
+    onEmpty,
     setLoading,
     setFailed,
     setCols,
@@ -155,7 +164,7 @@ export function ResultPages({
   }, [cols]);
   useResultPlace(r, reads, {
     page,
-    total,
+    total: meta.total,
     key,
     settings,
     pages,
@@ -165,7 +174,7 @@ export function ResultPages({
   });
 
   const last = pages[pages.length - 1];
-  const hasNext = !!last.partial || last.n < total;
+  const hasNext = !!last.partial || last.n < meta.total;
   // the row of silhouettes after the last page, new with each page or rest drawn (and observed again)
   const end = hasNext ? `${last.n}${last.partial ? "+" : ""}` : undefined;
   const hasPrev = pages[0].n > 1;
@@ -199,36 +208,18 @@ export function ResultPages({
         {/* the cells before the first page drawn (lib/result-pages.ts pageStarts counts it) */}
         {offset > 0 && <GridSpan columns={offset} aria-hidden />}
         {pages.map((q) => (
-          <Fragment key={q.n}>
-            {q.failed ? (
-              <GridSpan columns="full">
-                <RefreshFailed
-                  starting={false}
-                  onRetry={() =>
-                    keep(() => setPages((p) => withFailed(p, q.n, false)))
-                  }
-                />
-              </GridSpan>
-            ) : !q.tiles.length ? (
-              q.near ? (
-                Array.from({ length: pageSize }, (_, i) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: a page of silhouettes
-                  <TileSilhouette key={i} />
-                ))
-              ) : (
-                <PageBoxes {...boxParts(q.n, pageSize, cols)} />
-              )
-            ) : (
-              <PageTiles
-                tiles={q.tiles}
-                heights={q.heights}
-                // a return draws its pages whole, so the place it restores is there to scroll to
-                gradual={!!q.gradual && !r.restoring.current}
-                from={q.n === page ? 0 : FIRST_TILES}
-                favLabel={favLabel}
-              />
-            )}
-          </Fragment>
+          <PageSlot
+            key={q.n}
+            entry={q}
+            serverPage={page}
+            pageSize={pageSize}
+            cols={cols}
+            restoring={!!r.restoring.current}
+            favLabel={favLabel}
+            onRetry={() =>
+              keep(() => setPages((p) => withFailed(p, q.n, false)))
+            }
+          />
         ))}
         {hasNext &&
           (failed ? (
@@ -260,11 +251,11 @@ export function ResultPages({
         {!tileMask && <TileSilhouette ref={probe} style={PROBE} />}
       </Grid>
       {/* template :4527-4537, once every page is on screen */}
-      {!hasNext && pages.every((q) => q.tiles.length) && total > 1 && (
+      {!hasNext && pages.every((q) => q.tiles.length) && meta.total > 1 && (
         <VStack minHeight={56} vAlign="center" hAlign="center">
           <Text type="supporting" color="secondary">
             {t("list.allLoaded", {
-              n: count.toLocaleString(LOCALES[settings.ui]),
+              n: meta.count.toLocaleString(LOCALES[settings.ui]),
             })}
           </Text>
         </VStack>

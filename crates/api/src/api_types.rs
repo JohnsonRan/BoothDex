@@ -4,7 +4,7 @@
 
 use ts_rs::{Config, TS};
 
-use crate::{db, error, guestbook, related, search};
+use crate::{db, error, guestbook, recommend, related, search};
 
 const OUT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/src/lib/api-types.ts");
 
@@ -25,6 +25,7 @@ fn generate() -> String {
         db::Translation::decl(&cfg),
         search::SearchResponse::decl(&cfg),
         search::SemanticStatus::decl(&cfg),
+        recommend::RecommendationStatus::decl(&cfg),
         search::Recognized::decl(&cfg),
         search::RecognizedKind::decl(&cfg),
         search::TraceStep::decl(&cfg),

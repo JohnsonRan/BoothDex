@@ -133,8 +133,11 @@ describe("summaryTokens", () => {
 });
 
 describe("sortLabel", () => {
-  test("a text search's default order is relevance", () => {
+  test("a text search's default order is relevance and For you's is recommended", () => {
     expect(sortLabel(parseFilters("q=cat"), t)).toBe("Relevance");
+    expect(sortLabel(parseFilters("v=for-you"), t)).toBe("Recommended");
+    expect(sortLabel(parseFilters("v=for-you&q=hair"), t)).toBe("Relevance");
+    expect(sortLabel(parseFilters("v=for-you&sort=newest"), t)).toBe("Newest");
     expect(sortLabel(parseFilters("sort=price&dir=asc"), t)).toBe(
       "Price: low to high",
     );

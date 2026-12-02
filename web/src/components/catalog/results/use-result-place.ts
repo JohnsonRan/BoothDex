@@ -7,6 +7,8 @@ import {
   startTransition,
   useCallback,
   useLayoutEffect,
+  useRef,
+  useState,
 } from "react";
 import { covered } from "@/components/catalog/band/band-edge";
 import { restoreStep } from "@/lib/result-frame";
@@ -20,13 +22,54 @@ import {
   withAbove,
 } from "@/lib/result-pages";
 import type { Settings } from "@/lib/settings-core";
-import type { Page, PageReads, ResultRefs } from "./use-page-reads";
+import type { Page, PageReads } from "./use-page-reads";
+
+/** Refs shared across result hooks (use-page-reads.ts, use-result-frame.ts), created once per mount. */
+export function useResultRefs(pages: Page[], recVer?: number) {
+  const grid = useRef<HTMLDivElement>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const nearTop = useRef(false);
+  const busy = useRef(false);
+  const anchor = useRef<{ el: Element; at: number } | null>(null);
+  const seen = useRef<{ el: Element; top: number } | null>(null);
+  const scrolling = useRef(false);
+  const held = useRef(new Map<string, () => void>());
+  const restoring = useRef<Snapshot | null>(null);
+  const place = useRef<Snapshot | null>(null);
+  const width = useRef(0);
+  const tick = useRef(() => {});
+  const ver = useRef(recVer);
+  const now = useRef({ pages, cols: 1 });
+  const [refs] = useState(() => ({
+    grid,
+    end,
+    top,
+    nearTop,
+    busy,
+    anchor,
+    seen,
+    scrolling,
+    held,
+    restoring,
+    place,
+    width,
+    tick,
+    ver,
+    now,
+  }));
+  return refs;
+}
+
+export type ResultRefs = ReturnType<typeof useResultRefs>;
 
 /**
  * The pages of the results last left, for a return to them (lib/result-pages restorePlan), with the settings their
  * tiles were drawn in and the place last saved.
  */
-let kept: (Kept<Page> & { drawn: string; place: Snapshot | null }) | undefined;
+let kept:
+  | (Kept<Page> & { drawn: string; place: Snapshot | null; ver?: number })
+  | undefined;
 
 export function useResultPlace(
   r: ResultRefs,
@@ -102,7 +145,7 @@ export function useResultPlace(
       snap &&
       restorePlan(
         snap,
-        kept?.drawn === drawn ? kept : undefined,
+        kept?.drawn === drawn && kept?.ver === r.ver.current ? kept : undefined,
         r.width.current,
         Date.now(),
       );
@@ -121,14 +164,17 @@ export function useResultPlace(
     else if (page > 1) keep(() => setPages((p) => withAbove(p, page)), true);
     else if (snap) position();
     return () => {
-      kept = {
-        key,
-        drawn,
-        place: r.place.current,
-        pages: r.now.current.pages,
-        width: r.width.current,
-        at: Date.now(),
-      };
+      kept = r.now.current.pages.some((q) => q.tiles.length > 0)
+        ? {
+            key,
+            drawn,
+            place: r.place.current,
+            pages: r.now.current.pages,
+            width: r.width.current,
+            at: Date.now(),
+            ver: r.ver.current,
+          }
+        : undefined;
       history.scrollRestoration = "auto";
     };
   }, []);
