@@ -70,6 +70,33 @@ The baseline was measured after these paths were reworked on 2026-11-11. Before 
 same data (in the development database, not with this script) took 7.3 ms per item open, 0.53–0.61 ms per trim,
 366–519 ms for `refresh_priority` and 6.5 ms per favourite toggle.
 
+## Recommendation calibration
+
+`crates/api/src/recommend/eval_tests.rs` ranks five synthetic For You histories of 40 items each on a full
+catalogue: once on profile signals alone, and once with item vectors as `v=for-you` ranks them. For the top 30 and
+top 100 it prints the share that fits one of the history's avatars (fit), has no avatar (universal), or fits none of
+them (misfit), the share in one of its subcategories (leaf) and in their parent categories, and the number of shops.
+Run it before and after a change to the recommender's scoring, against a development catalogue and never against
+production:
+
+```sh
+RECOMMEND_EVAL_DATABASE_URL=postgres://postgres:dev@127.0.0.1:5432/catalogue \
+  cargo test -p api --release recommend::eval_tests -- --ignored --nocapture
+```
+
+Without `RECOMMEND_EVAL_DATABASE_URL` the test prints that it skipped and passes, so the merge gate does not run it.
+
+Baseline from 2026-12-02, development catalogue (224,519 items), development host, load not recorded. Top 30; on
+profile signals alone every history's fit is 1.00 (universal 1.00 for world props):
+
+| History | Signals: leaf | Hybrid: leaf | Hybrid: parent | Hybrid: misfit |
+| --- | --- | --- | --- | --- |
+| Manuka dresses | 0.13 | 0.57 | 1.00 | 0.03 |
+| Shinano hats | 0.07 | 0.17 | 0.40 | 0.13 |
+| Manuka dresses and Shinano hats | 0.27 | 0.50 | 1.00 | 0.03 |
+| Manuka dresses, casual wear and hats | 0.47 | 0.57 | 0.90 | 0.10 |
+| World props, no avatar | 0.53 | 0.70 | 0.90 | 0.00 |
+
 ## Enforcement
 
 The checks that turn red on a violation, by the rule they guard. Every rule tagged `[rule: <id>]` in
