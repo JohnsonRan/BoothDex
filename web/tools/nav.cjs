@@ -6,9 +6,9 @@
 //   3. scrolling into results page 3 writes `page=3`;
 //   4. a tile opens its item as `item=<id>`; Back closes it and leaves the same tile at the same place;
 //   5. leaving for another page and coming Back returns to that tile at that place, as does a reload;
-//   6. the page-3 address opened in a new tab starts with page 3's first result at the top, offers Previous page
-//      and Page 1 links, makes zero upward page-2 fetch, records no layout shift, and keeps its place through
-//      a window dragged to 800 px and back;
+//   6. the page-3 address opened in a new tab starts with page 3's first result at the top, offers the pull for
+//      page 2 without reading it, records no layout shift, keeps its place through a window dragged to 800 px and
+//      back, and a wheel pull past the top then loads page 2 above with page 3's first result still in view;
 //   7. scrolling into page 6 collapses far page 1 into <= 3 .page-box spans, keeps the visible anchor across
 //      a resize to 800 px and back, and restores live tiles when scrolling back up to page 1;
 //   8. an `item=` link opens its dialog; closing it drops the parameter without leaving a history entry.
@@ -273,21 +273,22 @@ async function stablePlace(p) {
   await ready(tab);
   const fresh = await stablePlace(tab);
   const start = await placeOf(tab, String(third));
-  const navLinks = await tab.evaluate(() => ({
-    prev: !!document.querySelector('a[href*="page=2"]'),
-    first: !!document.querySelector('a[href*="q="]:not([href*="page="])'),
-  }));
   check(
     "the page-3 address opens with page 3's first result in the first row in view",
     param(tab, "page") === "3" && !!fresh && sameRow(fresh, start),
     `${show(start)}, first in view ${show(fresh)}`,
   );
   check(
-    "the page-3 start shows Previous page and Page 1 links with no upward page-2 fetch",
-    navLinks.prev &&
-      navLinks.first &&
-      !tabReads.some((u) => u.searchParams.get("page") === "2"),
-    JSON.stringify(navLinks),
+    "the page-3 start offers the pull for page 2 and makes no page-2 fetch",
+    (await tab.evaluate(() => {
+      const hint = document
+        .querySelector(".astryx-grid [data-item]")
+        ?.closest(".astryx-grid")?.previousElementSibling;
+      return (
+        hint?.getAttribute("role") === "status" && /2/.test(hint.textContent)
+      );
+    })) && !tabReads.some((u) => u.searchParams.get("page") === "2"),
+    tabReads.map((u) => u.searchParams.get("page")).join(","),
   );
   const shift = await tab.evaluate(() => window.__shift);
   check(
@@ -320,6 +321,90 @@ async function stablePlace(p) {
       `${show(kept)}, at most ${worst} px off`,
     );
   }
+  // a wheel up inside an item dialog opened at the top scrolls the dialog, not a pull: no page-2 read behind it
+  await tab.evaluate(() => scrollTo(0, 0));
+  const cover = await tab.evaluate(() => {
+    const box = document
+      .querySelector(".astryx-grid [data-item]")
+      .getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.width / 2 };
+  });
+  await tab.mouse.click(cover.x, cover.y);
+  await tab.waitForFunction(() => document.querySelector("dialog[open]"));
+  await tab.waitForTimeout(500);
+  await tab.mouse.move(720, 450);
+  for (let i = 0; i < 3; i++) await tab.mouse.wheel(0, -120);
+  await tab.waitForTimeout(1000);
+  check(
+    "a wheel up inside an item dialog at the top reads no page 2 behind it",
+    !tabReads.some((u) => u.searchParams.get("page") === "2"),
+    tabReads.map((u) => u.searchParams.get("page")).join(","),
+  );
+  await tab.keyboard.press("Escape");
+  await tab.waitForFunction(() => !document.querySelector("dialog[open]"));
+  await tab.waitForTimeout(300);
+  // a wheel up over the avatar strip scrolled sideways turns the strip back (avatar-strip.tsx), not a pull
+  const strip = await tab.evaluate(() => {
+    let area = document.querySelector('[aria-roledescription="slide"]');
+    // the Carousel's scroll area: the first box that scrolls sideways by more than a card's sub-pixel rounding
+    while (area && area.scrollWidth - area.clientWidth < 200)
+      area = area.parentElement;
+    if (!area) return null;
+    // the area scrolls smoothly: an assignment would only start the glide
+    area.scrollTo({ left: 300, behavior: "instant" });
+    if (area.scrollLeft < 200) return null;
+    const box = area.getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  });
+  await tab.waitForTimeout(300);
+  if (strip) {
+    await tab.mouse.move(strip.x, strip.y);
+    await tab.mouse.wheel(0, -120);
+    await tab.waitForTimeout(1000);
+  }
+  check(
+    "a wheel up over the avatar strip at the top turns the strip and reads no page 2",
+    !!strip && !tabReads.some((u) => u.searchParams.get("page") === "2"),
+    `${strip ? "strip found" : "no strip"}; reads ${tabReads.map((u) => u.searchParams.get("page")).join(",")}`,
+  );
+  // a wheel pull past the top loads page 2 above; page 3's first result stays in view, at most the pull's hold
+  // (lib/motion.ts pullHold) lower, with page 2 drawn above it
+  await tab.evaluate(() => scrollTo(0, 0));
+  await tab.waitForTimeout(300);
+  const pulled = await placeOf(tab, String(third));
+  await tab.mouse.move(720, 450);
+  const landed = tab.waitForResponse(
+    (r) =>
+      new URL(r.url()).pathname === "/api/search" &&
+      new URL(r.url()).searchParams.get("page") === "2",
+    { timeout: 10000 },
+  );
+  for (let i = 0; i < 3; i++) await tab.mouse.wheel(0, -120);
+  const read = await landed.then(
+    () => true,
+    () => false,
+  );
+  await tab.waitForTimeout(1200);
+  const after = await placeOf(tab, String(third));
+  const pull = await tab.evaluate(
+    (ids) => ({
+      y: Math.round(scrollY),
+      page2: [...document.querySelectorAll(".astryx-grid [data-item]")]
+        .slice(0, 24)
+        .some((el) => !ids.includes(Number(el.dataset.item))),
+    }),
+    [...page3Ids],
+  );
+  check(
+    "a wheel pull at the top of page 3 loads page 2 above and keeps page 3's first result in view",
+    read &&
+      pull.page2 &&
+      pull.y > 0 &&
+      after.top !== null &&
+      after.top >= pulled.top - 2 &&
+      after.top <= pulled.top + 50,
+    `${show(pulled)} -> ${show(after)}, scrollY ${pull.y}, page 2 drawn ${pull.page2}`,
+  );
   await tab.close();
 
   // 7. block-level virtualization: scroll into page 6 so page 1 collapses to <= 3 .page-box spans, resize, then scroll back to page 1

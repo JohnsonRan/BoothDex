@@ -52,7 +52,7 @@ const changeSort = async (p) => (await openSort(p))();
 // the settings cookie with reduced motion switched on (settings-core.ts `motion`)
 const SWITCHED_ON = encodeURIComponent(JSON.stringify({ motion: "reduce" }));
 // the site's own motion (lib/motion.ts ids, app/strip.css keyframes); anything else running is a component's
-const SITE = /^(page-enter|row-enter|swap-in|strip-)/;
+const SITE = /^(page-enter|row-enter|swap-in|strip-|pull-)/;
 // what runs on screen as a click opens something: sampled at once and twice more within its entrance. A dialog
 // body's edge fade (globals.css `body-fade`) is not counted: a mask that follows the body's scroll, nothing moves
 const opening = async (p, click) => {

@@ -15,6 +15,7 @@ import {
   type Snapshot,
   withNext,
   withPage,
+  withPrev,
 } from "./result-pages";
 
 test("pageQuery leaves page 1 bare and keeps sem=0 only on later pages", () => {
@@ -141,4 +142,20 @@ test("withNext appends nextPage in order, deduplicates IDs, and skips empty dupl
     { n: 3, tiles: tiles(5) },
   ]);
   expect(withNext(p, 1, tiles(3))).toBe(p);
+});
+
+test("withPrev prepends prevPage in order, deduplicates IDs, and skips empty duplicate-only pages", () => {
+  const p: Page<T>[] = [{ n: 3, tiles: tiles(5, 6) }];
+  expect(withPrev(p, 2, tiles(3, 4, 4, 5))).toEqual([
+    { n: 2, tiles: tiles(3, 4) },
+    p[0],
+  ]);
+  const dupOnly = withPrev(p, 2, tiles(5, 6));
+  expect(dupOnly).toBe(p);
+  expect(withPrev(dupOnly, 1, tiles(1))).toEqual([
+    { n: 1, tiles: tiles(1) },
+    p[0],
+  ]);
+  expect(withPrev(p, 3, tiles(1))).toBe(p);
+  expect(withPrev(p, 0, tiles(1))).toBe(p);
 });

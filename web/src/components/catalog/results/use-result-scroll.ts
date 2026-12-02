@@ -146,7 +146,7 @@ export function useResultScroll(
     }
   }, [stateRef, loadNext, keep]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: keeps anchor after each grid commit
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keeps anchor after each grid commit, and spends it on a page read above that added nothing
   useLayoutEffect(() => {
     if (state.status === "error") restoring.current = null;
     const a = anchor.current;
@@ -157,7 +157,7 @@ export function useResultScroll(
       if (Math.abs(moved) >= 1) scrollBy(0, moved);
     }
     tick.current();
-  }, [state.pages, state.status, position]);
+  }, [state.pages, state.status, state.firstRequestedPage, position]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure whenever column count updates
   useLayoutEffect(() => {

@@ -1,10 +1,9 @@
 "use client";
 // Endless results grid: server-rendered initial batch (`pageSize` 24), forward infinite scrolling, block-level
-// collapse virtualization for far pages, and a top bar to step back when opened directly at page > 1.
+// collapse virtualization for far pages, and, when opened directly at page > 1, a pull at the top for the page above.
 
-import { Button } from "@astryxdesign/core/Button";
 import { Grid, GridSpan } from "@astryxdesign/core/Grid";
-import { HStack, VStack } from "@astryxdesign/core/Stack";
+import { VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { useRouter } from "next/navigation";
 import {
@@ -22,14 +21,29 @@ import {
   TileSilhouette,
 } from "@/components/catalog/silhouette";
 import { useUi } from "@/components/providers";
-import { type Filters, filtersToQuery, searchQuery } from "@/lib/catalog";
+import { type Filters, searchQuery } from "@/lib/catalog";
+import { Lazy, lazySurface } from "@/lib/lazy";
+import type { MessageKey } from "@/lib/messages";
 import { ROWS } from "@/lib/motion";
-import { pageQuery, pageStarts } from "@/lib/result-pages";
+import { pageStarts } from "@/lib/result-pages";
 import { LOCALES, type Rates, type Settings } from "@/lib/settings-core";
 import { GRID, type Tile } from "./item-tile";
 import { PageSlot, PROBE } from "./page-tiles";
+import type { PullControl, PullPhase } from "./pull-prev";
 import { usePageLoader } from "./use-page-loader";
 import { useResultScroll } from "./use-result-scroll";
+
+/** The pull's gestures and springs: their code loads only for results opened past page 1. */
+const PULL_PREV = lazySurface(() =>
+  import("./pull-prev").then((m) => m.PullPrev),
+);
+
+const PULL_TEXT: Record<PullPhase, MessageKey> = {
+  idle: "list.pullPrev",
+  armed: "list.pullPrev",
+  loading: "list.loadingPrev",
+  failed: "list.prevFailed",
+};
 
 type ResultPagesProps = {
   /** the page the server rendered */
@@ -39,8 +53,6 @@ type ResultPagesProps = {
   pageSize: number;
   /** the server's tiles of `page` */
   tiles: Tile[];
-  /** translated "Previous page" label passed from the Server Component */
-  prevLabel: string;
   filters: Filters;
   /** the first page went without meaning-based matches: the others are read the same way */
   lexical: boolean;
@@ -124,7 +136,6 @@ function ResultPagesGrid({
     count,
     pageSize,
     tiles,
-    prevLabel,
     filters,
     lexical,
     recVer,
@@ -135,6 +146,8 @@ function ResultPagesGrid({
   const [cols, setCols] = useState(1);
   const [tileMask, setMask] = useState<CSSProperties>();
   const probe = useRef<HTMLDivElement>(null);
+  const hint = useRef<HTMLElement>(null);
+  const footer = useRef<HTMLElement>(null);
 
   const loader = usePageLoader({
     page,
@@ -149,7 +162,8 @@ function ResultPagesGrid({
     rates,
     onEmpty,
   });
-  const { pages, lastRequestedPage, meta, status } = loader.state;
+  const { pages, firstRequestedPage, lastRequestedPage, meta, status } =
+    loader.state;
   const hasNext = lastRequestedPage < meta.total;
   const end = hasNext ? String(lastRequestedPage) : undefined;
   const key = `${searchQuery(filters, 1, pageSize)}${lexical ? "&sem=0" : ""}`;
@@ -170,6 +184,12 @@ function ResultPagesGrid({
     if (tileMask || !probe.current || !refs.grid.current) return;
     setMask(silhouetteMask(probe.current, refs.grid.current));
   });
+  // the parts a pull stretches: everything the results draw, so they move as one
+  const [parts] = useState(() => [hint, refs.grid, footer]);
+  const [pull, setPull] = useState<PullPhase>("idle");
+  const pullControl = useRef<PullControl>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each page read above, once useResultScroll kept the anchor
+  useLayoutEffect(() => pullControl.current?.settle(), [firstRequestedPage]);
 
   const favLabel = t("fav.add");
   const { offsets } = pageStarts(pages, cols);
@@ -179,34 +199,32 @@ function ResultPagesGrid({
     () => onRange(firstPage, lastLoaded),
     [firstPage, lastLoaded, onRange],
   );
-  const baseQuery = filtersToQuery(filters);
-  const pageHref = (n: number) => {
-    const q = pageQuery(baseQuery, n, lexical);
-    return q ? `?${q}` : "/";
-  };
+  const above = firstRequestedPage - 1;
 
   return (
     <>
-      {firstPage > 1 && (
-        <HStack gap={3} vAlign="center" wrap="wrap">
-          <Text type="supporting" color="secondary" hasTabularNumbers>
-            {t("list.page", { n: firstPage })}
+      {page > 1 && (
+        // mounted for the grid's life once opened past page 1, so it settles the read that reaches page 1
+        <Lazy
+          surface={PULL_PREV}
+          first={firstRequestedPage}
+          loader={loader}
+          keep={keep}
+          parts={parts}
+          control={pullControl}
+          onPhase={setPull}
+        />
+      )}
+      {above > 0 && (
+        <VStack ref={hint} role="status" hAlign="center">
+          <Text
+            type="supporting"
+            color={pull === "armed" ? "primary" : "secondary"}
+            hasTabularNumbers
+          >
+            {t(PULL_TEXT[pull], { n: above })}
           </Text>
-          <Button
-            href={pageHref(firstPage - 1)}
-            label={prevLabel}
-            size="sm"
-            variant="secondary"
-          />
-          {firstPage > 2 && (
-            <Button
-              href={pageHref(1)}
-              label={t("list.page", { n: 1 })}
-              size="sm"
-              variant="ghost"
-            />
-          )}
-        </HStack>
+        </VStack>
       )}
       <Grid
         ref={refs.grid}
@@ -249,7 +267,7 @@ function ResultPagesGrid({
         {!tileMask && <TileSilhouette ref={probe} style={PROBE} />}
       </Grid>
       {!hasNext && meta.total > 1 && (
-        <VStack minHeight={56} vAlign="center" hAlign="center">
+        <VStack ref={footer} minHeight={56} vAlign="center" hAlign="center">
           <Text type="supporting" color="secondary">
             {t("list.allLoaded", {
               n: meta.count.toLocaleString(LOCALES[settings.ui]),

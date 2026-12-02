@@ -33,7 +33,6 @@ const render = (
               count={count}
               pageSize={24}
               tiles={count ? [tile] : []}
-              prevLabel={MESSAGES.en["page.prev"]}
               filters={filters}
               lexical={false}
               settings={DEFAULT_SETTINGS}
@@ -49,20 +48,20 @@ test("ResultPages renders nothing when count reaches zero so pagination stops cl
   expect(render(1, 0, 0)).toContain('<div id="probe"></div>');
 });
 
-test("ResultPages renders Previous page and Page 1 links only when opened past page 1", () => {
+test("ResultPages offers the pull for the page above only when opened past page 1, and no links", () => {
+  const pull = (n: number) =>
+    MESSAGES.en["list.pullPrev"].replace("{n}", String(n));
   const page1 = render(1, 48, 2);
-  expect(page1).not.toContain(MESSAGES.en["page.prev"]);
-  expect(page1).not.toContain('href="/"');
+  expect(page1).not.toContain(pull(0).replace("0", ""));
 
   const page2 = render(2, 48, 2);
-  expect(page2).toContain(MESSAGES.en["page.prev"]);
-  expect(page2).toContain('href="/"');
-  expect(page2).not.toContain(">Page 1<");
+  expect(page2).toContain(pull(1));
+  expect(page2).not.toContain('href="/"');
 
   const page3 = render(3, 72, 3, { ...DEFAULT_FILTERS, view: "for-you" });
-  expect(page3).toContain(MESSAGES.en["page.prev"]);
-  expect(page3).toContain('href="?v=for-you&amp;page=2"');
-  expect(page3).toContain('href="?v=for-you"');
+  expect(page3).toContain(pull(2));
+  expect(page3).not.toContain('href="?v=for-you&amp;page=2"');
+  expect(page3).not.toContain('href="?v=for-you"');
 });
 
 test("nextGridEpoch remounts on soft navigation outside loaded pages and preserves loaded scroll on refresh", () => {

@@ -190,7 +190,6 @@ export async function Results({
             count={result.count}
             pageSize={result.pageSize}
             tiles={tiles}
-            prevLabel={t("page.prev")}
             filters={filters}
             lexical={lexical}
             recVer={result.recommendationVersion}

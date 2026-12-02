@@ -140,6 +140,17 @@ export function pageStarts<T>(pages: Page<T>[], cols: number) {
   return { starts, offsets };
 }
 
+/** `fresh` without the tiles already present across `pages` or repeated within it. */
+function unseen<T extends { id: number }>(pages: Page<T>[], fresh: T[]) {
+  const seen = new Set<number>();
+  for (const q of pages) for (const t of q.tiles) seen.add(t.id);
+  return fresh.filter((t) => {
+    if (seen.has(t.id)) return false;
+    seen.add(t.id);
+    return true;
+  });
+}
+
 /** Appends `nextPage` with tiles not already present across `pages`, ignoring empty leftovers. */
 export function withNext<T extends { id: number }>(
   pages: Page<T>[],
@@ -147,14 +158,19 @@ export function withNext<T extends { id: number }>(
   fresh: T[],
 ): Page<T>[] {
   if ((pages.at(-1)?.n ?? 0) >= nextPage) return pages;
-  const seen = new Set<number>();
-  for (const q of pages) for (const t of q.tiles) seen.add(t.id);
-  const unique = fresh.filter((t) => {
-    if (seen.has(t.id)) return false;
-    seen.add(t.id);
-    return true;
-  });
+  const unique = unseen(pages, fresh);
   return unique.length ? [...pages, { n: nextPage, tiles: unique }] : pages;
+}
+
+/** Prepends `prevPage` with tiles not already present across `pages`, ignoring empty leftovers. */
+export function withPrev<T extends { id: number }>(
+  pages: Page<T>[],
+  prevPage: number,
+  fresh: T[],
+): Page<T>[] {
+  if (prevPage < 1 || (pages[0]?.n ?? Infinity) <= prevPage) return pages;
+  const unique = unseen(pages, fresh);
+  return unique.length ? [{ n: prevPage, tiles: unique }, ...pages] : pages;
 }
 
 /** Replaces loaded pages from `fresh` after the recommendation pool changed, preserving collapsed state. */

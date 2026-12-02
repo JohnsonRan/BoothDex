@@ -208,7 +208,7 @@ test("an empty search offers typo escape and related searches inside the empty s
   expect(await emptyPage([])).not.toContain("Related searches");
 });
 
-test("Results passes the full 24-item batch and prevLabel to ResultPages, and stricter-limit refusal offers the check", async () => {
+test("Results passes the full 24-item batch to ResultPages, and stricter-limit refusal offers the check", async () => {
   const items = Array.from({ length: 24 }, (_, i) => ({ ...item, id: i + 1 }));
   const base = { items, count: 48, page: 2, totalPages: 2, pageSize: 24 };
   const rendered = collect(
@@ -218,7 +218,6 @@ test("Results passes the full 24-item batch and prevLabel to ResultPages, and st
   expect(rendered?.tiles).toHaveLength(24);
   expect(rendered?.page).toBe(2);
   expect(rendered?.pageSize).toBe(24);
-  expect(rendered?.prevLabel).toBe(MESSAGES.en["page.prev"]);
 
   const offer = { siteKey: "0x-site" };
   const shown = (await Results({
