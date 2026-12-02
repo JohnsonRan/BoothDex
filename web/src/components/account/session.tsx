@@ -268,7 +268,7 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
   return (
     <Ctx value={value}>
       {children}
-      {/* one sign-in dialog shared across SiteNav, favourite buttons, SignInRequired and Account */}
+      {/* one sign-in dialog shared across SiteNav, Toolbar, favourite buttons, SignInRequired and Account */}
       {signIn !== undefined && (
         <Lazy
           surface={SignInDialog}

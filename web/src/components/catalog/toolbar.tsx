@@ -14,7 +14,7 @@ import { HStack, StackItem } from "@astryxdesign/core/Stack";
 import { ToggleButton } from "@astryxdesign/core/ToggleButton";
 import dynamic from "next/dynamic";
 import { type ReactNode, useEffect, useState } from "react";
-import { useAccount } from "@/components/account/session";
+import { preloadSignIn, useAccount } from "@/components/account/session";
 import { StripToggle } from "@/components/catalog/band/strip-toggle";
 import {
   type ClauseNames,
@@ -75,10 +75,6 @@ const CreateSavedForm = dynamic(
 const EditSavedForm = dynamic(() => loadForms().then((m) => m.EditSavedForm), {
   ssr: false,
 });
-const loadSignIn = () => import("@/components/frame/sign-in");
-const SignInDialog = dynamic(() => loadSignIn().then((m) => m.SignInDialog), {
-  ssr: false,
-});
 
 export function Toolbar({
   title,
@@ -95,14 +91,13 @@ export function Toolbar({
 }) {
   const { t } = useUi();
   const { filters, apply } = useFilterUrl();
-  const { me, reload } = useAccount();
+  const { me, openSignIn } = useAccount();
   const isCompactSurface = useMediaQuery(COMPACT_SURFACE_QUERY);
   const store = useSavedSearches(me?.id);
   const [isBarOpen, setIsBarOpen] = useState(false);
   // undefined: never opened, so that code is not loaded
   const [creating, setCreating] = useState<boolean>();
   const [editing, setEditing] = useState<Saved | null>();
-  const [signIn, setSignIn] = useState<boolean>();
   // signing out or into another account closes the saved views and their forms, which were the last account's
   const [account, setAccount] = useState(me?.id);
   if (account !== me?.id) {
@@ -121,7 +116,7 @@ export function Toolbar({
   }, [me]);
 
   // signed out, saving asks to sign in first
-  const signedIn = (run: () => void) => () => (me ? run() : setSignIn(true));
+  const signedIn = (run: () => void) => () => (me ? run() : openSignIn());
 
   return (
     <HStack gap={3} vAlign="center" wrap="wrap">
@@ -159,7 +154,7 @@ export function Toolbar({
                 icon={<Icon icon="site:save" size="sm" />}
                 isDisabled={!isSavable(filters)}
                 onClick={signedIn(() => setCreating(true))}
-                {...preloadOn(me ? loadForms : loadSignIn)}
+                {...preloadOn(me ? loadForms : preloadSignIn)}
               />
             )}
           </>
@@ -202,16 +197,6 @@ export function Toolbar({
           isCompactSurface={isCompactSurface}
           names={names}
           store={store}
-        />
-      )}
-      {signIn !== undefined && (
-        <SignInDialog
-          isOpen={signIn}
-          onOpenChange={setSignIn}
-          onSignedIn={() => {
-            setSignIn(false);
-            reload();
-          }}
         />
       )}
     </HStack>
