@@ -17,6 +17,11 @@ const TAG_UNSCOPED_TRENDING: usize = 1_500;
 const TAG_NORM_FLOOR: usize = 4;
 /// What a parent category counts for against a matching subcategory: a jacket is half a match for a dress history.
 const PARENT_CAT_SHARE: f32 = 0.5;
+/// A subcategory the history knows carries at least this share of its main one; below it, a seed's secondary
+/// category (a hat also filed as casual wear) does not make the whole subcategory familiar.
+const KNOWN_LEAF_SHARE: f32 = 0.25;
+/// Trending items outside the known subcategories added to the pool, so the exploration share has candidates.
+const EXPLORE_CANDIDATES: usize = 100;
 
 #[derive(Clone)]
 pub(super) struct Seed {
@@ -95,7 +100,9 @@ impl UserProfile {
     pub(super) fn struct_score(&self, catalog: &Catalog, doc: u32, now: i64) -> f32 {
         let avs = catalog.profile.avatars_of(doc);
         let avatar_score = if avs.is_empty() {
-            0.35 * (1.0 - 0.5 * self.avatar_focus)
+            // an item without an avatar fits any avatar: half a match for a history of avatar items, a full one for a
+            // history without them; categories and the exploration share decide how often it shows
+            1.0 - 0.5 * self.avatar_focus
         } else {
             avs.iter().filter_map(|a| self.avatar_aff.get(a)).copied().fold(0.0f32, f32::max)
         };
@@ -119,6 +126,11 @@ impl UserProfile {
         let quality_score = 0.5 * likes_norm + 0.5 * recency;
 
         0.35 * avatar_score + 0.30 * tag_score + 0.15 * cat_score + 0.12 * shop_score + 0.08 * quality_score
+    }
+
+    /// Whether `doc` lies outside the subcategories the history knows (an item without a category does too).
+    pub(super) fn explores(&self, catalog: &Catalog, doc: u32) -> bool {
+        !catalog.profile.cats_of(doc).iter().any(|c| self.leaf_cat_aff.get(c).is_some_and(|&a| a >= KNOWN_LEAF_SHARE))
     }
 
     pub(super) fn recall(&self, catalog: &Catalog, allowed: &RoaringBitmap, now: i64) -> Vec<u32> {
@@ -187,7 +199,21 @@ impl UserProfile {
             ranked.truncate(STRUCTURED_CANDIDATES);
         }
         ranked.sort_unstable_by(cmp);
-        ranked.into_iter().map(|(d, _)| d).collect()
+        let mut out: Vec<u32> = ranked.into_iter().map(|(d, _)| d).collect();
+
+        // the exploration share (score.rs) needs items outside the known subcategories, and they would lose the cut above
+        let mut known = RoaringBitmap::new();
+        for (&c, _) in self.leaf_cat_aff.iter().filter(|&(_, &a)| a >= KNOWN_LEAF_SHARE) {
+            if let Some(bm) = catalog.cats.get(catalog.profile.cat_name(c)) {
+                known |= bm;
+            }
+        }
+        let scope = if avatar_mask.is_empty() { allowed - &known } else { (allowed & &avatar_mask) - &known };
+        let mut explore = RoaringBitmap::new();
+        top_trending_from(catalog, &scope, EXPLORE_CANDIDATES, &mut explore);
+        explore -= out.iter().copied().collect::<RoaringBitmap>();
+        out.extend(&explore);
+        out
     }
 }
 

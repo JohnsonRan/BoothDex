@@ -87,16 +87,23 @@ RECOMMEND_EVAL_DATABASE_URL=postgres://postgres:dev@127.0.0.1:5432/catalogue \
 Without `RECOMMEND_EVAL_DATABASE_URL` the test prints that it skipped and passes, so the merge gate does not run it.
 
 Baseline from 2026-12-02, development catalogue (224,519 items), development host, load not recorded, before and
-after the structured profile's recalibration on the same day. Top 30; on profile signals alone every history's fit is
-1.00 (universal 1.00 for world props) on both sides:
+after the exploration share and the no-avatar term of the same day. Top 30; on profile signals alone the fit is 1.00
+on both sides for every history with an avatar, and world props have no avatar (universal 1.00):
 
-| History | Signals: leaf | Hybrid: leaf | Hybrid: parent | Hybrid: misfit |
-| --- | --- | --- | --- | --- |
-| Manuka dresses | 0.13 → 1.00 | 0.57 → 0.77 | 1.00 → 1.00 | 0.03 → 0.00 |
-| Shinano hats | 0.07 → 1.00 | 0.17 → 0.23 | 0.40 → 0.40 | 0.13 → 0.10 |
-| Manuka dresses and Shinano hats | 0.27 → 1.00 | 0.50 → 0.63 | 1.00 → 1.00 | 0.03 → 0.00 |
-| Manuka dresses, casual wear and hats | 0.47 → 1.00 | 0.57 → 0.70 | 0.90 → 0.93 | 0.10 → 0.10 |
-| World props, no avatar | 0.53 → 1.00 | 0.70 → 0.83 | 0.90 → 1.00 | 0.00 → 0.00 |
+| History | Signals: leaf | Hybrid: leaf | Hybrid: parent | Hybrid: misfit | Hybrid: universal |
+| --- | --- | --- | --- | --- | --- |
+| Manuka dresses | 1.00 → 0.83 | 0.77 → 0.77 | 1.00 → 1.00 | 0.00 → 0.00 | 0.00 → 0.00 |
+| Shinano hats | 1.00 → 0.83 | 0.23 → 0.77 | 0.40 → 0.80 | 0.10 → 0.13 | 0.00 → 0.03 |
+| Manuka dresses and Shinano hats | 1.00 → 0.83 | 0.63 → 0.77 | 1.00 → 1.00 | 0.00 → 0.00 | 0.00 → 0.00 |
+| Manuka dresses, casual wear and hats | 1.00 → 0.83 | 0.70 → 0.77 | 0.93 → 0.97 | 0.10 → 0.07 | 0.00 → 0.00 |
+| World props, no avatar | 1.00 → 0.90 | 0.83 → 0.80 | 1.00 → 1.00 | 0.00 → 0.00 | 1.00 → 1.00 |
+| Manuka dresses (28) and world props (12) | 1.00 → 0.83 | 0.80 → 0.80 | 0.97 → 0.97 | 0.03 → 0.00 | 0.37 → 0.40 |
+
+The exploration share is a soft quota: in the greedy top 100, the side above its share (a fifth for items outside the
+history's subcategories) has its scores divided down, so exploring items that score far below the known ones get
+fewer places. On profile signals alone the top 100 now holds 0.81 in the history's subcategories for each avatar
+history and 0.90 for world props. The same penalty divides down the vector neighbours from other subcategories; the
+Shinano hats history's hybrid leaf share rose from 0.23 to 0.77.
 
 ## Enforcement
 
@@ -220,7 +227,9 @@ after a release.
 | Add For You empty-to-nonempty refresh and continued paging to the browser lab | For You final review, 2026-12-02 | The flow passed in Chromium with a disposable catalogue. Keeping that reproduction in the lab needs a reusable account and catalogue fixture. |
 | Benchmark a favourites index on `(user_id, created_at DESC)` | For You performance review, 2026-12-02 | The sample had too few favourites to justify a migration. Measure accounts with many favourites before adding the index. |
 | Tune PostgreSQL buffers for the recommendation vector index | For You performance review, 2026-12-02 | A larger buffer setting needs measurement against the deployment host's memory budget. |
-| Retune the structured profile's weights (avatar 0.35, tags 0.30, category 0.15, shop 0.12, quality 0.08). Moving 0.15 from tags to category raised the Shinano hats history's hybrid top 30 from 0.23 to 0.37 in its subcategory and lowered misfits from 0.10 to 0.07; avatar 0.30, tags 0.25, category 0.25 gave 0.33 with misfits at 0.13 | For You calibration eval, 2026-12-02 | The eval measures avatar fit and category, not style, so weight moved to category scores better by construction. A holdout of real histories would settle it, and reading production histories needs the owner's go |
-| Let profile matches compete with item vectors in the hybrid pool. For the Shinano hats history all of the hybrid top 30 are vector neighbours and 40% are accessories: a candidate only the profile recalled scores at most 0.45 × profile, against 0.55 × vector + 0.45 × profile for a neighbour (`crates/api/src/recommend/score.rs`) | For You calibration eval, 2026-12-02 | The fusion is outside the profile's calibration; changing it moves every hybrid result and needs the same holdout |
+| Retune the structured profile's weights (avatar 0.35, tags 0.30, category 0.15, shop 0.12, quality 0.08). Moving 0.15 from tags to category raised the Shinano hats history's hybrid top 30 from 0.23 to 0.37 in its subcategory and lowered misfits from 0.10 to 0.07; avatar 0.30, tags 0.25, category 0.25 gave 0.33 with misfits at 0.13. Both were measured before the exploration share | For You calibration eval, 2026-12-02 | The eval measures avatar fit and category, not style, so weight moved to category scores better by construction. A holdout of real histories would settle it, and reading production histories needs the owner's go |
+| Let profile matches compete with item vectors in the hybrid pool: a candidate only the profile recalled scores at most 0.45 × profile, against 0.55 × vector + 0.45 × profile for a neighbour (`crates/api/src/recommend/score.rs`). Before the exploration share, all of the Shinano hats history's hybrid top 30 were vector neighbours and 40% were accessories; the exploration share now divides down the neighbours from other subcategories, and the history's hybrid leaf share is 0.77 | For You calibration eval, 2026-12-02 | The fusion is outside the profile's calibration; changing it moves every hybrid result and needs the same holdout |
+| Show a mixed history's minor interest on profile signals alone: the Manuka dresses (28) and world props (12) history gets no item without an avatar in its signals-only top 100, before and after the exploration share, against 0.40 of the hybrid top 30. Props are one of its known subcategories, so the exploration share does not lift them, and an item without an avatar scores 0.35 × (1 − 0.5 × 0.7) on the avatar term against 0.35 for a Manuka item | For You exploration eval, 2026-12-02 | Signals-only ranking serves a history without item vectors or a failed neighbour query. A share per category, like the cluster share, would change every ranking and needs the holdout of real histories |
+| Reserve part of the exploration share for items without an avatar: the four histories of avatar items get 0.00 to 0.03 of them in the hybrid top 30 and top 100 (0.00 to 0.01 before the change). An exploring item that fits the history's main avatar scores up to 0.175 more on the avatar term, and the exploration recall takes only items of the history's top avatars | For You exploration eval, 2026-12-02 | The owner ruled that items without an avatar are not limited to users who view them often (2026-12-02); whether they get places of their own is the owner's call |
 | Leave avatar-name variants out of the tag profile: 萌対応, 萌用, sinano, kikyou and Eku3D still count as style tags, because `AvatarNames::named_in` matches names, not misspellings or a one-character name with a suffix. Dropping every BOOTH tag whose items fit one avatar at least 80% of the time catches them, and drops 2,940 of the 11,519 tags on 20 or more items, including single-shop style tags such as ベアトップ and 市松模様 | For You calibration eval's tag affinities, development catalogue, 2026-12-02 | Its effect on the ranking is not measured, and the rule would also drop style tags |
 | Lower the broad-tag share (`BROAD_TAG_SHARE`, 15%) so the smart tag `clothing` (12.6% of items) stops leading a hats history's tag affinities | For You calibration eval, 2026-12-02 | At 5%, 3% and 2% the hybrid top 30's subcategory share moved by -0.10 to +0.07 across the five histories, with no consistent direction, and the Shinano hats history's signals-only subcategory share fell from 1.00 to 0.90, 0.87 and 0.63 |
