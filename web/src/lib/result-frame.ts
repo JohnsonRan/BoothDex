@@ -1,5 +1,5 @@
 // Pure scroll decisions for the results grid (components/catalog/results/use-result-scroll.ts): scroll settling,
-// viewport anchor selection, block-collapse virtualization and scroll-restore continuation.
+// viewport anchor selection, block-collapse virtualization, which unread page to read, and scroll-restore continuation.
 
 import { isFar, type Page } from "./result-pages";
 
@@ -91,11 +91,30 @@ export function framePages<T>(
   canCollapse: (j: number) => boolean,
 ): Page<T>[] {
   return pages.map((q, j) => {
+    if (q.unread) return q;
     const far = isFar(tops[j], bottoms[j], height);
     if (far === !!q.collapsed) return q;
     if (far && !canCollapse(j)) return q;
     return far ? { ...q, collapsed: true } : { n: q.n, tiles: q.tiles };
   });
+}
+
+/** The unread page to read: of those not `failed` and not far from view, the one nearest page index `at`. */
+export function pageToRead<T>(
+  pages: Page<T>[],
+  failed: number[],
+  tops: number[],
+  bottoms: number[],
+  height: number,
+  at: number,
+): number | undefined {
+  let best: number | undefined;
+  pages.forEach((q, j) => {
+    if (!q.unread || failed.includes(q.n) || isFar(tops[j], bottoms[j], height))
+      return;
+    if (best === undefined || Math.abs(j - at) < Math.abs(best - at)) best = j;
+  });
+  return best === undefined ? undefined : pages[best].n;
 }
 
 /**

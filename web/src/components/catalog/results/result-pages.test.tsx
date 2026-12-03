@@ -8,7 +8,7 @@ import { AccountProvider } from "@/components/account/session";
 import { Providers } from "@/components/providers";
 import type { Filters } from "@/lib/catalog";
 import { DEFAULT_FILTERS } from "@/lib/catalog";
-import { browserMessages, MESSAGES, translator } from "@/lib/dictionaries";
+import { browserMessages, translator } from "@/lib/dictionaries";
 import { DEFAULT_SETTINGS } from "@/lib/settings-core";
 import { tileOf } from "./item-tile";
 import { nextGridEpoch, ResultPages } from "./result-pages";
@@ -48,18 +48,10 @@ test("ResultPages renders nothing when count reaches zero so pagination stops cl
   expect(render(1, 0, 0)).toContain('<div id="probe"></div>');
 });
 
-test("ResultPages offers the pull for the page above only when opened past page 1, and no links", () => {
-  const pull = (n: number) =>
-    MESSAGES.en["list.pullPrev"].replace("{n}", String(n));
-  const page1 = render(1, 48, 2);
-  expect(page1).not.toContain(pull(0).replace("0", ""));
-
-  const page2 = render(2, 48, 2);
-  expect(page2).toContain(pull(1));
-  expect(page2).not.toContain('href="/"');
-
+test("ResultPages opened past page 1 renders the server's page alone, with no links: the pages above go in as it hydrates", () => {
   const page3 = render(3, 72, 3, { ...DEFAULT_FILTERS, view: "for-you" });
-  expect(page3).toContain(pull(2));
+  expect(page3).toContain(`data-item="${tile.id}"`);
+  expect(page3).not.toContain("page-box");
   expect(page3).not.toContain('href="?v=for-you&amp;page=2"');
   expect(page3).not.toContain('href="?v=for-you"');
 });

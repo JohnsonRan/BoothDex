@@ -48,7 +48,7 @@ export function usePageLoader({
   const { t } = useUi();
   const [state, dispatch] = useReducer(reducer, {
     pages: [{ n: page, tiles }],
-    firstRequestedPage: page,
+    failed: [],
     lastRequestedPage: page,
     meta: { total, count },
     status: "idle",
@@ -56,7 +56,7 @@ export function usePageLoader({
   const stateRef = useRef(state);
   const verRef = useRef(recVer);
   const abortRef = useRef<AbortController | null>(null);
-  const prevAbortRef = useRef<AbortController | null>(null);
+  const aboveAbortRef = useRef<AbortController | null>(null);
   useLayoutEffect(() => {
     stateRef.current = state;
   });
@@ -64,8 +64,8 @@ export function usePageLoader({
     () => () => {
       abortRef.current?.abort();
       abortRef.current = null;
-      prevAbortRef.current?.abort();
-      prevAbortRef.current = null;
+      aboveAbortRef.current?.abort();
+      aboveAbortRef.current = null;
     },
     [],
   );
@@ -77,9 +77,9 @@ export function usePageLoader({
   );
 
   /**
-   * Reads page `n` and, once `ready` settles, commits it through `keep` as `step`'s action, or as a rebase of every
-   * loaded page when the recommendation pool changed. Resolves true once committed, false when aborted or the
-   * results emptied; rejects when a read fails.
+   * Reads page `n` and commits it through `keep` as `step`'s action, or as a rebase of every loaded page when the
+   * recommendation pool changed. Resolves true once committed, false when aborted or the results emptied; rejects
+   * when a read fails.
    */
   const read = useCallback(
     async (
@@ -87,7 +87,6 @@ export function usePageLoader({
       controller: AbortController,
       keep: KeepFn,
       step: (fresh: Tile[], res: SearchResponse) => LoaderAction,
-      ready?: Promise<unknown>,
     ) => {
       const { signal } = controller;
       const toTiles = (xs: SearchResponse["items"]) =>
@@ -111,10 +110,8 @@ export function usePageLoader({
         const mapped = new Map(
           [...next.pages].map(([p, xs]) => [p, toTiles(xs)]),
         );
-        if (ready) await ready;
-        if (signal.aborted) return false;
         // the rebase replaces every loaded page: a read the other way would land on the old pool
-        for (const other of [abortRef, prevAbortRef])
+        for (const other of [abortRef, aboveAbortRef])
           if (other.current && other.current !== controller) {
             other.current.abort();
             other.current = null;
@@ -132,8 +129,6 @@ export function usePageLoader({
         return true;
       }
       const fresh = toTiles(res.items);
-      if (ready) await ready;
-      if (signal.aborted) return false;
       verRef.current = res.recommendationVersion;
       keep(() => dispatch(step(fresh, res)));
       return true;
@@ -177,44 +172,42 @@ export function usePageLoader({
   );
 
   /**
-   * Reads the page before the earliest one and commits it above once `ready` settles (the pull's spring has
-   * come to rest). Resolves "landed" once committed, "failed" when the read failed, and "dropped" when nothing
-   * was read: another read is in flight, it was aborted (a rebase the other way, an unmount), or the results emptied.
+   * Reads unread page `n` (one of those above a start past page 1) into its place, one at a time: a call while
+   * another such read is in flight does nothing. A failed read marks the page failed; its notice offers a retry.
    */
-  const loadPrev = useCallback(
-    async (
-      keep: KeepFn,
-      ready: Promise<unknown>,
-    ): Promise<"landed" | "failed" | "dropped"> => {
-      const prevPage = stateRef.current.firstRequestedPage - 1;
-      if (prevAbortRef.current || prevPage < 1) return "dropped";
+  const loadAbove = useCallback(
+    (n: number, keep: KeepFn) => {
+      if (aboveAbortRef.current) return;
       const controller = new AbortController();
-      prevAbortRef.current = controller;
-      try {
-        const landed = await read(
-          prevPage,
-          controller,
-          keep,
-          (fresh, res) => ({
-            type: "prepend",
-            prevPage,
-            fresh,
-            totalPages: res.totalPages,
-            count: res.count,
-          }),
-          ready,
-        );
-        return landed ? "landed" : "dropped";
-      } catch {
-        return controller.signal.aborted ? "dropped" : "failed";
-      } finally {
-        if (prevAbortRef.current === controller) prevAbortRef.current = null;
-      }
+      aboveAbortRef.current = controller;
+      read(n, controller, keep, (fresh, res) => ({
+        type: "fill",
+        n,
+        fresh,
+        totalPages: res.totalPages,
+        count: res.count,
+      }))
+        .catch(() => {
+          if (!controller.signal.aborted)
+            dispatch({ type: "failed", n, failed: true });
+        })
+        .finally(() => {
+          if (aboveAbortRef.current === controller)
+            aboveAbortRef.current = null;
+        });
     },
     [read],
   );
 
-  return { state, stateRef, verRef, dispatch, loadNext, loadPrev };
+  return {
+    state,
+    stateRef,
+    verRef,
+    dispatch,
+    loadNext,
+    loadAbove,
+    pageSize,
+  };
 }
 
 export type PageLoader = ReturnType<typeof usePageLoader>;

@@ -178,12 +178,15 @@ export function FilterBand({
     const run = () => {
       frame = 0;
       const { start, length } = span.current;
-      // folded in place, the strip is shrunk wherever the scroll is
-      const p = tucked
-        ? 1
-        : length
-          ? Math.min(1, Math.max(0, (scrollY - start) / length))
-          : 0;
+      // Folded in place, the strip is shrunk wherever the scroll is. The window scrolls by whole pixels, and at a
+      // fractional root font size the shrink's end falls between two (lib/deep-start.ts lands on the one before
+      // it): half a pixel short of the end is shrunk.
+      const p =
+        tucked || (length > 0 && scrollY - start >= length - 0.5)
+          ? 1
+          : length
+            ? Math.min(1, Math.max(0, (scrollY - start) / length))
+            : 0;
       if (!driven) head.style.setProperty("--strip-p", String(p));
       // the shrink runs from the first measure on (`data-morph`); where the scroll has it (`data-shrink`) hides the
       // Carousel's buttons and, shrunk, draws the strip as the morph ends (app/strip.css); a hand turn is

@@ -4,6 +4,7 @@ import {
   createScrollSettler,
   firstBelow,
   framePages,
+  pageToRead,
   restoreStep,
 } from "./result-frame";
 import type { Page } from "./result-pages";
@@ -58,6 +59,31 @@ test("framePages collapses far pages unless blocked, and expands near ones", () 
   expect(guarded[0]).toBe(p[0]);
   expect(guarded[1]).toEqual({ n: 2, tiles: [tile(3)] });
   expect(guarded[2]).toEqual({ n: 3, tiles: [tile(4)], collapsed: true });
+});
+
+test("framePages leaves unread pages as they are, near or far", () => {
+  const p: Page<T>[] = [
+    { n: 1, tiles: [], unread: true },
+    { n: 2, tiles: [], unread: true },
+  ];
+  const next = framePages(p, [-9000, 0], [-5000, 800], 900, () => true);
+  expect(next[0]).toBe(p[0]);
+  expect(next[1]).toBe(p[1]);
+});
+
+test("pageToRead takes the unread page nearest the page in view, skipping far and failed ones", () => {
+  const p: Page<T>[] = [
+    { n: 1, tiles: [], unread: true },
+    { n: 2, tiles: [], unread: true },
+    { n: 3, tiles: [], unread: true },
+    { n: 4, tiles: [tile(1)] },
+  ];
+  const tops = [-9000, -2500, -1200, 0];
+  const bottoms = [-5000, -1200, 0, 900];
+  expect(pageToRead(p, [], tops, bottoms, 900, 3)).toBe(3);
+  expect(pageToRead(p, [3], tops, bottoms, 900, 3)).toBe(2);
+  const read = p.with(1, { n: 2, tiles: [tile(2)] });
+  expect(pageToRead(read, [3], tops, bottoms, 900, 3)).toBeUndefined();
 });
 
 test("restoreStep ends at the place, reads on while short of it, and stops when nothing is left", () => {
