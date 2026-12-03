@@ -1,5 +1,6 @@
 "use client";
-// Scroll tracking, block-collapse virtualization, anchor preservation and Back/reload scroll restoration.
+// Scroll tracking, block-collapse virtualization, anchor preservation, the pages above a start past page 1, and
+// Back/reload scroll restoration.
 
 import {
   type Dispatch,
@@ -26,6 +27,12 @@ import {
 import type { Settings } from "@/lib/settings-core";
 import type { KeepFn, Page, PageLoader } from "./use-page-loader";
 import { useScrollViewport } from "./use-scroll-viewport";
+
+/**
+ * A tile to keep in place through a change of the pages: its document top before the change, and the pages it was
+ * taken with. It is spent on the commit that changes them; another commit (a read starting, a retry) may land first.
+ */
+export type Anchor = { el: Element; at: number; pages: Page[] };
 
 const MARGIN = `${SCREENS * 100}%`;
 
@@ -64,15 +71,17 @@ export function useResultScroll(
     setMask: (mask: undefined) => void;
   },
 ) {
-  const { state, stateRef, verRef, dispatch, loadNext } = loader;
+  const { state, stateRef, verRef, dispatch, loadNext, pageSize } = loader;
   const grid = useRef<HTMLDivElement>(null);
   const endSentinel = useRef<HTMLDivElement>(null);
-  const anchor = useRef<{ el: Element; at: number } | null>(null);
+  const anchor = useRef<Anchor | null>(null);
   const seen = useRef<{ el: Element; top: number } | null>(null);
   const restoring = useRef<Snapshot | null>(null);
   const place = useRef<Snapshot | null>(null);
   const width = useRef(0);
   const colsRef = useRef(1);
+  /** a measure found no tile to read the row from (only blocks drawn): the next commit with one measures again */
+  const unmeasured = useRef(false);
   const tick = useRef(() => {});
   const [refs] = useState(() => ({ grid, end: endSentinel }));
 
@@ -85,6 +94,7 @@ export function useResultScroll(
     colsRef.current = nextCols;
     setCols(nextCols);
     const tile = g.querySelector<HTMLElement>("[data-item]");
+    unmeasured.current = !tile;
     if (!tile) return 0;
     const h =
       (tile.lastElementChild as Element).getBoundingClientRect().bottom -
@@ -100,7 +110,11 @@ export function useResultScroll(
   const anchorNow = useCallback(() => {
     const g = grid.current;
     if (!g) return null;
-    const { starts } = pageStarts(stateRef.current.pages, colsRef.current);
+    const { starts } = pageStarts(
+      stateRef.current.pages,
+      colsRef.current,
+      pageSize,
+    );
     const drawn = starts[starts.length - 1];
     if (drawn <= 0) return null;
     const i = anchorAt(
@@ -117,15 +131,24 @@ export function useResultScroll(
     );
     const el = g.children[i];
     return el ? { el, top: el.getBoundingClientRect().top } : null;
-  }, [stateRef]);
+  }, [stateRef, pageSize]);
+
+  const hold = useCallback(() => {
+    const a = anchorNow();
+    if (a)
+      anchor.current = {
+        el: a.el,
+        at: a.top + scrollY,
+        pages: stateRef.current.pages,
+      };
+  }, [anchorNow, stateRef]);
 
   const keep: KeepFn = useCallback(
     (change) => {
-      const a = anchorNow();
-      if (a) anchor.current = { el: a.el, at: a.top + scrollY };
+      hold();
       startTransition(change);
     },
-    [anchorNow],
+    [hold],
   );
 
   const position = useCallback(() => {
@@ -146,24 +169,31 @@ export function useResultScroll(
     }
   }, [stateRef, loadNext, keep]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: keeps anchor after each grid commit, and spends it on a page read above that added nothing
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a retry (`failed`) changes no pages but must be read
   useLayoutEffect(() => {
     if (state.status === "error") restoring.current = null;
+    // the blocks a resize left at the old row's height take the new one, kept in place with the rest below
+    if (unmeasured.current) measure();
     const a = anchor.current;
-    anchor.current = null;
+    const landed = !!a && a.pages !== state.pages;
+    if (landed) anchor.current = null;
     if (restoring.current) position();
-    else if (a?.el.isConnected) {
+    else if (landed && a.el.isConnected) {
       const moved = a.el.getBoundingClientRect().top + scrollY - a.at;
       if (Math.abs(moved) >= 1) scrollBy(0, moved);
     }
     tick.current();
-  }, [state.pages, state.status, state.firstRequestedPage, position]);
+  }, [state.pages, state.status, state.failed, position, measure]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure whenever column count updates
   useLayoutEffect(() => {
     measure();
   }, [cols, measure]);
 
+  // A reload, Back or Forward to these results: the entry says where the reader was. A start past page 1 puts the
+  // pages before it above it unread, each a full page's blocks, so every tile stands where it stood when the reader
+  // scrolled down to it and the place can be restored with the rows above it; they are read as they come near view
+  // (use-scroll-viewport.ts). Leaving keeps the pages for a return.
   // biome-ignore lint/correctness/useExhaustiveDependencies: mount/unmount restore and cache snapshot
   useLayoutEffect(() => {
     history.scrollRestoration = "manual";
@@ -191,9 +221,27 @@ export function useResultScroll(
         meta: kept.meta,
         lastRequestedPage: kept.lastRequestedPage,
       });
-    } else if (snap && snap.page === page) {
-      restoring.current = snap;
-      position();
+    } else {
+      if (snap?.page === page) restoring.current = snap;
+      // the pages above go in before the first paint, in this commit, with the server's page kept where it was
+      // painted (lib/deep-start.ts) or under the restored place
+      if (page > 1) {
+        // the server's first tile, which stays: the columns measured above do not hold in the DOM until this commit
+        const first = grid.current?.querySelector("[data-item]");
+        if (first && !restoring.current)
+          anchor.current = {
+            el: first,
+            at: first.getBoundingClientRect().top + scrollY,
+            pages: stateRef.current.pages,
+          };
+        // the column lib/deep-start.ts gave the server's first tile goes once the anchor is taken in the layout it
+        // made: the empty cells put before it in this commit (result-pages.tsx, pageStarts lead) hold it there, and
+        // a later change of columns moves it with them
+        grid.current
+          ?.querySelector<HTMLElement>("[data-item]")
+          ?.style.removeProperty("grid-column");
+        dispatch({ type: "above" });
+      } else if (restoring.current) position();
     }
     return () => {
       const cur = stateRef.current;
@@ -236,6 +284,7 @@ export function useResultScroll(
 
   useScrollViewport({
     page,
+    pageSize,
     key,
     lexical,
     grid,
@@ -248,6 +297,7 @@ export function useResultScroll(
     tick,
     stateRef,
     dispatch,
+    loadAbove: loader.loadAbove,
     measure,
     anchorNow,
     keep,

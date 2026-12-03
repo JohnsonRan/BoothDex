@@ -1,8 +1,11 @@
 "use client";
-// One page of the results grid (result-pages.tsx) as live tiles, or as 1–3 block spans while collapsed far from view.
+// One page of the results grid (result-pages.tsx) as live tiles, or as 1–3 block spans while collapsed far from view
+// or unread.
 
 import { GridSpan } from "@astryxdesign/core/Grid";
-import type { CSSProperties } from "react";
+import { VStack } from "@astryxdesign/core/Stack";
+import type { CSSProperties, ReactNode } from "react";
+import { RefreshFailed } from "@/components/catalog/refresh";
 import { blockParts, type Page } from "@/lib/result-pages";
 import { FIRST_TILES, type Tile } from "./item-tile";
 import { Tiles } from "./tiles";
@@ -16,48 +19,79 @@ export const PROBE: CSSProperties = {
   visibility: "hidden",
 };
 
-/** 1–3 block spans standing in for a collapsed page: lead cells, whole rows, tail cells. */
+/**
+ * 1–3 block spans standing in for a collapsed or unread page: lead cells, whole rows, tail cells. A `notice` takes
+ * the place of the largest of them at the same size, so nothing around it moves.
+ */
 export function PageBlockBox({
   lead,
   rows,
   tail,
-}: ReturnType<typeof blockParts>) {
-  const box = (columns: number | "full", n: number) => (
-    <GridSpan
-      columns={columns}
-      aria-hidden
-      className="page-box"
-      style={{
-        blockSize:
-          n === 1
-            ? "var(--_tile-h)"
-            : `calc(var(--_pitch) * ${n - 1} + var(--_tile-h))`,
-      }}
-    />
-  );
+  notice,
+}: ReturnType<typeof blockParts> & { notice?: ReactNode }) {
+  const at = rows ? 1 : lead >= tail ? 0 : 2;
+  const box = (part: number, columns: number | "full", n: number) => {
+    const shown = notice && part === at;
+    return (
+      <GridSpan
+        columns={columns}
+        aria-hidden={!shown}
+        className={shown ? undefined : "page-box"}
+        style={{
+          blockSize:
+            n === 1
+              ? "var(--_tile-h)"
+              : `calc(var(--_pitch) * ${n - 1} + var(--_tile-h))`,
+        }}
+      >
+        {shown && (
+          <VStack height="100%" vAlign="center">
+            {notice}
+          </VStack>
+        )}
+      </GridSpan>
+    );
+  };
   return (
     <>
-      {lead > 0 && box(lead, 1)}
-      {rows > 0 && box("full", rows)}
-      {tail > 0 && box(tail, 1)}
+      {lead > 0 && box(0, lead, 1)}
+      {rows > 0 && box(1, "full", rows)}
+      {tail > 0 && box(2, tail, 1)}
     </>
   );
 }
 
-/** Renders live tiles for one page, or collapsed placeholder blocks when far from the viewport. */
+/**
+ * Renders live tiles for one page, or placeholder blocks while it is far from the viewport or unread; a failed read
+ * of an unread page puts a retry notice in its blocks.
+ */
 export function PageSlot({
   entry,
   startIndex,
   serverPage,
   cols,
+  pageSize,
   favLabel,
+  failed,
+  onRetry,
 }: {
   entry: Page<Tile>;
   startIndex: number;
   serverPage: number;
   cols: number;
+  pageSize: number;
   favLabel: string;
+  failed: boolean;
+  onRetry: () => void;
 }) {
+  if (entry.unread) {
+    return (
+      <PageBlockBox
+        {...blockParts(startIndex, pageSize, cols)}
+        notice={failed && <RefreshFailed starting={false} onRetry={onRetry} />}
+      />
+    );
+  }
   if (entry.collapsed) {
     return (
       <PageBlockBox {...blockParts(startIndex, entry.tiles.length, cols)} />

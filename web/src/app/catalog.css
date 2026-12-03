@@ -53,12 +53,6 @@ img[data-failed] {
   mask-repeat: space repeat;
 }
 
-/* Results opened past page 1 (catalog/results/pull-prev.tsx): a pull at the top loads the page above, so the
-   browser's own overscroll (its bounce, its pull-to-refresh) stays out of the way. */
-html[data-pull] {
-  overscroll-behavior-y: none;
-}
-
 /* The item dialog's favourite and copy buttons (item/item-info.tsx): each label (the Button's text span, beside its
    icon's) trimmed to its capitals and baseline, so the Button centres the text's middle on its icon's. In the full line
    box the text stood 1.5-2.3 px above the heart. Both are trimmed, so the two labels keep one baseline. */

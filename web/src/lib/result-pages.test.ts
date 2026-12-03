@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
 import {
+  ABOVE,
   blockParts,
   isFar,
   type Kept,
   kidsOf,
+  leadOf,
   type Page,
   pageAt,
   pageQuery,
@@ -13,9 +15,11 @@ import {
   resultsQuery,
   SNAPSHOT,
   type Snapshot,
+  withAbove,
+  withFilled,
   withNext,
   withPage,
-  withPrev,
+  withRebased,
 } from "./result-pages";
 
 test("pageQuery leaves page 1 bare and keeps sem=0 only on later pages", () => {
@@ -116,17 +120,58 @@ test("kidsOf and pageStarts track live tile counts and 1–3 collapsed placehold
     { n: 2, tiles: tiles(7, 8, 9, 10), collapsed: true },
     { n: 3, tiles: tiles(11, 12, 13) },
   ];
-  expect(kidsOf(p[0], 0, 4)).toBe(2); // 1 full row (4) + tail (2)
-  expect(kidsOf(p[1], 6, 4)).toBe(2); // lead (2) + tail (2)
-  expect(kidsOf(p[2], 10, 4)).toBe(3); // live tiles
-  expect(pageStarts(p, 4)).toEqual({
+  expect(kidsOf(p[0], 0, 4, 6)).toBe(2); // 1 full row (4) + tail (2)
+  expect(kidsOf(p[1], 6, 4, 6)).toBe(2); // lead (2) + tail (2)
+  expect(kidsOf(p[2], 10, 4, 6)).toBe(3); // live tiles
+  expect(pageStarts(p, 4, 6)).toEqual({
+    lead: 0,
     starts: [0, 2, 4, 7],
     offsets: [0, 6, 10],
   });
-  expect(pageStarts(p, 6)).toEqual({
+  expect(pageStarts(p, 6, 6)).toEqual({
+    lead: 0,
     starts: [0, 1, 2, 5],
     offsets: [0, 6, 10],
   });
+});
+
+test("an unread page stands for a full page's cells, and a first page past 1 starts in its column of the whole set", () => {
+  // at 5 columns, page 3 of 24 starts at result 48: column 3
+  expect(leadOf(3, 24, 5)).toBe(3);
+  expect(leadOf(3, 24, 6)).toBe(0);
+  expect(leadOf(1, 24, 5)).toBe(0);
+  const p: Page<T>[] = [
+    { n: 2, tiles: [], unread: true },
+    { n: 3, tiles: tiles(1, 2, 3) },
+  ];
+  // page 2 starts at result 24 (column 4): lead 4 cells, its 24 as 1 + 4 rows + 3, then page 3 from result 48
+  expect(pageStarts(p, 5, 24)).toEqual({
+    lead: 4,
+    starts: [1, 4, 7],
+    offsets: [4, 28],
+  });
+  // the same page 3 below its unread page 2 stands where it would below page 2's 24 tiles
+  const read: Page<T>[] = [
+    { n: 2, tiles: tiles(...Array.from({ length: 24 }, (_, i) => 100 + i)) },
+    p[1],
+  ];
+  expect(pageStarts(read, 5, 24).offsets).toEqual([4, 28]);
+});
+
+test("withAbove puts at most ABOVE unread pages above the first page once, and none above page 1", () => {
+  const p: Page<T>[] = [{ n: 3, tiles: tiles(1) }];
+  const above = withAbove(p);
+  expect(above).toEqual([
+    { n: 1, tiles: [], unread: true },
+    { n: 2, tiles: [], unread: true },
+    p[0],
+  ]);
+  expect(withAbove(above)).toBe(above);
+  const one: Page<T>[] = [{ n: 1, tiles: tiles(1) }];
+  expect(withAbove(one)).toBe(one);
+  const deep = withAbove<T>([{ n: ABOVE + 10, tiles: tiles(1) }]);
+  expect(deep.length).toBe(ABOVE + 1);
+  expect(deep[0].n).toBe(10);
 });
 
 test("withNext appends nextPage in order, deduplicates IDs, and skips empty duplicate-only pages", () => {
@@ -144,18 +189,43 @@ test("withNext appends nextPage in order, deduplicates IDs, and skips empty dupl
   expect(withNext(p, 1, tiles(3))).toBe(p);
 });
 
-test("withPrev prepends prevPage in order, deduplicates IDs, and skips empty duplicate-only pages", () => {
-  const p: Page<T>[] = [{ n: 3, tiles: tiles(5, 6) }];
-  expect(withPrev(p, 2, tiles(3, 4, 4, 5))).toEqual([
+test("withFilled puts an unread page's new tiles in its place, drops it when it only repeats, and ignores read pages", () => {
+  const p: Page<T>[] = [
+    { n: 1, tiles: [], unread: true },
+    { n: 2, tiles: [], unread: true },
+    { n: 3, tiles: tiles(5, 6) },
+  ];
+  expect(withFilled(p, 2, tiles(3, 4, 4, 5))).toEqual([
+    p[0],
     { n: 2, tiles: tiles(3, 4) },
-    p[0],
+    p[2],
   ]);
-  const dupOnly = withPrev(p, 2, tiles(5, 6));
-  expect(dupOnly).toBe(p);
-  expect(withPrev(dupOnly, 1, tiles(1))).toEqual([
-    { n: 1, tiles: tiles(1) },
+  expect(withFilled(p, 2, tiles(5, 6))).toEqual([p[0], p[2]]);
+  expect(withFilled(p, 3, tiles(1))).toBe(p);
+  expect(withFilled(p, 4, tiles(1))).toBe(p);
+});
+
+test("withRebased makes the pages the fresh pool does not hold unread, up to its last page, so none leaves a hole", () => {
+  const p: Page<T>[] = [
+    { n: 1, tiles: [], unread: true },
+    { n: 2, tiles: [], unread: true },
+    { n: 3, tiles: tiles(5), collapsed: true },
+    { n: 4, tiles: tiles(6) },
+    { n: 9, tiles: tiles(9) },
+  ];
+  expect(
+    withRebased(
+      p,
+      new Map([
+        [2, tiles(7)],
+        [4, tiles(8)],
+      ]),
+      5,
+    ),
+  ).toEqual([
     p[0],
+    { n: 2, tiles: tiles(7) },
+    { n: 3, tiles: [], unread: true },
+    { n: 4, tiles: tiles(8) },
   ]);
-  expect(withPrev(p, 3, tiles(1))).toBe(p);
-  expect(withPrev(p, 0, tiles(1))).toBe(p);
 });

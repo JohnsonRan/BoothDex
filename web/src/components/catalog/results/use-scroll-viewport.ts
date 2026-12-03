@@ -1,5 +1,6 @@
 "use client";
-// Viewport scroll tracking, ResizeObserver relayout anchoring and history URL snapshot persistence.
+// Viewport scroll tracking, ResizeObserver relayout anchoring, reads of the unread pages near view, and history URL
+// snapshot persistence.
 
 import { type Dispatch, type RefObject, useEffect } from "react";
 import { flushSync } from "react-dom";
@@ -8,6 +9,7 @@ import {
   createScrollSettler,
   firstBelow,
   framePages,
+  pageToRead,
 } from "@/lib/result-frame";
 import {
   pageAt,
@@ -19,11 +21,13 @@ import {
 } from "@/lib/result-pages";
 import { showInView } from "./page-in-view";
 import type { KeepFn, LoaderAction, LoaderState } from "./use-page-loader";
+import type { Anchor } from "./use-result-scroll";
 
 const SETTLE_MS = 200;
 
 export function useScrollViewport({
   page,
+  pageSize,
   key,
   lexical,
   grid,
@@ -36,16 +40,18 @@ export function useScrollViewport({
   tick,
   stateRef,
   dispatch,
+  loadAbove,
   measure,
   anchorNow,
   keep,
   setMask,
 }: {
   page: number;
+  pageSize: number;
   key: string;
   lexical: boolean;
   grid: RefObject<HTMLDivElement | null>;
-  anchor: RefObject<{ el: Element; at: number } | null>;
+  anchor: RefObject<Anchor | null>;
   seen: RefObject<{ el: Element; top: number } | null>;
   restoring: RefObject<Snapshot | null>;
   place: RefObject<Snapshot | null>;
@@ -54,6 +60,7 @@ export function useScrollViewport({
   tick: RefObject<() => void>;
   stateRef: RefObject<LoaderState>;
   dispatch: Dispatch<LoaderAction>;
+  loadAbove: (n: number, keep: KeepFn) => void;
   measure: () => number;
   anchorNow: () => { el: Element; top: number } | null;
   keep: KeepFn;
@@ -74,7 +81,7 @@ export function useScrollViewport({
       const i = p.findIndex((q) => q.n === shown);
       if (!g || i < 0 || restoring.current) return false;
       if (resultsQuery(location.search) !== own) return true;
-      const { starts } = pageStarts(p, colsRef.current);
+      const { starts } = pageStarts(p, colsRef.current, pageSize);
       if (starts[i + 1] <= starts[i]) return false;
       const edge = covered();
       const el = g.children[
@@ -115,7 +122,7 @@ export function useScrollViewport({
         sizedY = Number.NaN;
       }
       const kids = g.children;
-      const { starts } = pageStarts(p, colsRef.current);
+      const { starts } = pageStarts(p, colsRef.current, pageSize);
       if (starts[starts.length - 1] <= 0) return;
       const h = innerHeight;
       const tops = p.map(
@@ -147,6 +154,15 @@ export function useScrollViewport({
       if (next.some((q, j) => q !== p[j])) {
         keep(() => dispatch({ type: "collapse", expected: p, pages: next }));
       }
+      const unread = pageToRead(
+        p,
+        stateRef.current.failed,
+        tops,
+        bottoms,
+        h,
+        i,
+      );
+      if (unread !== undefined) loadAbove(unread, keep);
     };
 
     const schedule = () => {
@@ -178,7 +194,12 @@ export function useScrollViewport({
         scrollBy(0, a.el.getBoundingClientRect().top - a.top);
       sizedY = scrollY;
       const now = pending && anchorNow();
-      if (now) anchor.current = { el: now.el, at: now.top + scrollY };
+      if (now)
+        anchor.current = {
+          el: now.el,
+          at: now.top + scrollY,
+          pages: pending.pages,
+        };
     });
     const watch = () => sized.observe(grid.current as HTMLDivElement);
     tick.current = schedule;

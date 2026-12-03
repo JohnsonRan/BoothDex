@@ -41,6 +41,7 @@ import {
   parseFilters,
   RAW_QUERY_HEADER,
 } from "@/lib/catalog";
+import { DEEP_START } from "@/lib/deep-start";
 import { browserMessages, translator } from "@/lib/dictionaries";
 import { catalogTitle } from "@/lib/seo";
 import {
@@ -342,6 +343,12 @@ async function Catalog({
                 />
               )}
             </Pending>
+            {page > 1 && !recent && (
+              <script
+                // biome-ignore lint/security/noDangerouslySetInnerHtml: static inline script, no user input
+                dangerouslySetInnerHTML={{ __html: DEEP_START }}
+              />
+            )}
           </FilterBand>
         </LayoutContent>
       }

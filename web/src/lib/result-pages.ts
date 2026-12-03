@@ -1,11 +1,16 @@
 // The results' page state outside React (components/catalog/results/result-pages.tsx): the address of a results page,
 // which page is in view, which pages are far enough to collapse into placeholder blocks, where Back or a reload
-// returns to, and the list of pages as the grid draws it.
+// returns to, the pages above a start past page 1, and the list of pages as the grid draws it.
 
 import type { Settings } from "./settings-core";
 
 /** Pages further than this many screens from the viewport collapse into placeholder blocks; the next page loads this far ahead. */
 export const SCREENS = 2;
+/**
+ * A start past page 1 puts at most this many unread pages above it: at 24 results a page, the 3,840 results before
+ * it, about the 4,000 that 40 pages of 100 put there before PR #111.
+ */
+export const ABOVE = 160;
 /** Loaded pages kept for a return to the results this long, before they are read again. */
 const KEPT_MS = 5 * 60_000;
 
@@ -110,34 +115,80 @@ export function blockParts(startIndex: number, count: number, cols: number) {
   };
 }
 
-/** A loaded results page in the grid: its tiles, or collapsed into block placeholders while far from view. */
+/**
+ * A results page in the grid: its tiles, or collapsed into block placeholders while far from view. An unread page
+ * (one of those above a start past page 1) holds no tiles yet and draws the blocks of a full page's cells, so the
+ * pages below it stand where they stood when the reader scrolled down to them; it is read as it comes near view.
+ */
 export type Page<T> = {
   n: number;
   tiles: T[];
   collapsed?: boolean;
+  unread?: boolean;
 };
 
-/** The grid children a page draws at `cols` columns: all of its tiles, or 1–3 placeholder blocks when collapsed. */
-export function kidsOf<T>(q: Page<T>, startIndex: number, cols: number) {
-  if (!q.collapsed) return q.tiles.length;
-  const { lead, rows, tail } = blockParts(startIndex, q.tiles.length, cols);
+/** The tiles a page stands for: its own, or a full page's while unread. */
+const sizeOf = <T>(q: Page<T>, pageSize: number) =>
+  q.unread ? pageSize : q.tiles.length;
+
+/** The empty cells before the first page drawn, page `n`, so its first tile stands in its column of the whole set. */
+export const leadOf = (n: number, pageSize: number, cols: number) =>
+  ((n - 1) * pageSize) % Math.max(1, cols);
+
+/**
+ * The grid children a page draws at `cols` columns from cumulative tile index `startIndex`: all of its tiles, or
+ * 1–3 placeholder blocks while collapsed or unread.
+ */
+export function kidsOf<T>(
+  q: Page<T>,
+  startIndex: number,
+  cols: number,
+  pageSize: number,
+) {
+  if (!q.collapsed && !q.unread) return q.tiles.length;
+  const { lead, rows, tail } = blockParts(
+    startIndex,
+    sizeOf(q, pageSize),
+    cols,
+  );
   return [lead, rows, tail].filter(Boolean).length;
 }
 
 /**
- * Returns `starts` (each page's first grid child index plus the end index) and `offsets` (each page's cumulative
- * tile start index) at `cols` columns.
+ * Returns `lead` (the empty cells before the first page, leadOf), `starts` (each page's first grid child index,
+ * after the one child holding the lead when there is one, plus the end index) and `offsets` (each page's cumulative
+ * tile start index, the lead counted) at `cols` columns.
  */
-export function pageStarts<T>(pages: Page<T>[], cols: number) {
-  const starts = [0];
+export function pageStarts<T>(
+  pages: Page<T>[],
+  cols: number,
+  pageSize: number,
+) {
+  const lead = leadOf(pages[0]?.n ?? 1, pageSize, cols);
+  const starts = [lead > 0 ? 1 : 0];
   const offsets: number[] = [];
-  let offset = 0;
+  let offset = lead;
   for (const q of pages) {
     offsets.push(offset);
-    starts.push(starts[starts.length - 1] + kidsOf(q, offset, cols));
-    offset += q.tiles.length;
+    starts.push(starts[starts.length - 1] + kidsOf(q, offset, cols, pageSize));
+    offset += sizeOf(q, pageSize);
   }
-  return { starts, offsets };
+  return { lead, starts, offsets };
+}
+
+/**
+ * The pages before the first of `pages`, at most ABOVE of them, put above it unread; `pages` as they are once the
+ * first is unread or page 1, so run twice (React Strict Mode runs a mount effect twice in development) they go up once.
+ */
+export function withAbove<T>(pages: Page<T>[]): Page<T>[] {
+  const first = pages[0];
+  if (!first || first.unread || first.n <= 1) return pages;
+  const from = Math.max(1, first.n - ABOVE);
+  const above = Array.from(
+    { length: first.n - from },
+    (_, i): Page<T> => ({ n: from + i, tiles: [], unread: true }),
+  );
+  return [...above, ...pages];
 }
 
 /** `fresh` without the tiles already present across `pages` or repeated within it. */
@@ -162,18 +213,24 @@ export function withNext<T extends { id: number }>(
   return unique.length ? [...pages, { n: nextPage, tiles: unique }] : pages;
 }
 
-/** Prepends `prevPage` with tiles not already present across `pages`, ignoring empty leftovers. */
-export function withPrev<T extends { id: number }>(
+/** Unread page `n` read: its tiles not already present across `pages` take its place; with none left, it goes. */
+export function withFilled<T extends { id: number }>(
   pages: Page<T>[],
-  prevPage: number,
+  n: number,
   fresh: T[],
 ): Page<T>[] {
-  if (prevPage < 1 || (pages[0]?.n ?? Infinity) <= prevPage) return pages;
+  const j = pages.findIndex((q) => q.n === n && q.unread);
+  if (j < 0) return pages;
   const unique = unseen(pages, fresh);
-  return unique.length ? [{ n: prevPage, tiles: unique }, ...pages] : pages;
+  return unique.length
+    ? pages.with(j, { n, tiles: unique })
+    : pages.toSpliced(j, 1);
 }
 
-/** Replaces loaded pages from `fresh` after the recommendation pool changed, preserving collapsed state. */
+/**
+ * Replaces loaded pages from `fresh` after the recommendation pool changed, preserving collapsed state; a page
+ * `fresh` does not hold (unread, or collapsed and not read again) is unread, read again as it comes near view.
+ */
 export function withRebased<T>(
   pages: Page<T>[],
   fresh: Map<number, T[]>,
@@ -181,7 +238,9 @@ export function withRebased<T>(
 ): Page<T>[] {
   const max = Math.max(1, totalPages);
   const collapsed = new Set(pages.filter((q) => q.collapsed).map((q) => q.n));
-  const next: Page<T>[] = [];
+  const next = pages
+    .filter((q) => q.n <= max && !fresh.has(q.n))
+    .map((q): Page<T> => ({ n: q.n, tiles: [], unread: true }));
   for (const [n, tiles] of fresh) {
     if (n <= max)
       next.push(

@@ -20,9 +20,12 @@ const emptyRebase = (): RebaseResult => ({
   count: 0,
 });
 
-/** Re-reads `requestedPage` plus loaded pages (non-collapsed only past 6 pages) so borders share one pool version. */
+/**
+ * Re-reads `requestedPage` plus loaded pages (non-collapsed only past 6 pages) so borders share one pool version;
+ * unread pages stay unread (lib/result-pages.ts withRebased).
+ */
 export async function fetchRebased<T>(
-  curPages: ResultPage<T>[],
+  drawn: ResultPage<T>[],
   requestedPage: number,
   firstRes: SearchResponse,
   fetchPage: (n: number) => Promise<SearchResponse>,
@@ -41,6 +44,7 @@ export async function fetchRebased<T>(
       items: firstRes.items,
     });
   }
+  const curPages = drawn.filter((q) => !q.unread);
   const need = new Set<number>([requestedPage]);
   const full = curPages.length <= MAX_FULL_REBASE_PAGES;
   for (const q of curPages) {

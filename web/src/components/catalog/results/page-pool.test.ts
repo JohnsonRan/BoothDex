@@ -74,7 +74,7 @@ test("rebases all loaded pages up to 6 pages when pool advances after favouritin
   expect(ids).not.toContain(2);
 });
 
-test("skips collapsed pages past 6 pages and preserves collapsed state on visible rebase", async () => {
+test("skips collapsed pages past 6 pages, which go unread to be read again, on visible rebase", async () => {
   const curPages = [
     { n: 1, tiles: [{ id: 1 }], collapsed: true },
     { n: 2, tiles: [{ id: 2 }], collapsed: true },
@@ -102,6 +102,10 @@ test("skips collapsed pages past 6 pages and preserves collapsed state on visibl
     outcome.totalPages,
   );
   expect(rebased).toEqual([
+    { n: 1, tiles: [], unread: true },
+    { n: 2, tiles: [], unread: true },
+    { n: 3, tiles: [], unread: true },
+    { n: 4, tiles: [], unread: true },
     { n: 5, tiles: [{ id: 50 }] },
     { n: 6, tiles: [{ id: 60 }] },
     { n: 7, tiles: [{ id: 70 }] },
@@ -203,4 +207,29 @@ test("terminates immediately if pool turns empty mid-rebase", async () => {
   expect(fetched).toEqual([1]);
   expect(outcome.count).toBe(0);
   expect(outcome.totalPages).toBe(0);
+});
+
+test("fetchRebased re-reads the pages read, not the unread ones above them", async () => {
+  const asked: number[] = [];
+  const res = (n: number) =>
+    ({
+      count: 100,
+      totalPages: 9,
+      recommendationVersion: 1,
+      items: [{ id: n }],
+    }) as unknown as SearchResponse;
+  await fetchRebased(
+    [
+      { n: 1, tiles: [], unread: true },
+      { n: 2, tiles: [], unread: true },
+      { n: 3, tiles: [{ id: 3 }] },
+    ],
+    4,
+    res(4),
+    async (n) => {
+      asked.push(n);
+      return res(n);
+    },
+  );
+  expect(asked).toEqual([3]);
 });

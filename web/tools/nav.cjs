@@ -1,29 +1,34 @@
 // Search and navigation check: drives the catalogue as a visitor does and checks that the address bar and the
-// screen agree at every step. At 1440x900:
+// screen agree at every step. At 1440x900 (or the width given; at 1440 a row holds 6 tiles, so a page of 24 starts
+// in the first column, and a width of 5 or 7 tiles a row checks the column of each page's start):
 //   1. a word typed into the search field and sent with Enter goes to `q`, and the count narrows;
 //   2. a price filter goes to the address and narrows the count, and the browser does not read the page the server
 //      sent with it again; taking the filter off restores the address and the count;
-//   3. scrolling into results page 3 writes `page=3`;
+//   3. scrolling into results page 3 writes `page=3`, with page 3 starting halfway down the window under page 2's
+//      last rows;
 //   4. a tile opens its item as `item=<id>`; Back closes it and leaves the same tile at the same place;
-//   5. leaving for another page and coming Back returns to that tile at that place, as does a reload;
-//   6. the page-3 address opened in a new tab starts with page 3's first result at the top, offers the pull for
-//      page 2 without reading it, records no layout shift, keeps its place through a window dragged to 800 px and
-//      back, and a wheel pull past the top then loads page 2 above with page 3's first result still in view;
+//   5. leaving for another page and coming Back returns to that tile at that place; a reload puts every tile that
+//      was in view back where it was, page 2's read again above page 3, each in its row and its column;
+//   6. the page-3 address opened in a new tab starts with page 3's first result in the first row in view, in its
+//      column of the whole result set, records no layout shift, keeps its place through a window dragged to 800 px
+//      and back, and scrolling up then reads page 2 into the blocks above without moving page 3;
 //   7. scrolling into page 6 collapses far page 1 into <= 3 .page-box spans, keeps the visible anchor across
 //      a resize to 800 px and back, and restores live tiles when scrolling back up to page 1;
 //   8. an `item=` link opens its dialog; closing it drops the parameter without leaving a history entry.
 // A place is the first tile showing below the filter band; "the same place" is that tile's top within 2 px, in
-// any column. Step 3 scrolls until a page-3 tile sits at that edge so step 5's Back and reload restore page 3
-// without needing page 2 rendered above it (lib/result-pages.ts pageStarts, lib/result-frame.ts framePages).
+// any column. In step 3 that tile is one of page 2's, so the reload in step 5 needs page 2 read again above page 3
+// (lib/result-pages.ts withAbove, lib/result-frame.ts pageToRead).
 // The search sends `q`, so this needs LAB_AI_OFF=1 and an API with AI_BASE_URL at a closed port (lab.cjs).
-//   node tools/nav.cjs [page url=http://127.0.0.1:3203/] [query=ドレス] [proxy url=http://127.0.0.1:3298]
+//   node tools/nav.cjs [page url=http://127.0.0.1:3203/] [query=ドレス] [proxy url=http://127.0.0.1:3298] [width=1440]
 const { launch, lab, scrollToPage } = require("./lab.cjs");
 
 const [
   origin = "http://127.0.0.1:3203/",
   query = "ドレス",
   proxy = "http://127.0.0.1:3298",
+  wide = "1440",
 ] = process.argv.slice(2);
+const W = Number(wide);
 if (process.env.LAB_AI_OFF !== "1")
   throw new Error(
     "the search sends q: set LAB_AI_OFF=1 with an API whose AI_BASE_URL is a closed port",
@@ -76,6 +81,37 @@ const place = (p) =>
     };
   });
 
+/** Every tile showing below the filter band, by id: its left and top. */
+const view = (p) =>
+  p.evaluate(() => {
+    const band = document.querySelector(
+      "[data-band-content]",
+    )?.previousElementSibling;
+    const edge = band ? band.getBoundingClientRect().bottom : 0;
+    const out = {};
+    for (const t of document.querySelectorAll(".astryx-grid [data-item]")) {
+      const r = t.getBoundingClientRect();
+      if (r.bottom > edge && r.top < innerHeight)
+        out[t.dataset.item] = {
+          left: Math.round(r.left),
+          top: Math.round(r.top),
+        };
+    }
+    return out;
+  });
+
+/** The tiles of `before` (a `view`) that `after` lacks or holds more than 2 px off, as "id: before -> after". */
+const moved = (before, after) =>
+  Object.entries(before)
+    .filter(([id, a]) => {
+      const b = after[id];
+      return !b || Math.abs(a.left - b.left) > 2 || Math.abs(a.top - b.top) > 2;
+    })
+    .map(([id, a]) => {
+      const b = after[id];
+      return `${id}: ${a.left},${a.top} -> ${b ? `${b.left},${b.top}` : "none"}`;
+    });
+
 const samePlace = (a, b) =>
   !!a && !!b && a.id === b.id && Math.abs(a.top - b.top) <= 2;
 const show = (a) => (a ? `${a.id}@${a.top}` : "none");
@@ -86,6 +122,7 @@ const placeOf = (p, id) =>
     const tile = document.querySelector(`.astryx-grid [data-item="${id}"]`);
     return {
       id,
+      left: tile ? Math.round(tile.getBoundingClientRect().left) : null,
       top: tile ? Math.round(tile.getBoundingClientRect().top) : null,
     };
   }, id);
@@ -119,7 +156,7 @@ async function stablePlace(p) {
   const browser = await launch();
   await lab(proxy, { delay: 0, fail: 0, cache: 0 });
   const context = await browser.newContext({
-    viewport: { width: 1440, height: 900 },
+    viewport: { width: W, height: 900 },
   });
   const p = await context.newPage();
   /** the browser's own searches, as it sent them */
@@ -195,16 +232,33 @@ async function stablePlace(p) {
   await scrollToPage(p, 3);
   await p.waitForTimeout(600);
   check("scrolling writes page=3", param(p, "page") === "3", param(p, "page"));
-  if (page3Ids.size > 0) {
-    for (let i = 0; i < 30; i++) {
-      const cur = await place(p);
-      if (cur && page3Ids.has(Number(cur.id))) break;
-      await p.mouse.wheel(0, 200);
-      await p.waitForTimeout(60);
-    }
-  }
+  // page 3's first result just above the line that names the page in view (use-scroll-viewport.ts pageAt), so the
+  // address says page 3 while the first tile in view is one of page 2's
+  await p.evaluate((id) => {
+    const band = document.querySelector(
+      "[data-band-content]",
+    )?.previousElementSibling;
+    const edge = band ? band.getBoundingClientRect().bottom : 0;
+    const tile = document.querySelector(`.astryx-grid [data-item="${id}"]`);
+    if (tile)
+      scrollBy(
+        0,
+        tile.getBoundingClientRect().top - (edge + innerHeight) / 2 + 40,
+      );
+  }, String(third));
+  await p.waitForTimeout(600);
   const deep = await stablePlace(p);
   const deepUrl = p.url();
+  const deepView = await view(p);
+  const thirdAt = await placeOf(p, String(third));
+  check(
+    "page 3 starts in view under page 2's last rows",
+    param(p, "page") === "3" &&
+      !!deep &&
+      !page3Ids.has(Number(deep.id)) &&
+      thirdAt.top !== null,
+    `page=${param(p, "page")}, first in view ${show(deep)}, page 3's first ${show(thirdAt)}`,
+  );
 
   // 4. item dialog and Back
   const before = await p.evaluate(() => history.length);
@@ -249,11 +303,23 @@ async function stablePlace(p) {
   await p.reload({ waitUntil: "load" });
   await ready(p);
   await stablePlace(p);
-  const reloaded = await placeOf(p, deep.id);
+  // page 2 is read again above page 3 as it comes near view
+  await p
+    .waitForFunction(
+      (ids) =>
+        ids.every((id) =>
+          document.querySelector(`.astryx-grid [data-item="${id}"]`),
+        ),
+      Object.keys(deepView),
+      { timeout: 10000 },
+    )
+    .catch(() => {});
+  await p.waitForTimeout(300);
+  const off = moved(deepView, await view(p));
   check(
-    "a reload returns to the same place",
-    param(p, "page") === "3" && sameRow(deep, reloaded),
-    `${show(deep)} -> ${show(reloaded)}`,
+    "a reload puts every tile in view back in its row and column",
+    param(p, "page") === "3" && off.length === 0,
+    `${Object.keys(deepView).length} tiles${off.length ? `, off: ${off.slice(0, 4).join("; ")}` : ""}`,
   );
 
   // 6. the deep address in a new tab starts at page 3's first result (24 a page: server-data.ts PAGE_SIZE)
@@ -274,21 +340,12 @@ async function stablePlace(p) {
   const fresh = await stablePlace(tab);
   const start = await placeOf(tab, String(third));
   check(
-    "the page-3 address opens with page 3's first result in the first row in view",
-    param(tab, "page") === "3" && !!fresh && sameRow(fresh, start),
-    `${show(start)}, first in view ${show(fresh)}`,
-  );
-  check(
-    "the page-3 start offers the pull for page 2 and makes no page-2 fetch",
-    (await tab.evaluate(() => {
-      const hint = document
-        .querySelector(".astryx-grid [data-item]")
-        ?.closest(".astryx-grid")?.previousElementSibling;
-      return (
-        hint?.getAttribute("role") === "status" && /2/.test(hint.textContent)
-      );
-    })) && !tabReads.some((u) => u.searchParams.get("page") === "2"),
-    tabReads.map((u) => u.searchParams.get("page")).join(","),
+    "the page-3 address opens with page 3's first result in the first row in view, in its column",
+    param(tab, "page") === "3" &&
+      !!fresh &&
+      sameRow(fresh, start) &&
+      start.left === thirdAt.left,
+    `${show(start)} at x ${start.left} (${thirdAt.left} below page 2), first in view ${show(fresh)}`,
   );
   const shift = await tab.evaluate(() => window.__shift);
   check(
@@ -299,8 +356,8 @@ async function stablePlace(p) {
   const kept = await stablePlace(tab);
   const cdp = await context.newCDPSession(tab);
   for (const [from, to] of [
-    [1440, 800],
-    [800, 1440],
+    [W, 800],
+    [800, W],
   ]) {
     let worst = 0;
     for (let i = 1; i <= 20; i++) {
@@ -321,91 +378,37 @@ async function stablePlace(p) {
       `${show(kept)}, at most ${worst} px off`,
     );
   }
-  // a wheel up inside an item dialog opened at the top scrolls the dialog, not a pull: no page-2 read behind it
-  await tab.evaluate(() => scrollTo(0, 0));
-  const cover = await tab.evaluate(() => {
-    const box = document
-      .querySelector(".astryx-grid [data-item]")
-      .getBoundingClientRect();
-    return { x: box.x + box.width / 2, y: box.y + box.width / 2 };
-  });
-  await tab.mouse.click(cover.x, cover.y);
-  await tab.waitForFunction(() => document.querySelector("dialog[open]"));
-  await tab.waitForTimeout(500);
+  // page 2, within two screens above, is read into its blocks from the start; scrolling up shows it there, and page
+  // 3's first result keeps its place in the document
+  const beforeUp = await placeOf(tab, String(third));
+  const yBefore = await tab.evaluate(() => scrollY);
   await tab.mouse.move(720, 450);
-  for (let i = 0; i < 3; i++) await tab.mouse.wheel(0, -120);
-  await tab.waitForTimeout(1000);
-  check(
-    "a wheel up inside an item dialog at the top reads no page 2 behind it",
-    !tabReads.some((u) => u.searchParams.get("page") === "2"),
-    tabReads.map((u) => u.searchParams.get("page")).join(","),
-  );
-  await tab.keyboard.press("Escape");
-  await tab.waitForFunction(() => !document.querySelector("dialog[open]"));
-  await tab.waitForTimeout(300);
-  // a wheel up over the avatar strip scrolled sideways turns the strip back (avatar-strip.tsx), not a pull
-  const strip = await tab.evaluate(() => {
-    let area = document.querySelector('[aria-roledescription="slide"]');
-    // the Carousel's scroll area: the first box that scrolls sideways by more than a card's sub-pixel rounding
-    while (area && area.scrollWidth - area.clientWidth < 200)
-      area = area.parentElement;
-    if (!area) return null;
-    // the area scrolls smoothly: an assignment would only start the glide
-    area.scrollTo({ left: 300, behavior: "instant" });
-    if (area.scrollLeft < 200) return null;
-    const box = area.getBoundingClientRect();
-    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  });
-  await tab.waitForTimeout(300);
-  if (strip) {
-    await tab.mouse.move(strip.x, strip.y);
-    await tab.mouse.wheel(0, -120);
-    await tab.waitForTimeout(1000);
-  }
-  check(
-    "a wheel up over the avatar strip at the top turns the strip and reads no page 2",
-    !!strip && !tabReads.some((u) => u.searchParams.get("page") === "2"),
-    `${strip ? "strip found" : "no strip"}; reads ${tabReads.map((u) => u.searchParams.get("page")).join(",")}`,
-  );
-  // a wheel pull past the top loads page 2 above; page 3's first result stays in view, at most the pull's hold
-  // (lib/motion.ts pullHold) lower, with page 2 drawn above it
-  await tab.evaluate(() => scrollTo(0, 0));
-  await tab.waitForTimeout(300);
-  const pulled = await placeOf(tab, String(third));
-  await tab.mouse.move(720, 450);
-  const landed = tab.waitForResponse(
-    (r) =>
-      new URL(r.url()).pathname === "/api/search" &&
-      new URL(r.url()).searchParams.get("page") === "2",
-    { timeout: 10000 },
-  );
-  for (let i = 0; i < 3; i++) await tab.mouse.wheel(0, -120);
-  const read = await landed.then(
-    () => true,
-    () => false,
-  );
+  await tab.mouse.wheel(0, -300);
   await tab.waitForTimeout(1200);
-  const after = await placeOf(tab, String(third));
-  const pull = await tab.evaluate(
+  const read = tabReads.some((u) => u.searchParams.get("page") === "2");
+  const afterUp = await placeOf(tab, String(third));
+  const up = await tab.evaluate(
     (ids) => ({
       y: Math.round(scrollY),
-      page2: [...document.querySelectorAll(".astryx-grid [data-item]")]
-        .slice(0, 24)
-        .some((el) => !ids.includes(Number(el.dataset.item))),
+      page2: [...document.querySelectorAll(".astryx-grid [data-item]")].some(
+        (el) =>
+          !ids.includes(Number(el.dataset.item)) &&
+          el.getBoundingClientRect().bottom > 0,
+      ),
     }),
     [...page3Ids],
   );
   check(
-    "a wheel pull at the top of page 3 loads page 2 above and keeps page 3's first result in view",
+    "scrolling up from page 3 reads page 2 above it without moving page 3",
     read &&
-      pull.page2 &&
-      pull.y > 0 &&
-      after.top !== null &&
-      after.top >= pulled.top - 2 &&
-      after.top <= pulled.top + 50,
-    `${show(pulled)} -> ${show(after)}, scrollY ${pull.y}, page 2 drawn ${pull.page2}`,
+      up.page2 &&
+      afterUp.top !== null &&
+      Math.abs(afterUp.top + up.y - (beforeUp.top + yBefore)) <= 2,
+    `${show(beforeUp)} at scrollY ${Math.round(yBefore)} -> ${show(afterUp)} at ${up.y}, page 2 read ${read}, drawn ${up.page2}`,
   );
   await tab.close();
+
+  // 7.  await tab.close();
 
   // 7. block-level virtualization: scroll into page 6 so page 1 collapses to <= 3 .page-box spans, resize, then scroll back to page 1
   const virt = await context.newPage();
@@ -430,7 +433,7 @@ async function stablePlace(p) {
   );
   const virtKeep = await stablePlace(virt);
   const virtCdp = await context.newCDPSession(virt);
-  for (const width of [800, 1440]) {
+  for (const width of [800, W]) {
     await virtCdp.send("Emulation.setDeviceMetricsOverride", {
       width,
       height: 900,
