@@ -22,6 +22,7 @@ mod lookups;
 mod palette;
 mod params;
 mod pass;
+mod raw_query;
 mod recommend;
 mod related;
 mod rss;
@@ -114,6 +115,8 @@ fn app(state: Arc<AppState>) -> Router {
         ))
         // no credentials cross-origin: the frontend is served same-origin (Next.js rewrites /api)
         .layer(tower_http::cors::CorsLayer::new().allow_origin(tower_http::cors::Any).allow_methods([axum::http::Method::GET]))
+        // the query as the browser sent it, before any handler reads one
+        .layer(axum::middleware::from_fn(raw_query::restore))
         .with_state(state)
 }
 

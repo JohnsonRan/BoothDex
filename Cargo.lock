@@ -67,6 +67,7 @@ dependencies = [
  "boothdex-core",
  "boothdex-limit",
  "chrono",
+ "form_urlencoded",
  "futures-util",
  "getrandom 0.4.3",
  "hmac",

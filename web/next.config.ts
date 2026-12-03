@@ -59,6 +59,11 @@ const nextConfig: NextConfig = {
   htmlLimitedBots: /.*/,
   // proxy.ts hands the home page its query string as sent; normalising re-encodes a "%20" as "+"
   skipProxyUrlNormalize: true,
+  experimental: {
+    // proxy.ts's matcher is case-sensitive and sets x-raw-query on every /api request; a rewrite matching
+    // "/API/..." too would forward a header the caller made up to the API
+    caseSensitiveRoutes: true,
+  },
   turbopack: {
     // the theme's font stylesheet is a render-blocking Google Fonts @import; Figtree comes from next/font
     resolveAlias: {

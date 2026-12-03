@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import nextConfig, { shareImageHash } from "./next.config";
+import { config as proxyConfig } from "./src/proxy";
 
 /** The one policy every path is sent, as each directive's name to its sources. */
 const policy = async () => {
@@ -73,4 +74,14 @@ test("the share image hash changes with each font and renderer file that draws /
     expect(
       shareImageHash((path) => (path === changed ? `${path} v2` : path)),
     ).not.toBe(base);
+});
+
+test("every path forwarded to the API passes through proxy.ts, in any letter case", async () => {
+  const rewrites = await nextConfig.rewrites?.();
+  const list = Array.isArray(rewrites) ? rewrites : [];
+  const toApi = list.filter((r) => r.destination.includes("/api/"));
+  expect(toApi.length).toBeGreaterThan(0);
+  // the matcher sets x-raw-query on these paths; a rewrite that also matched "/API/..." would skip it
+  for (const r of toApi) expect(proxyConfig.matcher).toContain(r.source);
+  expect(nextConfig.experimental?.caseSensitiveRoutes).toBe(true);
 });

@@ -40,8 +40,8 @@ pub(crate) async fn items_by_id(
 /// 12 hours, a price or title change included (owner). The CDN keeps them only through a cache rule (docs/DEPLOY.md).
 const ITEMS_CACHE: &str = "public, max-age=43200";
 
-/// `ids=` from a raw query, at most 100. Not `Params`: that caps lists at 10, and the web proxy re-encodes the
-/// separators (`,` -> `%2C`, `+` -> `%2B`), so they're split after decoding.
+/// `ids=` from a raw query, at most 100. Not `Params`: that caps a list's length and splits on a literal `+` only; ids
+/// take any separator, encoded or not (`,`, `%2C`, `+`, `%2B`), so they're split after decoding.
 fn item_ids(query: &str) -> Vec<i64> {
     let raw = query.split('&').find_map(|kv| kv.strip_prefix("ids=")).unwrap_or("");
     percent_encoding::percent_decode_str(raw).decode_utf8_lossy().split([',', '+', ' ']).filter_map(|v| v.parse().ok()).take(100).collect()
