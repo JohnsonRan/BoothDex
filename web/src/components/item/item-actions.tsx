@@ -1,6 +1,6 @@
 "use client";
-// Parts of the info column beside the template's own: the avatar-fit Banner, the copy-link Button and the
-// phones' footer bar (item-info.tsx).
+// Parts of the info column beside the template's own: the avatar-fit Banner, the own-avatar and copy-link
+// Buttons and the phones' footer bar (item-info.tsx).
 
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Banner } from "@astryxdesign/core/Banner";
@@ -18,10 +18,12 @@ import type { ItemResponse } from "@/lib/api-types";
 import {
   type Avatar as AvatarRecord,
   avatarName,
+  avatarSlugs,
   imageSrc,
   priceOf,
 } from "@/lib/catalog";
 import { copyText } from "@/lib/clipboard";
+import { OWNED_MAX, saveOwned, useOwnedAvatars } from "@/lib/owned-avatars";
 import { formatPrice, type Rates } from "@/lib/settings-core";
 import { boothUrl } from "./item-data";
 
@@ -29,8 +31,11 @@ import { boothUrl } from "./item-data";
 export function AvatarFit({ item }: { item: ItemResponse }) {
   const { t, ui } = useUi();
   const { filters } = useFilterUrl();
-  const slug = filters.avatar;
-  const linked = item.linked_avatars.find((a) => a.slug === slug);
+  const picked = avatarSlugs(filters.avatar);
+  // several picked (the owned avatars): only a fit is told, as the tiles' fit marks tell it
+  const slug = picked.length === 1 ? picked[0] : "";
+  const fits = item.linked_avatars.filter((a) => picked.includes(a.slug));
+  const linked = fits[0];
   const [other, setOther] = useState<AvatarRecord | null>(null);
   useEffect(() => {
     if (!slug || linked) return;
@@ -46,8 +51,9 @@ export function AvatarFit({ item }: { item: ItemResponse }) {
     };
   }, [slug, linked]);
   const avatar = linked ?? other;
-  if (!slug || !avatar) return null;
-  const name = avatarName(avatar, ui);
+  if (!picked.length || !avatar) return null;
+  const name =
+    avatarName(avatar, ui) + (fits.length > 1 ? ` +${fits.length - 1}` : "");
   return (
     <Banner
       status={linked ? "success" : item.needs_enrichment ? "info" : "warning"}
@@ -70,6 +76,58 @@ export function AvatarFit({ item }: { item: ItemResponse }) {
         ) : undefined
       }
     />
+  );
+}
+
+/**
+ * For an avatar body: adds its avatar to the ones the visitor owns (settings/owned-avatars.tsx), or takes it out.
+ * Absent for a body no item supports, which the avatar list leaves out and no filter would find items for.
+ */
+export function OwnAvatar({
+  item,
+  isIconOnly = false,
+}: {
+  item: ItemResponse;
+  /** the phones' footer bar */
+  isIconOnly?: boolean;
+}) {
+  const { t } = useUi();
+  const owned = useOwnedAvatars();
+  const slug = item.supported ? item.avatar_slug : null;
+  const [avatar, setAvatar] = useState<AvatarRecord | null>(null);
+  useEffect(() => {
+    if (!slug) return;
+    let live = true;
+    // the avatar list matches a slug among its names; the exact one is picked out
+    api<{ items: AvatarRecord[] }>(
+      `/api/avatars?q=${encodeURIComponent(slug)}&limit=100`,
+    )
+      .then(
+        (r) => live && setAvatar(r.items.find((a) => a.slug === slug) ?? null),
+      )
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [slug]);
+  if (!slug || !avatar) return null;
+  const own = owned.some((a) => a.slug === slug);
+  const props = {
+    label: t("detail.own"),
+    size: "lg" as const,
+    "aria-pressed": own,
+    // a full list takes no more, but one already in it can still go
+    isDisabled: !own && owned.length >= OWNED_MAX,
+    icon: <Icon icon={own ? "site:ownedAvatars" : "site:ownAvatar"} />,
+    onClick: () =>
+      saveOwned(
+        own ? owned.filter((a) => a.slug !== slug) : [...owned, avatar],
+      ),
+  };
+  return isIconOnly ? (
+    <IconButton {...props} />
+  ) : (
+    <Button {...props} width="100%" />
   );
 }
 
@@ -132,6 +190,7 @@ export function PhoneBar({
         size="lg"
         icon={<Icon icon="site:favourite" />}
       />
+      <OwnAvatar item={item} isIconOnly />
       <Button
         label={t("detail.buy")}
         variant="primary"

@@ -175,6 +175,7 @@ export const ko: Dict = {
   "detail.notListed": "{name} 대응 표기가 없습니다. 구매 전에 확인하세요",
   "detail.buy": "BOOTH에서 구매",
   "detail.copy": "링크 복사",
+  "detail.own": "이 아바타를 갖고 있음",
   "detail.copied": "링크를 복사했습니다",
   "detail.copyFailed": "링크를 복사하지 못했습니다",
   "detail.variations": "옵션 · {n}",

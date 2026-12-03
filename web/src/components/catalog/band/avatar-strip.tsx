@@ -56,13 +56,11 @@ import { useUi } from "@/components/providers";
 import {
   type Avatar,
   avatarName,
-  avatarSlugs,
   imageSrc,
-  joinAvatars,
   selectAvatar,
   selectedAvatars,
 } from "@/lib/catalog";
-import { useOwnedAvatars } from "@/lib/owned-avatars";
+import { ownedFilter, picksOwned, useOwnedAvatars } from "@/lib/owned-avatars";
 
 // a card's square at full size and a chip's round avatar (Avatar's 32 px size), in rem at a 16 px root; Booth's
 // avatar thumbnails are square. The band's shrink (band.tsx `--strip-d`, `--strip-scale`) is reckoned from these.
@@ -253,19 +251,15 @@ const Cards = memo(function Cards({
   const marks = answered?.query === filters.q ? answered.marks : [];
   // A typed model is selected too; an explicit pick still shows before its results arrive.
   const selected = selectedAvatars(filters.avatar, marks);
-  // The visitor's own avatars (settings/owned-avatars.tsx) lead the cards, after a card that picks them all; that
-  // pick stands alone, so their own cards do not show as picked with it.
+  // The visitor's own avatars (settings/owned-avatars.tsx) lead the cards, after a card that picks them all when
+  // there are two or more; that pick stands alone, so their own cards do not show as picked with it.
   const owned = useOwnedAvatars();
-  const picked = avatarSlugs(filters.avatar);
-  const mine =
-    owned.length > 0 &&
-    picked.length === owned.length &&
-    owned.every((a) => picked.includes(a.slug));
+  const mine = picksOwned(filters.avatar, owned);
   const cards = useMemo(() => {
     const own = new Set(owned.map((a) => a.slug));
     return [...owned, ...avatars.filter((a) => !own.has(a.slug))];
   }, [owned, avatars]);
-  const lead = owned.length ? 2 : 1;
+  const lead = owned.length > 1 ? 2 : 1;
   const carousel = useRef<CarouselHandle>(null);
   const strip = useRef<HTMLDivElement>(null);
   const pick = (slug: string) => {
@@ -409,14 +403,12 @@ const Cards = memo(function Cards({
         selected={!selected.size}
         onSelect={() => pick("")}
       />
-      {owned.length > 0 && (
+      {owned.length > 1 && (
         <Tile
           label={t("strip.mine")}
           glyph="site:ownedAvatars"
           selected={mine}
-          onSelect={() =>
-            pick(mine ? "" : joinAvatars(owned.map((a) => a.slug)))
-          }
+          onSelect={() => pick(mine ? "" : ownedFilter(owned))}
         />
       )}
       {(all ? cards : cards.slice(0, FIRST_CARDS - lead)).map((a) => (
@@ -424,7 +416,8 @@ const Cards = memo(function Cards({
           key={a.slug}
           label={avatarName(a, ui)}
           selected={!mine && selected.has(a.slug)}
-          onSelect={() => pick(selected.has(a.slug) ? "" : a.slug)}
+          // with the owned avatars picked, a card shows unpicked, so it picks its avatar alone
+          onSelect={() => pick(!mine && selected.has(a.slug) ? "" : a.slug)}
           src={a.image_url && imageSrc(a.image_url, "300x300_a2_g5")}
         />
       ))}

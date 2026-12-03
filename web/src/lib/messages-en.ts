@@ -175,6 +175,7 @@ export const en: Dict = {
   "detail.notListed": "Not marked as fitting {name} — check before buying",
   "detail.buy": "Buy on Booth",
   "detail.copy": "Copy link",
+  "detail.own": "I own this avatar",
   "detail.copied": "Link copied",
   "detail.copyFailed": "Couldn't copy the link",
   "detail.variations": "Variations · {n}",

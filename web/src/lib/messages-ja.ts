@@ -176,6 +176,7 @@ export const ja: Dict = {
     "{name} への対応は記載されていません。購入前に確認してください。",
   "detail.buy": "BOOTH で購入",
   "detail.copy": "リンクをコピー",
+  "detail.own": "このアバターを持っている",
   "detail.copied": "リンクをコピーしました",
   "detail.copyFailed": "リンクをコピーできませんでした",
   "detail.variations": "バリエーション · {n}",

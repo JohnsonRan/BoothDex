@@ -5,7 +5,7 @@
 // sections (item-sections.tsx).
 // BoothDex fills it with master's details: the language tabs as the template's SegmentedControl, likes in the
 // rating row, "listed at …" in the price row, rating, features, Quest, Delisted and Relisted as
-// Badges, the avatar-fit Banner, and Buy on Booth / favourite / copy link as the actions. Phones get the
+// Badges, the avatar-fit Banner, and Buy on Booth / favourite / copy link / own avatar as the actions. Phones get the
 // actions in the dialog's footer instead (PhoneBar).
 
 import { Badge } from "@astryxdesign/core/Badge";
@@ -29,7 +29,7 @@ import {
   LOCALES,
   type Rates,
 } from "@/lib/settings-core";
-import { AvatarFit, CopyLink } from "./item-actions";
+import { AvatarFit, CopyLink, OwnAvatar } from "./item-actions";
 import {
   boothUrl,
   initialLang,
@@ -146,6 +146,7 @@ export function ItemInfo({
               <CopyLink id={item.id} />
             </StackItem>
           </HStack>
+          <OwnAvatar item={item} />
         </VStack>
       )}
       <ItemSections item={item} lang={lang} money={money} isWide={isWide} />

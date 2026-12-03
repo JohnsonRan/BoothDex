@@ -3,10 +3,10 @@
 // Each entry keeps the names and picture, so an avatar past the strip's first cards still shows without a request.
 
 import { useSyncExternalStore } from "react";
-import type { Avatar } from "./catalog";
+import { type Avatar, avatarSlugs, joinAvatars } from "./catalog";
 
 const KEY = "ownedAvatars";
-/** As many as one `avatars=` list holds (crates/api/src/params.rs `MAX_LIST`). */
+/** As many as one `avatars=` list holds (crates/api/src/params.rs `MAX_AVATARS`). */
 export const OWNED_MAX = 50;
 
 const NONE: Avatar[] = [];
@@ -60,6 +60,21 @@ function subscribe(listener: () => void) {
     listeners.delete(listener);
     window.removeEventListener("storage", storage);
   };
+}
+
+/** The filter value that picks every owned avatar (`Filters.avatar`). */
+export const ownedFilter = (owned: Avatar[]) =>
+  joinAvatars(owned.map((a) => a.slug));
+
+/** Whether a filter value picks exactly the owned avatars, in any order, as one pick of two or more: one owned avatar
+ * is picked by its own card and option. */
+export function picksOwned(avatar: string, owned: Avatar[]): boolean {
+  const picked = avatarSlugs(avatar);
+  return (
+    owned.length > 1 &&
+    picked.length === owned.length &&
+    owned.every((a) => picked.includes(a.slug))
+  );
 }
 
 /** The owned avatars in the order they were added; none in the server render. */

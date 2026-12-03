@@ -169,6 +169,7 @@ export const zh = {
   "detail.notListed": "未标注适配 {name}，购买前请确认",
   "detail.buy": "在 Booth 购买",
   "detail.copy": "复制链接",
+  "detail.own": "我拥有这个虚拟形象",
   "detail.copied": "已复制链接",
   "detail.copyFailed": "无法复制链接",
   "detail.variations": "变体 · {n}",
