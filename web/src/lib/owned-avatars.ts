@@ -77,7 +77,13 @@ export function picksOwned(avatar: string, owned: Avatar[]): boolean {
   );
 }
 
+/** The owned avatars in the order they were added; undefined until this browser's list is read (the server render
+ * and hydration). */
+export function useOwnedAvatarsRead(): Avatar[] | undefined {
+  return useSyncExternalStore(subscribe, read, () => undefined);
+}
+
 /** The owned avatars in the order they were added; none in the server render. */
 export function useOwnedAvatars(): Avatar[] {
-  return useSyncExternalStore(subscribe, read, () => NONE);
+  return useOwnedAvatarsRead() ?? NONE;
 }

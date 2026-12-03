@@ -60,7 +60,12 @@ import {
   selectAvatar,
   selectedAvatars,
 } from "@/lib/catalog";
-import { ownedFilter, picksOwned, useOwnedAvatars } from "@/lib/owned-avatars";
+import {
+  ownedFilter,
+  picksOwned,
+  useOwnedAvatars,
+  useOwnedAvatarsRead,
+} from "@/lib/owned-avatars";
 
 // a card's square at full size and a chip's round avatar (Avatar's 32 px size), in rem at a 16 px root; Booth's
 // avatar thumbnails are square. The band's shrink (band.tsx `--strip-d`, `--strip-scale`) is reckoned from these.
@@ -253,6 +258,7 @@ const Cards = memo(function Cards({
   const selected = selectedAvatars(filters.avatar, marks);
   // The visitor's own avatars (settings/owned-avatars.tsx) lead the cards, after a card that picks them all when
   // there are two or more; that pick stands alone, so their own cards do not show as picked with it.
+  const read = useOwnedAvatarsRead();
   const owned = useOwnedAvatars();
   const mine = picksOwned(filters.avatar, owned);
   const cards = useMemo(() => {
@@ -274,9 +280,11 @@ const Cards = memo(function Cards({
   const index = mine ? 1 : cards.findIndex((a) => selected.has(a.slug)) + lead;
   const [used, setUsed] = useState(false);
   const all = used || index >= FIRST_CARDS;
+  // Not before this browser's owned avatars are read: hydration's cards lack them, and the scroll they asked for,
+  // smooth and measured from where the row stood, would not be undone by the next one started at once.
   useEffect(() => {
-    if (index > 0) carousel.current?.scrollTo(index - 1);
-  }, [index]);
+    if (read && index > 0) carousel.current?.scrollTo(index - 1);
+  }, [index, read]);
   useEffect(() => {
     const el = strip.current;
     if (all || !el) return;
