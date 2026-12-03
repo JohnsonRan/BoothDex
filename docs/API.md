@@ -2,6 +2,8 @@
 
 The public HTTP API of `api`, reached through `web` under `/api/`. What a search does with its words is in [Search behaviour](SEARCH.md).
 
+Version 1, which replaces this API without a compatibility layer, is drafted in [openapi.yaml](openapi.yaml) (OpenAPI 3.1). The server does not serve it yet.
+
 ## Endpoints
 
 | Endpoint | Takes |
