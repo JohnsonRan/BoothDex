@@ -48,8 +48,11 @@ const page = new URL(process.argv[2] ?? "http://127.0.0.1:3100/");
 // signed-out favourites sign-in dialog and local-only recent sync prompt: HTML 52,744 B (against 52,142 B on HEAD),
 // JS 528,810 B (against 524,343 B on HEAD) and CSS 51,481 B (against 51,463 B on HEAD) over 3 reads on local next
 // start with the API: JS to 530,000 and CSS to 52,000 (owner, 2026-11-26: "JS提到530000，CSS提到52000，HTML同意");
-// HTML to 53,500 (owner, 2026-11-26: "同意，没问题后提PR").
-const BUDGET = { html: 53_500, js: 530_000, css: 52_000 };
+// HTML to 53,500 (owner, 2026-11-26: "同意，没问题后提PR"). The unread pages above a start past page 1, read as
+// they come near view, in place of the pull for the page above: JS 530,057 B over 3 reads on local next start with
+// the API (against 529,838 B on master), after the new code was trimmed and the rebase's filter moved to its lazy
+// chunk: JS to the next 500 B, 530,500 (owner, 2026-12-03: "优化不了就提上限").
+const BUDGET = { html: 53_500, js: 530_500, css: 52_000 };
 
 const gz = (buf) => gzipSync(buf, { level: 9 }).length;
 const get = async (url) => {
