@@ -37,8 +37,15 @@ pub fn validate_preferences(v: &Value) -> Result<(), &'static str> {
             // the filters in a rail at the side or the toolbar's row (web lib/settings-core.ts FILTER_PLACES); "top",
             // the row's old name, from a page still open on the earlier site, which now reads it as the rail
             "filters" => ["side", "row", "top"].contains(&s),
-            // "my avatar" for the avatar-fit view; empty clears it
-            "avatar" => s.len() <= 100 && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'),
+            // the avatars picked last, as the filter holds them: slugs joined by "+" (one, or the visitor's own);
+            // empty clears it
+            "avatar" => {
+                let slugs: Vec<&str> = s.split('+').collect();
+                slugs.len() <= crate::params::MAX_AVATARS
+                    && slugs.iter().all(|slug| {
+                        (1..=100).contains(&slug.len()) && slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+                    })
+            }
             "adult" => ["safe", "suggestive", "include", "adult_only"].contains(&s),
             _ => return Err("unknown preference"),
             };
@@ -177,6 +184,14 @@ mod tests {
     fn preferences_whitelist() {
         assert!(validate_preferences(&json!({"language": "ja", "currency": "USD", "theme": "charcoal", "avatar": "manuka"})).is_ok());
         assert!(validate_preferences(&json!({"avatar": "", "language": ""})).is_ok());
+        assert!(validate_preferences(&json!({"avatar": "shinano+kipfel"})).is_ok());
+        let most = vec!["a"; crate::params::MAX_AVATARS].join("+");
+        let too_many = format!("{most}+b");
+        assert!(validate_preferences(&json!({ "avatar": most })).is_ok());
+        assert!(validate_preferences(&json!({ "avatar": too_many })).is_err());
+        for bad in ["shinano++kipfel", "shinano+", "Shinano", "shinano kipfel"] {
+            assert!(validate_preferences(&json!({"avatar": bad})).is_err(), "{bad}");
+        }
         assert!(validate_preferences(&json!({"style": "y2k"})).is_ok());
         assert!(validate_preferences(&json!({"style": ""})).is_ok());
         assert!(validate_preferences(&json!({"style": "Y2K"})).is_err());

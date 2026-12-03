@@ -3,7 +3,8 @@
 // row ends with the favourite button. NEW and feature tags sit over the cover's lower edge as Badges (master's
 // place; Badge Category Tags block), stacked in the cover's grid rather than in an Overlay: Overlay is a client
 // component, and ~70 of them cost ~1.3 s of Lighthouse TBT on hydration; only a viewed tile mounts one
-// (viewed-mark.tsx). A pointer resting on the tile shows the item's second image (app/catalog.css .tile-second),
+// (viewed-mark.tsx); the mark of an item that fits one of the visitor's own avatars sits at its upper edge, named
+// by one listener (fit-marks.tsx). A pointer resting on the tile shows the item's second image (app/catalog.css .tile-second),
 // whose address item-host.tsx's one listener sets on the first hover, so no tile downloads it unasked.
 // No directive: the server builds the tiles' data (tileOf) and Tiles (tiles.tsx) draws them, from the server's
 // first screen and the browser's later tiles. The favourite button carries no handler of its own: one listener
@@ -53,6 +54,8 @@ export type Tile = {
    * address when it sits beside it, as it does for an item's own images, so the shared path is not sent twice
    */
   second: string;
+  /** the slugs of the avatars it fits, which mark it for a visitor who owns one (fit-marks.tsx) */
+  fits: string[];
 };
 
 const besideCover = (cover: string, second: string) => {
@@ -77,6 +80,7 @@ export const tileOf = (
     ...item.features.slice(0, 2).map((f) => FEATURES[f as Feature] ?? f),
   ],
   second: besideCover(imgUrl(item, 0), imgUrl(item, 1)),
+  fits: item.linked_avatars.map((a) => a.slug),
 });
 
 // Template product-gallery's Grid (page.tsx:148-149), with master's density (owner: 「太大了。為什麼一頁只有4張圖了」):
@@ -147,6 +151,16 @@ export function ItemTile({
           />
           {tile.second && (
             <img className="tile-second" data-second={tile.second} alt="" />
+          )}
+          {/* named and shown by fit-marks.tsx when the visitor owns one of the avatars */}
+          {tile.fits.length > 0 && (
+            <span
+              className="tile-fit"
+              role="img"
+              data-fits={tile.fits.join(" ")}
+            >
+              <Icon icon="site:ownedAvatars" size="xsm" />
+            </span>
           )}
           {tile.marks.length > 0 && (
             <HStack gap={1} wrap="wrap" className="tile-marks">

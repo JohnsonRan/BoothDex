@@ -21,6 +21,7 @@ import {
   Sparkles,
   Sun,
   Trash2,
+  UserCheck,
 } from "lucide-react";
 
 /** Props of every registered glyph, as the theme's own entries: Icon sets the size through the font size. */
@@ -35,6 +36,7 @@ const SITE_ICONS = {
   "site:account": <CircleUser {...glyph} />,
   "site:language": <Languages {...glyph} />,
   "site:allAvatars": <LayoutGrid {...glyph} />,
+  "site:ownedAvatars": <UserCheck {...glyph} />,
   "site:dark": <Moon {...glyph} />,
   "site:light": <Sun {...glyph} />,
   "site:clear": <Trash2 {...glyph} />,

@@ -8,6 +8,9 @@ use percent_encoding::percent_decode_str;
 const MAX_PAIRS: usize = 48;
 const MAX_KEY_LEN: usize = 32;
 const MAX_LIST: usize = 10;
+/// A visitor's own avatars go in one list (`avatars=`), so it holds as many as the site lets them register
+/// (web/src/lib/owned-avatars.ts `OWNED_MAX`).
+pub(crate) const MAX_AVATARS: usize = 50;
 const MAX_VALUE_LEN: usize = 100;
 
 #[derive(Default, Debug)]
@@ -22,11 +25,12 @@ impl Params {
             if key.len() > MAX_KEY_LEN {
                 continue;
             }
+            let cap = if key == "avatars" { MAX_AVATARS } else { MAX_LIST };
             let values = v
                 .split('+')
                 .map(|s| percent_decode_str(s).decode_utf8_lossy().trim().chars().take(MAX_VALUE_LEN).collect::<String>())
                 .filter(|s| !s.is_empty())
-                .take(MAX_LIST)
+                .take(cap)
                 .collect();
             // first occurrence wins, like URLSearchParams.get
             map.entry(key.into_owned()).or_insert(values);
@@ -67,8 +71,10 @@ mod tests {
 
     #[test]
     fn caps_list_length() {
-        let q = format!("tags={}", (0..20).map(|i| i.to_string()).collect::<Vec<_>>().join("+"));
-        assert_eq!(Params::parse(&q).list("tags").len(), 10);
+        let list = |n: usize| (0..n).map(|i| i.to_string()).collect::<Vec<_>>().join("+");
+        let q = format!("tags={}&avatars={}", list(super::MAX_AVATARS + 10), list(super::MAX_AVATARS + 10));
+        assert_eq!(Params::parse(&q).list("tags").len(), super::MAX_LIST);
+        assert_eq!(Params::parse(&q).list("avatars").len(), super::MAX_AVATARS);
         let many_keys = (0..100).map(|i| format!("k{i}=1")).collect::<Vec<_>>().join("&");
         assert_eq!(Params::parse(&many_keys).0.len(), super::MAX_PAIRS);
         let long_q = format!("q={}", vec!["a".repeat(30); 6].join("+"));

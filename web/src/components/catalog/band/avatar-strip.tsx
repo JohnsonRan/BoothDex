@@ -38,6 +38,7 @@ import {
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -55,10 +56,13 @@ import { useUi } from "@/components/providers";
 import {
   type Avatar,
   avatarName,
+  avatarSlugs,
   imageSrc,
+  joinAvatars,
   selectAvatar,
   selectedAvatars,
 } from "@/lib/catalog";
+import { useOwnedAvatars } from "@/lib/owned-avatars";
 
 // a card's square at full size and a chip's round avatar (Avatar's 32 px size), in rem at a 16 px root; Booth's
 // avatar thumbnails are square. The band's shrink (band.tsx `--strip-d`, `--strip-scale`) is reckoned from these.
@@ -184,9 +188,9 @@ function lay(el: HTMLElement | null, r: Row, chips: boolean) {
   shift(el, r, area.scrollLeft - s);
 }
 
-const AllGlyph = () => (
+const Glyph = ({ icon }: { icon: `site:${string}` }) => (
   <VStack height="100%" hAlign="center" vAlign="center" className="strip-glyph">
-    <Icon icon="site:allAvatars" size="lg" color="secondary" />
+    <Icon icon={icon} size="lg" color="secondary" />
   </VStack>
 );
 
@@ -249,6 +253,19 @@ const Cards = memo(function Cards({
   const marks = answered?.query === filters.q ? answered.marks : [];
   // A typed model is selected too; an explicit pick still shows before its results arrive.
   const selected = selectedAvatars(filters.avatar, marks);
+  // The visitor's own avatars (settings/owned-avatars.tsx) lead the cards, after a card that picks them all; that
+  // pick stands alone, so their own cards do not show as picked with it.
+  const owned = useOwnedAvatars();
+  const picked = avatarSlugs(filters.avatar);
+  const mine =
+    owned.length > 0 &&
+    picked.length === owned.length &&
+    owned.every((a) => picked.includes(a.slug));
+  const cards = useMemo(() => {
+    const own = new Set(owned.map((a) => a.slug));
+    return [...owned, ...avatars.filter((a) => !own.has(a.slug))];
+  }, [owned, avatars]);
+  const lead = owned.length ? 2 : 1;
   const carousel = useRef<CarouselHandle>(null);
   const strip = useRef<HTMLDivElement>(null);
   const pick = (slug: string) => {
@@ -260,7 +277,7 @@ const Cards = memo(function Cards({
   // keep the chosen avatar in view, also when the page opens on one far down the list. The handle's scrollTo
   // brings a card to the start edge (CarouselHandle.scrollTo, Carousel.d.ts:41-46), where the "previous" button
   // covers it, so the card before it goes there and the chosen one sits whole beside the button.
-  const index = avatars.findIndex((a) => selected.has(a.slug)) + 1;
+  const index = mine ? 1 : cards.findIndex((a) => selected.has(a.slug)) + lead;
   const [used, setUsed] = useState(false);
   const all = used || index >= FIRST_CARDS;
   useEffect(() => {
@@ -344,10 +361,7 @@ const Cards = memo(function Cards({
   );
   // the cards rendered and their names set the chips' places; a resize sets the row's end, a font the names' widths
   // biome-ignore lint/correctness/useExhaustiveDependencies: what is rendered changes the tiles measure reads
-  useLayoutEffect(
-    () => measure(strip.current, row.current),
-    [all, avatars, ui],
-  );
+  useLayoutEffect(() => measure(strip.current, row.current), [all, cards, ui]);
   useEffect(() => {
     const el = strip.current;
     const area = el && scrollArea(el);
@@ -391,14 +405,25 @@ const Cards = memo(function Cards({
     >
       <Tile
         label={t("strip.all")}
+        glyph="site:allAvatars"
         selected={!selected.size}
         onSelect={() => pick("")}
       />
-      {(all ? avatars : avatars.slice(0, FIRST_CARDS - 1)).map((a) => (
+      {owned.length > 0 && (
+        <Tile
+          label={t("strip.mine")}
+          glyph="site:ownedAvatars"
+          selected={mine}
+          onSelect={() =>
+            pick(mine ? "" : joinAvatars(owned.map((a) => a.slug)))
+          }
+        />
+      )}
+      {(all ? cards : cards.slice(0, FIRST_CARDS - lead)).map((a) => (
         <Tile
           key={a.slug}
           label={avatarName(a, ui)}
-          selected={selected.has(a.slug)}
+          selected={!mine && selected.has(a.slug)}
           onSelect={() => pick(selected.has(a.slug) ? "" : a.slug)}
           src={a.image_url && imageSrc(a.image_url, "300x300_a2_g5")}
         />
@@ -415,12 +440,15 @@ function Tile({
   selected,
   onSelect,
   src,
+  glyph = "site:allAvatars",
 }: {
   label: string;
   selected: boolean;
   onSelect: () => void;
   /** the avatar's image; without one a glyph sits on the muted card surface, so the card still reads as one */
   src?: string | null;
+  /** the glyph of a card that is not one avatar ("all", the visitor's own) */
+  glyph?: `site:${string}`;
 }) {
   const image = (radius?: string) =>
     src ? (
@@ -431,7 +459,7 @@ function Tile({
         decoding="async"
       />
     ) : (
-      <AllGlyph />
+      <Glyph icon={glyph} />
     );
   return (
     <VStack

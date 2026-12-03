@@ -15,6 +15,7 @@ import { Activity } from "react";
 import { Account } from "@/components/account/account-button";
 import { Favourites } from "@/components/account/favourites";
 import { AccountProvider } from "@/components/account/session";
+import { FitMarks } from "@/components/catalog/results/fit-marks";
 import { Guestbook } from "@/components/guestbook/guestbook-button";
 import { ItemHost } from "@/components/item/item-host";
 import { useUi } from "@/components/providers";
@@ -94,6 +95,7 @@ export function SiteFrame({
         </AppShell>
       </ItemHost>
       <Favourites />
+      <FitMarks />
       <BackToTop />
     </AccountProvider>
   );

@@ -3,7 +3,12 @@
 // Quote range "field low – high", `quoteLabel` :2493-2499) and what a saved search's summary lists
 // (`filterTokenLabel`, :1268-1289). One source for both, so a saved search describes itself as the row did.
 
-import { FEATURES, type Filters, filtersToQuery } from "@/lib/catalog";
+import {
+  avatarSlugs,
+  FEATURES,
+  type Filters,
+  filtersToQuery,
+} from "@/lib/catalog";
 import type { MessageKey } from "@/lib/messages";
 import type { Translate } from "@/lib/settings-core";
 
@@ -117,8 +122,14 @@ export function clauseTexts(
     out.gender = clause("filter.gender", t(`filter.${f.gender}`));
   if (f.view !== "avatars" && f.sc)
     out.sc = clause("filter.categories", name(names.categories, f.sc));
-  if (f.avatar)
-    out.avatar = clause("filter.avatar", name(names.avatars, f.avatar));
+  const avatars = avatarSlugs(f.avatar);
+  if (avatars.length)
+    out.avatar = clause(
+      "filter.avatar",
+      avatars.length > 1
+        ? t("filter.avatarCount", { count: avatars.length })
+        : name(names.avatars, avatars[0]),
+    );
   if (f.adult === "include")
     out.adult = clause("filter.rating", t("filter.all"));
   // free is a value; a bound reads as its comparison, as the Quote range does

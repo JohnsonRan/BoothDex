@@ -25,6 +25,8 @@ export const en: Dict = {
   "title.count": "{n} items",
   "title.backToAll": "Back to all",
   "strip.all": "All",
+  "strip.mine": "My avatars",
+  "tile.fits": "Fits {name}",
   "sort.label": "Sort",
   "sort.trending": "Trending",
   "sort.relevant": "Relevance",
@@ -58,6 +60,7 @@ export const en: Dict = {
   "filter.compare": "{field} {value}",
   "filter.includes": "{field} include {value}",
   "filter.avatar": "Avatar",
+  "filter.avatarCount": "{count} avatars",
   "filter.clearAll": "Clear all",
   "filter.region": "Filters and sort",
   "filter.rail": "Filters",
@@ -279,6 +282,13 @@ export const en: Dict = {
   "settings.language": "Language & region",
   "settings.languageDesc":
     "Interface language, item text and the currency of prices.",
+  "settings.avatars": "My avatars",
+  "settings.avatarsDesc":
+    "The avatars you own. Filter by all of them at once, and see the items that fit them marked in the results.",
+  "settings.owned": "Avatars you own",
+  "settings.ownedDesc": "Kept in this browser, up to {count}.",
+  "settings.ownedSearch": "Search avatar names",
+  "settings.ownedNone": "No avatar found",
   "settings.uiDesc": "Used in menus, buttons and messages.",
   "settings.contentDesc":
     "Item titles and descriptions; the original shows where there is no translation.",

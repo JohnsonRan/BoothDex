@@ -149,14 +149,17 @@ pub struct Translation {
 
 #[cfg(test)]
 impl ItemResponse {
-    /// Reference projection for checking the SQL card path: bio, variations, tags, linked avatars and categories come
-    /// back empty, translations keep only titles and images only the cover and hover preview.
+    /// Reference projection for checking the SQL card path: bio, variations, tags and categories come back empty,
+    /// linked avatars keep their names but no picture, translations keep only titles and images only the cover and
+    /// hover preview.
     /// A page of 100 shrinks from ~1.3 MB to ~100 KB of JSON; the item page loads the full record.
     pub fn card(mut self) -> Self {
         self.bio.clear();
         self.booth_tags.clear();
         self.variations.clear();
-        self.linked_avatars.clear();
+        for a in &mut self.linked_avatars {
+            a.image_url = None;
+        }
         self.categories.clear();
         self.media.truncate(2);
         if let Some(b) = &mut self.booth_images {
@@ -397,8 +400,11 @@ pub async fn load_items(pool: &PgPool, ids: &[i64], card: bool) -> Result<Vec<It
                 from jsonb_each(case when jsonb_typeof(i.translations) = 'object' then i.translations else '{}'::jsonb end) t(lang, translation)
                 where jsonb_typeof(translation) = 'object' and translation ? 'title'
             ) else i.translations end,
-            'linked_avatars', case when $2 then '[]'::jsonb else coalesce((select jsonb_agg(jsonb_build_object('slug', a.slug, 'en', a.name_en, 'ja', a.name_ja, 'ko', a.name_ko, 'image_url', coalesce((select b.images[1] from booth_images b where b.item_id = a.avatar_item_id), a.image_url)) order by a.slug)
-                               from item_avatars ia join avatars a on a.slug = ia.avatar_slug where ia.item_id = i.id), '[]'::jsonb) end,
+            -- a card keeps the avatars' names, which mark the results that fit the visitor's own avatars, but not
+            -- their pictures
+            'linked_avatars', coalesce((select jsonb_agg(jsonb_build_object('slug', a.slug, 'en', a.name_en, 'ja', a.name_ja, 'ko', a.name_ko, 'image_url',
+                                   case when $2 then null else coalesce((select b.images[1] from booth_images b where b.item_id = a.avatar_item_id), a.image_url) end) order by a.slug)
+                               from item_avatars ia join avatars a on a.slug = ia.avatar_slug where ia.item_id = i.id), '[]'::jsonb),
             'categories', case when $2 then '[]'::jsonb else coalesce((select jsonb_agg(jsonb_build_object('slug', ic.category_slug, 'is_primary', ic.is_primary))
                                from item_categories ic where ic.item_id = i.id), '[]'::jsonb) end,
             -- Booth image URLs (canonical); `media` keeps the archived VRCatalogue CDN URLs for delisted items
@@ -441,7 +447,7 @@ mod tests {
                 status: "addable_to_cart".into(),
                 kind: "digital".into(),
             }],
-            linked_avatars: vec![LinkedAvatar { slug: "shinano".into(), en: "Shinano".into(), ja: None, ko: None, image_url: None }],
+            linked_avatars: vec![LinkedAvatar { slug: "shinano".into(), en: "Shinano".into(), ja: None, ko: None, image_url: Some("a".into()) }],
             categories: vec![ItemCategory { slug: "hair".into(), is_primary: true }],
             translations: json!({
                 "en": { "title": "T", "bio": "B", "variations": { "v": "V" } },
@@ -456,7 +462,8 @@ mod tests {
         assert!(card.booth_tags.is_empty());
         assert_eq!(card.media, vec!["m1", "m2"]);
         assert_eq!(card.booth_images, Some(vec!["b1".into(), "b2".into()]));
-        assert!(card.variations.is_empty() && card.linked_avatars.is_empty() && card.categories.is_empty());
+        assert!(card.variations.is_empty() && card.categories.is_empty());
+        assert_eq!(card.linked_avatars, vec![LinkedAvatar { slug: "shinano".into(), en: "Shinano".into(), ja: None, ko: None, image_url: None }]);
         assert_eq!(card.translations, json!({ "en": { "title": "T" } }));
     }
 
