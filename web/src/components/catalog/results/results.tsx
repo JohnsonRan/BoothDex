@@ -162,12 +162,15 @@ export async function Results({
   }
   const [known, searches] = await Promise.all([rates, related]);
   const tiles = result.items.map((item) => tileOf(item, settings, known, t));
+  // fit marks show only while no avatar is picked (the strip's "all"): with one picked, every result fits it
+  const avatarPicked =
+    !!filters.avatar || result.recognized.some((m) => m.kind === "model");
   const href = (n: number) =>
     `?${pageQuery(filtersToQuery(filters), n, lexical)}`;
   return (
     <KeepResults>
       <Swap>
-        <VStack gap={6}>
+        <VStack gap={6} data-avatar-picked={avatarPicked ? "" : undefined}>
           {result.typoTolerant && (
             <TypoNote
               result={result}

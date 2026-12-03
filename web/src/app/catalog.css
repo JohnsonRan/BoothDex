@@ -85,7 +85,8 @@ img[data-failed] {
 }
 /* An item that fits one of the visitor's own avatars (catalog/results/fit-marks.tsx sets `data-fit`, the avatar's
    name): a capsule at the cover's upper start, a Token's round end and supporting text on the surface colour, so it
-   reads on any cover. Unnamed it is not drawn. */
+   reads on any cover. Unnamed it is not drawn, nor in results narrowed to an avatar (catalog/results/results.tsx
+   `data-avatar-picked`), where every item fits it. */
 .tile-fit {
   position: relative;
   align-self: start;
@@ -110,7 +111,8 @@ img[data-failed] {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.tile-fit:not([data-fit]) {
+.tile-fit:not([data-fit]),
+[data-avatar-picked] .tile-fit {
   display: none;
 }
 @media (hover: hover) and (pointer: fine) {

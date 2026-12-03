@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { VStack } from "@astryxdesign/core/Stack";
 import {
   AppRouterContext,
   type AppRouterInstance,
@@ -49,7 +50,8 @@ const results = (
     outcome: Promise.resolve({
       state: "ok",
       ms: 1,
-      result,
+      // the API always sends what it read the query as
+      result: { recognized: [], ...result },
     } as unknown as SearchOutcome),
     rates: Promise.resolve({}),
     settings: { ...DEFAULT_SETTINGS, ui: "en" },
@@ -336,4 +338,34 @@ test("signed-out and cold-start For you views render their own states, while fil
   expect(collect(filteredTree, ForYouEmpty)).toHaveLength(0);
   expect(collect(filteredTree, EmptyResults)).toHaveLength(1);
   expect(wrap(filtered, filteredTree)).toContain(MESSAGES.en["list.empty"]);
+});
+
+test("the fit marks are hidden while an avatar is picked or typed", async () => {
+  const base = {
+    items: [item],
+    count: 1,
+    page: 1,
+    totalPages: 1,
+    pageSize: 30,
+  };
+  const hidden = async (result: Record<string, unknown>, filters: Filters) =>
+    collect(await results(result, { filters }), VStack).some(
+      (e) => e.props["data-avatar-picked"] !== undefined,
+    );
+  expect(await hidden(base, { ...DEFAULT_FILTERS, q: "skirt" })).toBe(false);
+  expect(await hidden(base, { ...DEFAULT_FILTERS, avatar: "shinano" })).toBe(
+    true,
+  );
+  const typed: Recognized = {
+    kind: "model",
+    slug: "shinano",
+    words: ["shinano"],
+    typo: false,
+  };
+  expect(
+    await hidden(
+      { ...base, recognized: [typed] },
+      { ...DEFAULT_FILTERS, q: "shinano" },
+    ),
+  ).toBe(true);
 });
