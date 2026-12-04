@@ -1,8 +1,9 @@
 "use client";
 // Names the fit mark of every tile whose item fits one of the visitor's own avatars (lib/owned-avatars.ts). The
-// tiles are server markup carrying `data-fits` (item-tile.tsx), so one pass sets `data-fit` (the name drawn,
+// tiles are server markup carrying `data-fits` (item-tile.tsx), so one pass sets `data-fit` (the count drawn,
 // app/catalog.css .tile-fit) and the mark's accessible name, as account/favourites.tsx marks its buttons; tiles
-// added later are marked as they arrive. A tile that fits several owned avatars names the first registered and a count.
+// added later are marked as they arrive. A tile that fits one owned avatar draws the icon alone; one that fits
+// several draws how many, and its label names them in the order the visitor registered them.
 
 import { useEffect } from "react";
 import { useUi } from "@/components/providers";
@@ -23,20 +24,18 @@ export function markFit(el: Mark, owned: Avatar[], ui: UiLang, t: Translate) {
   const fits = owned
     .filter((a) => slugs.has(a.slug))
     .map((a) => avatarName(a, ui));
-  const name = fits.length
-    ? fits.length > 1
-      ? `${fits[0]} +${fits.length - 1}`
-      : fits[0]
+  // the label names every fit, in the interface language, so it can change while the drawn count stays
+  const label = fits.length
+    ? t("tile.fits", { name: fits.join(", ") })
     : undefined;
-  // the label names every fit, in the interface language, so it can change while the drawn name stays
-  const label = name && t("tile.fits", { name: fits.join(", ") });
+  const count = fits.length > 1 ? String(fits.length) : "";
   if (
-    el.dataset.fit === name &&
+    el.dataset.fit === (label && count) &&
     (el.getAttribute("aria-label") ?? undefined) === label
   )
     return;
-  if (name && label) {
-    el.dataset.fit = name;
+  if (label) {
+    el.dataset.fit = count;
     el.setAttribute("aria-label", label);
   } else {
     delete el.dataset.fit;
