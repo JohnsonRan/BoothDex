@@ -128,6 +128,7 @@ export type Filters = {
   noTypo: boolean;
   /** the query's words alone (API xl=0): not also searched as the BOOTH tags that translate them */
   noExpand: boolean;
+  /** the avatars the items fit, slugs joined by `+` (avatarSlugs): one picked, or the visitor's own as one pick */
   avatar: string;
   sc: string;
   features: Feature[];
@@ -210,7 +211,7 @@ export function parseFilters(search: string): Filters {
     q: one("q"),
     noTypo: one("typo") === "0",
     noExpand: one("xl") === "0",
-    avatar: raw.get("avatars")?.[0] ?? "",
+    avatar: joinAvatars(raw.get("avatars") ?? []),
     sc: raw.get("sc")?.[0] ?? "",
     features: (raw.get("if") ?? []).filter((f): f is Feature => f in FEATURES),
     author: one("authors"),
@@ -231,7 +232,8 @@ export function filtersToQuery(f: Filters): string {
   if (f.q) parts.push(`q=${enc(f.q)}`);
   if (f.q && f.noTypo) parts.push("typo=0");
   if (f.q && f.noExpand) parts.push("xl=0");
-  if (f.avatar) parts.push(`avatars=${enc(f.avatar)}`);
+  if (f.avatar)
+    parts.push(`avatars=${avatarSlugs(f.avatar).map(enc).join("+")}`);
   if (f.sc) parts.push(`sc=${enc(f.sc)}`);
   if (f.features.length) parts.push(`if=${f.features.map(enc).join("+")}`);
   if (f.author) parts.push(`authors=${enc(f.author)}`);
@@ -306,11 +308,16 @@ export function markTokens<M extends { words: string[] }>(
   return out;
 }
 
+/** The slugs of the avatar filter (`Filters.avatar`); an avatar slug has no `+`. */
+export const avatarSlugs = (avatar: string) =>
+  avatar.split("+").filter(Boolean);
+export const joinAvatars = (slugs: string[]) => slugs.join("+");
+
 /** Explicit and query-recognized models are both active constraints, so the strip shows both. */
 export function selectedAvatars(avatar: string, marks: Recognized[]) {
   return new Set(
     [
-      avatar,
+      ...avatarSlugs(avatar),
       ...marks.filter((m) => m.kind === "model").map((m) => m.slug),
     ].filter(Boolean),
   );

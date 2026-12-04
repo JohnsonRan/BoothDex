@@ -203,7 +203,7 @@ const FILTERS: [&str; 19] = [
 const MAX_WITHOUT: usize = 8;
 
 /// `without=` from a raw query: groups of parameter names, a `+` (or a space) between groups and a `,` between
-/// names. Read like `item_ids` (items.rs): split after decoding, as the web proxy re-encodes the separators. At
+/// names. Read like `item_ids` (items.rs): split after decoding, so an encoded separator counts too. At
 /// most 8 groups; a name outside `FILTERS` is dropped, and its group stays in place so the answers keep the order.
 pub fn without_groups(query: &str) -> Vec<Vec<&'static str>> {
     let Some(raw) = query.split('&').find_map(|kv| kv.strip_prefix("without=")) else { return Vec::new() };

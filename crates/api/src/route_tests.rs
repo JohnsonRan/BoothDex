@@ -284,3 +284,32 @@ async fn search_head_charges_capped_records_not_full_page_size() {
     assert_eq!(call("203.0.113.82", "pageSize=24&head=200").await, StatusCode::OK);
     assert_eq!(call("203.0.113.82", "pageSize=24&head=200").await, StatusCode::TOO_MANY_REQUESTS);
 }
+
+/// Through the router `main` serves: the query the site's proxy hands on in `x-raw-query` is the one a handler
+/// reads (raw_query.rs), so the "+" that separates list values survives Next.js's rewrite, which sends it as "%20".
+/// A header that says another query is ignored.
+#[tokio::test]
+async fn handlers_read_the_query_as_the_browser_sent_it() {
+    use serde_json::json;
+    let avatars = crate::Lookup::new(["kipfel", "shinano", "mio alca"].map(|s| (vec![s.to_string()], json!({ "slug": s }), 1)).to_vec());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let state = crate::state::test_state_with(avatars);
+    // no Turnstile: the lookups' rate limit reads these settings instead of the database
+    state.turnstile.store(Some(std::sync::Arc::new(crate::turnstile::resolve(&json!({}), |_| None))));
+    let app = crate::app(state);
+    tokio::spawn(async move { axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await });
+    let found = |query: &'static str, raw: Option<&'static str>| {
+        let mut request = reqwest::Client::new().get(format!("{base}/api/avatars?{query}"));
+        if let Some(raw) = raw {
+            request = request.header("x-raw-query", raw);
+        }
+        async move { request.send().await.unwrap().json::<serde_json::Value>().await.unwrap()["items"].clone() }
+    };
+    // "q=mio++alca" as forwarded: "+" separates values, which read as "mio alca"; "%20%20" keeps both spaces
+    assert_eq!(found("q=mio%20%20alca", None).await, json!([]));
+    assert_eq!(found("q=mio%20%20alca", Some("?q=mio++alca")).await, json!([{ "slug": "mio alca", "item_count": 1 }]));
+    // another query, or not a query: the URI's stands
+    assert_eq!(found("q=kipfel", Some("?q=shinano")).await, json!([{ "slug": "kipfel", "item_count": 1 }]));
+    assert_eq!(found("q=kipfel", Some("/api/avatars?q=kipfel")).await, json!([{ "slug": "kipfel", "item_count": 1 }]));
+}

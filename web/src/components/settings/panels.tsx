@@ -39,6 +39,7 @@ import {
   SUPPORT_URL,
 } from "@/lib/settings-core";
 import { DataPanel } from "./delete-account";
+import { OwnedAvatarsPanel } from "./owned-avatars";
 import { ProfilePanel } from "./profile";
 import { CONTROL_WIDTH, SettingsCard, SettingsRow } from "./rows";
 import { ThemeChoiceCards } from "./theme-choice";
@@ -46,6 +47,7 @@ import { ThemeChoiceCards } from "./theme-choice";
 export type PanelId =
   | "appearance"
   | "language"
+  | "avatars"
   | "profile"
   | "devices"
   | "data"
@@ -79,6 +81,12 @@ export const PANEL_GROUPS: PanelGroup[] = [
         label: "settings.language",
         description: "settings.languageDesc",
         icon: "site:language",
+      },
+      {
+        id: "avatars",
+        label: "settings.avatars",
+        description: "settings.avatarsDesc",
+        icon: "site:ownedAvatars",
       },
     ],
   },
@@ -438,6 +446,8 @@ export function SettingsPanelBody({ panel }: { panel: PanelId }) {
       return <AppearancePanel />;
     case "language":
       return <LanguagePanel />;
+    case "avatars":
+      return <OwnedAvatarsPanel />;
     case "profile":
       return <ProfilePanel />;
     case "devices":

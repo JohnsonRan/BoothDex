@@ -86,6 +86,12 @@ const texts: LegalTexts = {
                   "Until you clear it",
                 ],
                 [
+                  "ownedAvatars",
+                  "Local storage",
+                  "The avatars you registered as yours in Settings.",
+                  "Until you clear it",
+                ],
+                [
                   "account",
                   "Local storage",
                   "Whether this browser is signed in, so the page looks right while it loads.",

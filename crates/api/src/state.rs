@@ -136,12 +136,18 @@ impl AppState {
 /// An API with an empty catalogue, tight limits and a pool that never connects, for handler tests.
 #[cfg(test)]
 pub(crate) fn test_state() -> std::sync::Arc<super::AppState> {
+    test_state_with(super::Lookup::new(Vec::new()))
+}
+
+/// `test_state` whose avatar lookup (`/api/avatars`) holds `avatars`.
+#[cfg(test)]
+pub(crate) fn test_state_with(avatars: super::Lookup) -> std::sync::Arc<super::AppState> {
     let catalog = super::catalog::Catalog::build(Vec::new(), 0, None).unwrap();
     let snap = super::Snapshot {
         catalog,
         category_phrases: Default::default(),
         related: Default::default(),
-        avatars: super::Lookup::new(Vec::new()),
+        avatars,
         authors: super::Lookup::new(Vec::new()),
         tags: super::Lookup::new(Vec::new()),
         booth_tags: super::Lookup::new(Vec::new()),

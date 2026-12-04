@@ -49,7 +49,8 @@ const COLUMNS = remColumns("20rem", "fit");
 
 type Gallery = { images: string[]; complete: boolean };
 
-/** The full record (cards carry no bio, variations or avatars) and, once the API has it, Booth's whole gallery. */
+/** The full record (cards carry no bio or variations, and their avatars no pictures) and, once the API has it,
+ * Booth's whole gallery. */
 function useItem(id: number): ItemResponse | null {
   const { notify, recordView } = useAccount();
   const { close } = useItemOpener();
