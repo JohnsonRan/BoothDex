@@ -33,6 +33,9 @@ mod state;
 mod tag_words;
 mod text;
 mod turnstile;
+// the routes that read it are served in a later change
+#[allow(dead_code)]
+mod v1;
 
 #[cfg(test)]
 mod cross_site_tests;

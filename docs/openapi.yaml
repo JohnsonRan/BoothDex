@@ -14,7 +14,9 @@ info:
     - Paged lists take `page` (from 1) and `per_page`.
     - Every error, a malformed path or body included, is `application/problem+json`
       ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)) with a stable `code`.
-    - A list parameter takes at most 10 values; `avatar` takes 50, as many as an account may own.
+    - A list parameter keeps its first 10 values; `avatar` keeps 50, as many as an account may own, and `id` 100.
+      A parameter that takes one value reads its first one. A value outside a parameter's schema reads as the
+      parameter's default.
     - A request is refused with `429` and `Retry-After` when it exceeds a rate limit.
     - Readiness is outside version 1: `GET /api/health` answers 200 once the catalogue is loaded and 503 while it
       loads.
