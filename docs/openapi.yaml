@@ -1432,7 +1432,9 @@ components:
 
     ProblemCode:
       description: |
-        Stable reason for a refusal. `internal` stands for any server failure.
+        Stable reason for a refusal. `internal` stands for any server failure. `bad_request` is a path, query or
+        body the server could not read, with what it could not read as `detail`; `not_found` a path and
+        `method_not_allowed` a method that version 1 does not serve.
       type: string
       enum:
         - internal
@@ -1442,6 +1444,8 @@ components:
         - sign_in_required
         - cross_site_request
         - bad_request
+        - not_found
+        - method_not_allowed
         - bad_credentials
         - too_many_attempts
         - account_disabled

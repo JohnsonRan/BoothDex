@@ -33,7 +33,7 @@ mod state;
 mod tag_words;
 mod text;
 mod turnstile;
-// the routes that read it are served in a later change
+// the routes that read version 1 queries are served in a later change
 #[allow(dead_code)]
 mod v1;
 
@@ -48,6 +48,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use axum::http::StatusCode;
+use axum::response::IntoResponse as _;
 use axum::routing::get;
 use axum::{Json, Router};
 use tower_http::compression::Predicate as _;
@@ -111,6 +112,8 @@ fn app(state: Arc<AppState>) -> Router {
         .layer(axum::middleware::from_fn_with_state(state.clone(), limit::warn_unforwarded))
         // outside the routes' rate limits: a refused write costs nothing and draws no token from the visitor's buckets
         .layer(axum::middleware::from_fn(account::refuse_cross_site_writes))
+        // version 1 answers its errors as problems, the refusals above included
+        .layer(axum::middleware::from_fn(v1::problem::answer))
         // gzip would buffer the admin SSE stream
         .layer(tower_http::compression::CompressionLayer::new().compress_when(
             tower_http::compression::predicate::DefaultPredicate::new()
@@ -127,12 +130,22 @@ fn app(state: Arc<AppState>) -> Router {
 /// failing to connect. Stops when `ready` fires; the real server then binds the same address.
 async fn serve_starting(bind: &str, ready: tokio::sync::oneshot::Receiver<()>) -> Result<tokio::task::JoinHandle<()>> {
     let listener = tokio::net::TcpListener::bind(bind).await?;
-    let app = Router::new().fallback(|| async {
-        (StatusCode::SERVICE_UNAVAILABLE, [(axum::http::header::RETRY_AFTER, "5")], Json(json!({ "ok": false, "starting": true, "error": "Starting up" })))
-    });
+    let app = starting_app();
     Ok(tokio::spawn(async move {
         let _ = axum::serve(listener, app).with_graceful_shutdown(async { ready.await.ok(); }).await;
     }))
+}
+
+/// The placeholder's answer to every request: 503 with `Retry-After`, a problem under `/api/v1`.
+fn starting_app() -> Router {
+    Router::new()
+        .fallback(|| async {
+            let body = Json(json!({ "ok": false, "starting": true, "error": "Starting up" }));
+            let mut response = (StatusCode::SERVICE_UNAVAILABLE, [(axum::http::header::RETRY_AFTER, "5")], body).into_response();
+            response.extensions_mut().insert(v1::problem::Problem::new(StatusCode::SERVICE_UNAVAILABLE, "starting", "The service is starting."));
+            response
+        })
+        .layer(axum::middleware::from_fn(v1::problem::answer))
 }
 
 /// Ctrl+C, or the SIGTERM of `docker stop`: as PID 1 the API would otherwise ignore it until it is killed.

@@ -9,6 +9,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
 use crate::limit::RateLimited;
+use crate::v1::problem::Problem;
 
 /// Every refusal the API answers with. Its name in snake_case is the `code` of the error body, which the site
 /// words in the visitor's language (web/src/lib/messages.ts, web/src/components/admin/messages.ts): the generated
@@ -138,16 +139,22 @@ pub(crate) enum ApiError {
     Internal(anyhow::Error),
 }
 
+/// The old routes' JSON body, with the `Problem` that version 1 answers instead (v1/problem.rs).
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        match self {
-            Self::Refused(refusal, message) => (refusal.parts().0, Json(json!({ "ok": false, "code": refusal, "error": message }))).into_response(),
-            Self::Limited(limited) => limited.into_response(),
+        let (mut response, problem) = match self {
+            Self::Refused(refusal, message) => {
+                let body = Json(json!({ "ok": false, "code": refusal, "error": message }));
+                ((refusal.parts().0, body).into_response(), Problem::refused(refusal, message))
+            }
+            Self::Limited(limited) => return limited.into_response(),
             Self::Internal(cause) => {
                 eprintln!("error: {cause:#}");
-                (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "ok": false, "error": "internal error" }))).into_response()
+                ((StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "ok": false, "error": "internal error" }))).into_response(), Problem::internal())
             }
-        }
+        };
+        response.extensions_mut().insert(problem);
+        response
     }
 }
 

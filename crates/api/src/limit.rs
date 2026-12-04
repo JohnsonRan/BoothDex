@@ -12,6 +12,7 @@ use serde_json::json;
 
 use crate::error::Refusal;
 use crate::turnstile::TurnstileConfig;
+use crate::v1::problem::Problem;
 
 pub(crate) const TOO_MANY: &str = "Too many requests. Try again shortly.";
 
@@ -30,13 +31,16 @@ impl RateLimited {
     }
 }
 
+/// The old routes' JSON body, with the `Problem` that version 1 answers instead (v1/problem.rs).
 impl IntoResponse for RateLimited {
     fn into_response(self) -> Response {
-        let body = match self.offer {
+        let body = match &self.offer {
             Some(site_key) => json!({ "ok": false, "code": Refusal::VerificationOffered, "error": TOO_MANY, "site_key": site_key }),
             None => json!({ "ok": false, "error": TOO_MANY }),
         };
-        (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, self.retry_after.to_string())], Json(body)).into_response()
+        let mut response = (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, self.retry_after.to_string())], Json(body)).into_response();
+        response.extensions_mut().insert(Problem::rate_limited(TOO_MANY, self.offer));
+        response
     }
 }
 
