@@ -12,13 +12,17 @@ pub struct SearchRequest {
     /// never blank
     pub q: Option<String>,
     pub view: View,
-    /// female or male; applies in the avatar view
+    /// avatar bodies only, of this support, within a personal view (`kind=avatar` of version 1)
+    pub bodies: Option<Support>,
+    /// female or male; applies in the avatar view and to `bodies`
     pub gender: Option<String>,
     pub adult: Adult,
     pub avatars: Vec<String>,
     pub authors: Vec<String>,
     pub tags: Vec<String>,
     pub btags: Vec<String>,
+    /// `tags` and `btags` keep items with every one of them (version 1), not any one
+    pub every_tag: bool,
     pub bc: Vec<String>,
     pub sc: Vec<String>,
     /// `sc` matches primary categories only
@@ -96,6 +100,8 @@ pub enum Sort {
     Likes,
     Title,
     Trending,
+    /// the personal view's favourites, newest favourite first
+    Favourited,
 }
 
 impl From<&Params> for SearchRequest {
@@ -113,6 +119,7 @@ impl From<&Params> for SearchRequest {
                 }),
                 _ => View::Items,
             },
+            bodies: None,
             gender: p.get("gender").filter(|g| g == "female" || g == "male"),
             adult: match p.get("adult").as_deref() {
                 Some("include") => Adult::Include,
@@ -124,6 +131,7 @@ impl From<&Params> for SearchRequest {
             authors: p.list("authors").to_vec(),
             tags: p.list("tags").to_vec(),
             btags: p.list("btags").to_vec(),
+            every_tag: false,
             bc: p.list("bc").to_vec(),
             sc: p.list("sc").to_vec(),
             scp: p.get("scp").as_deref() == Some("1"),

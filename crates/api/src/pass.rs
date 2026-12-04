@@ -139,20 +139,18 @@ pub(crate) struct Verify {
 /// answered 403 `verification_failed`; when siteverify cannot judge it, 503 `verification_unavailable` and no pass:
 /// the visitor keeps the stricter limits, which still let them browse. Closed (503) while the switch is off.
 pub(crate) async fn verify(State(s): State<Arc<AppState>>, ClientIp(ip): ClientIp, Json(b): Json<Verify>) -> Result<Response, ApiError> {
+    Ok(([(header::SET_COOKIE, grant(&s, ip, b).await?)], Json(json!({ "ok": true }))).into_response())
+}
+
+/// Checks the token and answers the `pass` cookie it earns.
+pub(crate) async fn grant(s: &AppState, ip: IpAddr, b: Verify) -> Result<String, ApiError> {
     let config = s.turnstile_config().await?;
     let Some((_, secret)) = config.strict_keys() else { return Err(Refusal::VerificationUnavailable.into()) };
     s.limits.verify.check(ip)?;
-    match turnstile::verdict(&s, secret, &b.token, ip, ACTION).await {
-        Verdict::Passed => {
-            // Path=/: the browser sends the pass with the page and its navigations too, and the server's reads for them
-            // pass it on (web lib/server-data.ts, `visitorHeaders`); under Path=/api those reads would stay strict
-            let cookie = format!(
-                "{COOKIE}={}; Path=/; HttpOnly; SameSite=Lax{}; Max-Age={TTL}",
-                s.pass_key.issue(ip, now() + TTL),
-                account::secure_flag()
-            );
-            Ok(([(header::SET_COOKIE, cookie)], Json(json!({ "ok": true }))).into_response())
-        }
+    match turnstile::verdict(s, secret, &b.token, ip, ACTION).await {
+        // Path=/: the browser sends the pass with the page and its navigations too, and the server's reads for them
+        // pass it on (web lib/server-data.ts, `visitorHeaders`); under Path=/api those reads would stay strict
+        Verdict::Passed => Ok(format!("{COOKIE}={}; Path=/; HttpOnly; SameSite=Lax{}; Max-Age={TTL}", s.pass_key.issue(ip, now() + TTL), account::secure_flag())),
         Verdict::Refused => Err(Refusal::VerificationFailed.into()),
         Verdict::Unjudged => Err(Refusal::VerificationUnavailable.into()),
     }

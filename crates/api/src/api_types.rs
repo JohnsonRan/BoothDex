@@ -4,7 +4,7 @@
 
 use ts_rs::{Config, TS};
 
-use crate::{db, error, guestbook, recommend, related, search};
+use crate::{account, db, error, guestbook, recommend, related, search, v1};
 
 const OUT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/src/lib/api-types.ts");
 
@@ -36,6 +36,11 @@ fn generate() -> String {
         guestbook::GuestbookEntry::decl(&cfg),
         guestbook::GuestbookStatus::decl(&cfg),
         error::Refusal::decl(&cfg),
+        v1::ItemPage::decl(&cfg),
+        v1::Recognition::decl(&cfg),
+        v1::RecognitionKind::decl(&cfg),
+        v1::Facets::decl(&cfg),
+        account::owned::OwnedAvatars::decl(&cfg),
     ];
     let mut out = String::from(
         "// Generated from the Rust response types (crates/api/src/api_types.rs). Do not edit:\n\

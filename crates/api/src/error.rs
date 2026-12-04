@@ -38,6 +38,10 @@ pub(crate) enum Refusal {
     /// answered with the reason `account::profile::validate_preferences` gives
     BadPreferences,
     UnknownItem,
+    /// an avatar the catalogue does not list
+    UnknownAvatar,
+    /// a request the API reads but refuses as a whole; the message says why
+    BadRequest,
     BadSavedSearch,
     SavedSearchLimit,
     NoSuchUser,
@@ -92,6 +96,8 @@ impl Refusal {
             Self::AdminCannotDelete => (S::CONFLICT, "Admins can't delete their account."),
             Self::BadPreferences => (S::BAD_REQUEST, "Invalid preferences."),
             Self::UnknownItem => (S::NOT_FOUND, "Unknown item."),
+            Self::UnknownAvatar => (S::BAD_REQUEST, "Unknown avatar."),
+            Self::BadRequest => (S::BAD_REQUEST, "Invalid request."),
             Self::BadSavedSearch => (S::BAD_REQUEST, "Invalid name or query."),
             Self::SavedSearchLimit => (S::CONFLICT, "Saved search limit reached."),
             Self::NoSuchUser => (S::NOT_FOUND, "No such user"),

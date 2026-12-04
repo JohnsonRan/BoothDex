@@ -39,7 +39,7 @@ pub(super) fn dictionary(rows: &[(&str, &[&str])]) -> TagWords {
 
 impl Catalog {
     pub(super) fn search_plain(&self, query: &str, now: i64, favourites: Option<&RoaringBitmap>) -> Result<SearchResult> {
-        self.search(&request(query), now, favourites.map(Scope::Favourites), None, None, true)
+        self.search(&request(query), now, favourites.map(|f| Scope::Favourites(f, None)), None, None, true)
     }
 }
 
@@ -154,8 +154,8 @@ fn facets_ignore_own_group_and_skipping_facets_preserves_results() {
     ] {
         let p = request(query);
         for sem in [None, Some(semantic)] {
-            let mut full = c.search(&p, 0, Some(Scope::Favourites(&favourites)), sem, None, true).unwrap();
-            let light = c.search(&p, 0, Some(Scope::Favourites(&favourites)), sem, None, false).unwrap();
+            let mut full = c.search(&p, 0, Some(Scope::Favourites(&favourites, None)), sem, None, true).unwrap();
+            let light = c.search(&p, 0, Some(Scope::Favourites(&favourites, None)), sem, None, false).unwrap();
             assert_eq!(light.facets, Facets::default());
             full.facets = Facets::default();
             assert_eq!(full, light, "query {query:?}");
@@ -205,5 +205,29 @@ fn sort_and_paging_match_full_sort_and_favourites_span_all_kinds() {
                 }
             }
         }
+    }
+}
+
+/// `bodies` narrows either personal view to avatar bodies of its support, and lets `gender` apply there.
+#[test]
+fn avatar_bodies_narrow_a_personal_view() {
+    use crate::search_request::Support;
+    let c = catalog();
+    let picked = c.docs_for(&[1, 2, 6]);
+    let rec = Recommendations { docs: picked.clone(), scores: Default::default() };
+    for (view, scope) in [("v=favourites", Scope::Favourites(&picked, None)), ("v=for-you", Scope::ForYou(&rec))] {
+        let found = |query: &str, bodies: Option<Support>| {
+            let mut r = request(&format!("{view}&pageSize=100&{query}"));
+            r.bodies = bodies;
+            let mut ids = c.search(&r, 0, Some(scope), None, None, false).unwrap().ids;
+            ids.sort();
+            ids
+        };
+        assert_eq!(found("", None), [1, 2, 6], "{view}");
+        assert_eq!(found("", Some(Support::Supported)), [6], "{view}");
+        assert_eq!(found("", Some(Support::Unsupported)), Vec::<i64>::new(), "{view}");
+        assert_eq!(found("gender=female", Some(Support::All)), [6], "{view}");
+        assert_eq!(found("gender=male", Some(Support::All)), Vec::<i64>::new(), "{view}");
+        assert_eq!(found("gender=male", None), [1, 2, 6], "{view}");
     }
 }

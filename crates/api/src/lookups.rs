@@ -17,12 +17,17 @@ use crate::{AppState, limit};
 /// typeahead word or picker opening is not asked again; after a forced reload a kept list lags up to that long.
 const LOOKUP_CACHE: &str = "public, max-age=300";
 
-fn cached(body: Value) -> Response {
+pub(crate) fn cached(body: Value) -> Response {
     ([(axum::http::header::CACHE_CONTROL, LOOKUP_CACHE)], Json(body)).into_response()
 }
 
+/// The old grammar's `q`, `offset` and `limit`.
 pub(crate) fn lookup(f: fn(&Snapshot) -> &Lookup) -> impl Fn(State<Arc<AppState>>, RawQuery) -> std::future::Ready<Response> + Clone {
-    move |State(s), RawQuery(q)| std::future::ready(cached(f(&s.snap()).find(&Params::parse(q.as_deref().unwrap_or("")))))
+    move |State(s), RawQuery(q)| {
+        let p = Params::parse(q.as_deref().unwrap_or(""));
+        let found = f(&s.snap()).find(&p.get("q").unwrap_or_default(), p.num("offset").unwrap_or(0), p.num("limit").unwrap_or(20).clamp(1, 100));
+        std::future::ready(cached(found))
+    }
 }
 
 pub(crate) async fn categories(State(s): State<Arc<AppState>>) -> Response {

@@ -91,7 +91,7 @@ pub(super) async fn start_session(
     Ok(Some(format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax{}{max_age}", secure_flag())))
 }
 
-pub(super) fn clear_cookie() -> String {
+pub(crate) fn clear_cookie() -> String {
     format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Lax{}; Max-Age=0", secure_flag())
 }
 
@@ -110,22 +110,39 @@ pub async fn sessions_json(pool: &PgPool, user_id: i64, current: Option<Vec<u8>>
 }
 
 pub(super) async fn logout(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
-    if let Some(token) = cookie_token(&headers) {
-        sqlx::query("delete from sessions where token_hash = $1").bind(token_hash(&token)).execute(&s.pool).await?;
-    }
+    end_session(&s, &headers).await?;
     Ok(([(header::SET_COOKIE, clear_cookie())], Json(json!({ "ok": true }))).into_response())
 }
 
+/// Ends the request's session, if any; the caller clears the cookie.
+pub(crate) async fn end_session(s: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
+    if let Some(token) = cookie_token(headers) {
+        sqlx::query("delete from sessions where token_hash = $1").bind(token_hash(&token)).execute(&s.pool).await?;
+    }
+    Ok(())
+}
+
 pub(super) async fn list_sessions(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
-    let u = require_user(&s, &headers).await?;
-    let current = cookie_token(&headers).map(|t| token_hash(&t));
-    Ok(Json(json!({ "sessions": sessions_json(&s.pool, u.id, current).await? })).into_response())
+    Ok(Json(json!({ "sessions": own_sessions(&s, &headers).await? })).into_response())
+}
+
+/// The signed-in account's sessions (`sessions_json`).
+pub(crate) async fn own_sessions(s: &AppState, headers: &HeaderMap) -> Result<Value, ApiError> {
+    let u = require_user(s, headers).await?;
+    let current = cookie_token(headers).map(|t| token_hash(&t));
+    Ok(sessions_json(&s.pool, u.id, current).await?)
 }
 
 pub(super) async fn remove_session(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(id): Path<i64>) -> Result<Response, ApiError> {
-    let u = require_user(&s, &headers).await?;
-    sqlx::query("delete from sessions where id = $1 and user_id = $2").bind(id).bind(u.id).execute(&s.pool).await?;
+    sign_out_session(&s, &headers, id).await?;
     Ok(Json(json!({ "ok": true })).into_response())
+}
+
+/// Signs out the signed-in account's session `id`; another account's is left alone.
+pub(crate) async fn sign_out_session(s: &AppState, headers: &HeaderMap, id: i64) -> Result<(), ApiError> {
+    let u = require_user(s, headers).await?;
+    sqlx::query("delete from sessions where id = $1 and user_id = $2").bind(id).bind(u.id).execute(&s.pool).await?;
+    Ok(())
 }
 
 #[cfg(test)]

@@ -47,8 +47,9 @@ fn limits() -> Limits {
     }
 }
 
-/// Each tiered route, with the burst of its strict and of its base bucket in `limits`.
-const TIERED: [(&str, usize, usize); 7] = [
+/// Each tiered route, with the burst of its strict and of its base bucket in `limits`; a route of version 1 has its
+/// old route's buckets.
+const TIERED: [(&str, usize, usize); 14] = [
     ("/api/search", 2, 4),
     ("/api/palette?q=x", 3, 5),
     ("/api/items?ids=1", 2, 6),
@@ -56,10 +57,17 @@ const TIERED: [(&str, usize, usize); 7] = [
     ("/api/items/1/gallery", 1, 3),
     ("/api/tags", 2, 4),
     ("/api/guestbook", 2, 4),
+    ("/api/v1/items", 2, 4),
+    ("/api/v1/search/suggestions?q=x", 3, 5),
+    ("/api/v1/items/1", 2, 6),
+    ("/api/v1/items/batch?id=1&id=2", 3, 7),
+    ("/api/v1/items/1/images", 1, 3),
+    ("/api/v1/tags", 2, 4),
+    ("/api/v1/guestbook/entries", 2, 4),
 ];
 
 /// Routes that keep one bucket whatever the switch: the feed and the related searches, burst 3 each.
-const UNTIERED: [&str; 2] = ["/api/rss", "/api/related?q=x"];
+const UNTIERED: [&str; 4] = ["/api/rss", "/api/related?q=x", "/api/v1/items/feed", "/api/v1/search/related?q=x"];
 
 /// A stand-in for siteverify that counts the tokens it is asked about. "pass" passes for this form, "guestbook" for
 /// another and "in" for sign-in; "failing" is answered HTTP 500, "no-secret" as a wrong secret key is and "broken" as
@@ -138,6 +146,12 @@ fn offered() -> Refused {
     Refused { code: Some("verification_offered".into()), site_key: Some("0x-site".into()), retry_after: true }
 }
 
+/// A 429's body, old or version 1: version 1 names the plain refusal `rate_limited`, where the old API names none.
+fn refused(body: Value, retry_after: bool) -> Refused {
+    let text = |field: &str| body[field].as_str().map(str::to_owned);
+    Refused { code: text("code").filter(|c| c != "rate_limited"), site_key: text("site_key"), retry_after }
+}
+
 impl Site {
     /// How many requests to `path` from the visitor at `ip` (the address the front proxy appends), with `cookie` if
     /// any, pass before the first 429, and that refusal.
@@ -161,9 +175,7 @@ impl Site {
         let r = self.send(path, headers).await;
         assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS, "{path}");
         let wait = r.headers()["retry-after"].to_str().unwrap().parse().unwrap();
-        let body: Value = r.json().await.unwrap();
-        let text = |field: &str| body[field].as_str().map(str::to_owned);
-        (Refused { code: text("code"), site_key: text("site_key"), retry_after: true }, wait)
+        (refused(r.json().await.unwrap(), true), wait)
     }
 
     /// `count` with the request's headers as given.
@@ -176,9 +188,9 @@ impl Site {
             }
             let retry_after = r.headers().contains_key("retry-after");
             let body: Value = r.json().await.unwrap();
-            let text = |field: &str| body[field].as_str().map(str::to_owned);
-            assert_eq!(text("error").as_deref(), Some("Too many requests. Try again shortly."), "{path}");
-            return (passed, Refused { code: text("code"), site_key: text("site_key"), retry_after });
+            let message = body["error"].as_str().or(body["title"].as_str());
+            assert_eq!(message, Some("Too many requests. Try again shortly."), "{path}");
+            return (passed, refused(body, retry_after));
         }
         panic!("{path} never refused");
     }
@@ -245,8 +257,8 @@ async fn without_a_pass_the_strict_bucket_refuses_and_offers_the_check(pool: PgP
         for (i, (path, strict, _)) in TIERED.into_iter().enumerate() {
             assert_eq!(site.count(path, &format!("203.0.113.{i}"), None).await, (strict, offered()), "{path}");
         }
-        for path in UNTIERED {
-            assert_eq!(site.count(path, "203.0.113.1", None).await, (3, PLAIN), "{path}");
+        for (i, path) in UNTIERED.into_iter().enumerate() {
+            assert_eq!(site.count(path, &format!("203.0.113.{}", 100 + i), None).await, (3, PLAIN), "{path}");
         }
     });
 }
@@ -309,6 +321,11 @@ async fn without_a_pass_requests_pay_their_records(pool: PgPool) {
         // each id counts as asked, duplicates included; no ids pay a request token and no records
         assert_eq!(site.count(&format!("/api/items?ids={}", vec!["1"; 100].join(",")), "198.51.100.5", None).await, (2, offered()));
         assert_eq!(site.count("/api/items?ids=", "198.51.100.6", None).await, (8, offered()));
+        // version 1 pays the same: a page of 100, a head of 10 out of it, and 100 ids
+        assert_eq!(site.count("/api/v1/items?per_page=100", "198.51.100.10", None).await, (2, offered()));
+        assert_eq!(site.count("/api/v1/items?per_page=100&head=10", "198.51.100.11", None).await, (8, offered()));
+        let v1_ids = format!("/api/v1/items/batch?{}", vec!["id=1"; 100].join("&"));
+        assert_eq!(site.count(&v1_ids, "198.51.100.12", None).await, (2, offered()));
         // a pass pays no records: today's 12 requests of 100 each
         let pass = site.pass("198.51.100.7").await;
         assert_eq!(site.count("/api/search?pageSize=100", "198.51.100.7", Some(&pass)).await, (12, PLAIN));
@@ -389,6 +406,12 @@ async fn a_pass_gives_todays_numbers_and_never_more(pool: PgPool) {
         assert_eq!(site.count("/api/search", ip, None).await, (2, offered()));
         let pass = site.pass(ip).await;
         assert_eq!(site.count("/api/search", ip, Some(&pass)).await, (2, PLAIN));
+
+        // version 1 earns the same pass, answering 204
+        let r = site.http.post(format!("{}/api/v1/auth/verification", site.base)).header("x-forwarded-for", "198.51.100.8").json(&json!({ "token": "pass" })).send().await.unwrap();
+        assert_eq!(r.status(), StatusCode::NO_CONTENT);
+        let pass = r.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned();
+        assert_eq!(site.count("/api/v1/items", "198.51.100.8", Some(&pass)).await, (4, PLAIN));
     });
 }
 

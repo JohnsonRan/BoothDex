@@ -76,6 +76,10 @@ impl Index {
     pub(super) fn any(&self, keys: &[String]) -> RoaringBitmap {
         keys.iter().filter_map(|k| self.0.get(k)).fold(RoaringBitmap::new(), |acc, b| acc | b)
     }
+    /// AND over the given keys; an unknown key matches nothing
+    pub(super) fn every(&self, keys: &[String], all: &RoaringBitmap) -> RoaringBitmap {
+        keys.iter().fold(all.clone(), |acc, k| self.0.get(k).map_or_else(RoaringBitmap::new, |b| acc & b))
+    }
     pub fn len(&self, key: &str) -> u64 {
         self.0.get(key).map_or(0, |b| b.len())
     }

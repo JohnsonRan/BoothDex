@@ -17,13 +17,13 @@ async fn semantic_search_uses_vectors_with_and_without_a_named_model(pool: PgPoo
 }
 
 /// The handlers' `block_in_place` needs a multi-threaded runtime; `sqlx::test` gives a current-thread one.
-async fn multi_thread(check: impl Future<Output = ()> + Send + 'static) {
+pub(crate) async fn multi_thread(check: impl Future<Output = ()> + Send + 'static) {
     tokio::task::spawn_blocking(move || {
         tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap().block_on(check);
     }).await.unwrap();
 }
 
-fn app(pool: PgPool, catalog: Catalog, avatars: Lookup) -> Arc<AppState> {
+pub(crate) fn app(pool: PgPool, catalog: Catalog, avatars: Lookup) -> Arc<AppState> {
     app_with(pool, catalog, avatars, Default::default(), 2)
 }
 
@@ -295,6 +295,10 @@ async fn check_reload_mid_read(pool: PgPool) {
     let next = snapshot(second().await, Lookup::new(Vec::new()), Default::default());
     let found = body(reload_while_waiting(&pool, "lock table items in access exclusive mode", &state, next, listed).await).await;
     assert_eq!(found["avatars"], json!([{ "slug": "rocket", "item_count": 1 }]), "{found}");
+    // the old palette pages its lookups with `offset`
+    state.snap.store(Arc::new(snapshot(both().await, rocket(), Default::default())));
+    let later = body(palette(State(state.clone()), ip, crate::limit::Tier::Base, RawQuery(Some("q=rock&offset=1".into()))).await).await;
+    assert_eq!(later["avatars"], json!([]), "{later}");
 }
 
 #[sqlx::test(migrations = "../core/migrations")]
@@ -526,6 +530,10 @@ async fn check_related(pool: PgPool) {
     // in the visitor's language (the site's hl), searched as such when its words find the items
     assert_eq!(searches("q=skirt&hl=zh").await, json!([{ "label": "长裙", "q": "长裙" }, { "label": "百褶裙", "q": "百褶裙" }]));
     assert_eq!(searches("q=Shinano%20skirt&hl=ja").await, json!([{ "label": "ロングスカート", "q": "Shinano ロングスカート" }]));
+    // version 1 names the language `lang`
+    let v1 = crate::v1::related(State(state.clone()), limit::ClientIp(ip), HeaderMap::new(), RawQuery(Some("q=skirt&lang=zh".into()))).await.unwrap_or_else(IntoResponse::into_response);
+    let v1: Value = serde_json::from_slice(&to_bytes(v1.into_body(), 1024 * 1024).await.unwrap()).unwrap();
+    assert_eq!(v1["searches"][0], json!({ "label": "长裙", "q": "长裙" }));
     assert_eq!(searches("q=Shinano%20skirt").await, json!([{ "label": "long skirt", "q": "Shinano long skirt" }]));
     // a misspelt model name is read as the model unless typo=0 asks for the words as typed
     assert_eq!(searches("q=Shinnano%20skirt").await, json!([{ "label": "long skirt", "q": "Shinnano long skirt" }]));

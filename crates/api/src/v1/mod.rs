@@ -1,4 +1,83 @@
-//! Version 1 of the API, under `/api/v1` (docs/openapi.yaml).
+//! Version 1 of the API, under `/api/v1` (docs/openapi.yaml). It serves beside the old routes until the site has moved
+//! to it; each route keeps its old route's rate limit.
 
+mod account;
+mod catalogue;
+mod items;
 pub(crate) mod problem;
 pub(crate) mod query;
+#[cfg(test)]
+mod filter_tests;
+#[cfg(test)]
+mod shape_tests;
+#[cfg(test)]
+mod tests;
+
+use std::sync::Arc;
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post, put};
+use axum::{Json, Router};
+
+use crate::limit::ClientIp;
+use crate::{ApiError, AppState, gallery, guestbook};
+
+#[cfg(test)]
+pub(crate) use catalogue::related;
+#[cfg(test)]
+pub(crate) use items::{Facets, ItemPage, Recognition, RecognitionKind};
+
+/// Every version 1 route but the saved searches, which move with the site's switch to version 1.
+pub(crate) fn routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
+    // public: catalogue lookups
+    let lookups = Router::new()
+        .route("/avatars", get(catalogue::lookup(|s| &s.avatars)))
+        .route("/shops", get(catalogue::lookup(|s| &s.authors)))
+        .route("/tags", get(catalogue::lookup(|s| &s.tags)))
+        .route("/booth-tags", get(catalogue::lookup(|s| &s.booth_tags)))
+        .route("/categories", get(catalogue::categories))
+        .route_layer(axum::middleware::from_fn_with_state(state.clone(), crate::lookups::lookup_rate_limit));
+    // public: signing up, in and out and whether sign-up is open; every /me route reads the session itself
+    let account = Router::new()
+        .route("/auth/registration", get(crate::account::sign_in::registration))
+        .route("/auth/register", post(account::register))
+        .route("/auth/login", post(account::login))
+        .route("/auth/logout", post(account::logout))
+        .route("/me", get(account::me).patch(account::update_me).delete(account::delete_me))
+        .route("/me/password", put(account::change_password))
+        .route("/me/preferences", get(crate::account::profile::get_preferences).patch(crate::account::profile::put_preferences))
+        .route("/me/avatars", get(account::owned_avatars).put(account::set_owned_avatars))
+        .route("/me/favorites", get(items::favourites))
+        .route("/me/favorites/facets", get(items::favourite_facets))
+        .route("/me/favorites/ids", get(crate::account::favourites::list_favourites))
+        .route("/me/favorites/{id}", put(account::add_favourite).delete(account::remove_favourite))
+        .route("/me/recommendations", get(items::recommendations))
+        .route("/me/recommendations/facets", get(items::recommendation_facets))
+        .route("/me/views", get(crate::account::views::list_views).post(account::add_views).delete(account::clear_views))
+        .route("/me/sessions", get(account::sessions))
+        .route("/me/sessions/{id}", delete(account::remove_session))
+        .route_layer(axum::middleware::from_fn_with_state(state, crate::account::account_write_rate_limit));
+    let routes = Router::new()
+        // public: the search, its facets, item records and galleries, the feed and the search helps
+        .route("/items", get(items::list))
+        .route("/items/facets", get(items::list_facets))
+        .route("/items/batch", get(items::batch))
+        .route("/items/feed", get(items::feed))
+        .route("/items/{id}", get(items::one))
+        .route("/items/{id}/images", get(gallery::gallery))
+        .route("/search/suggestions", get(catalogue::suggestions))
+        .route("/search/related", get(catalogue::related))
+        // public: a Turnstile check that lifts the stricter limits for a while
+        .route("/auth/verification", post(account::verify))
+        // public: anyone reads and posts
+        .route("/guestbook/entries", get(guestbook::list).post(add_guestbook_entry))
+        .merge(lookups)
+        .merge(account);
+    Router::new().nest("/api/v1", routes)
+}
+
+pub(crate) async fn add_guestbook_entry(State(s): State<Arc<AppState>>, ClientIp(ip): ClientIp, Json(b): Json<guestbook::NewEntry>) -> Result<Response, ApiError> {
+    Ok((StatusCode::CREATED, Json(guestbook::add(&s, ip, b).await?)).into_response())
+}

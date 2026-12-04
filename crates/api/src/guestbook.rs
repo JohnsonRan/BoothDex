@@ -170,10 +170,14 @@ pub(crate) struct NewEntry {
 }
 
 pub(crate) async fn post(State(s): State<Arc<AppState>>, ClientIp(ip): ClientIp, Json(b): Json<NewEntry>) -> Result<Response, ApiError> {
+    Ok(Json(add(&s, ip, b).await?).into_response())
+}
+
+pub(crate) async fn add(s: &AppState, ip: std::net::IpAddr, b: NewEntry) -> Result<GuestbookEntry, ApiError> {
     // checked before the token: a refused form costs siteverify nothing, and a visitor fixes it without a new check
     let (nickname, body) = validate(&b.nickname, &b.body)?;
     s.limits.guestbook.check(ip)?;
-    turnstile::require(&s, &b.token, ip, ACTION).await?;
+    turnstile::require(s, &b.token, ip, ACTION).await?;
     let entry: GuestbookEntry =
         sqlx::query_as("insert into guestbook (nickname, body) values ($1, $2) returning id, nickname, body, status, created_at")
             .bind(&nickname)
@@ -181,7 +185,7 @@ pub(crate) async fn post(State(s): State<Arc<AppState>>, ClientIp(ip): ClientIp,
             .fetch_one(&s.pool)
             .await?;
     println!("guestbook: entry {} posted from {ip}", entry.id);
-    Ok(Json(entry).into_response())
+    Ok(entry)
 }
 
 #[cfg(test)]

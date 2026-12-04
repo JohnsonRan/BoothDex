@@ -46,12 +46,12 @@ pub(crate) struct SearchResponse {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Recognized {
-    kind: RecognizedKind,
-    slug: String,
+    pub(crate) kind: RecognizedKind,
+    pub(crate) slug: String,
     /// as typed
-    words: Vec<String>,
+    pub(crate) words: Vec<String>,
     /// the words misspell the model's name, which no item has as a word
-    typo: bool,
+    pub(crate) typo: bool,
 }
 
 #[derive(serde::Serialize, Debug, PartialEq)]
@@ -99,8 +99,8 @@ pub(crate) struct TraceStep {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Timing {
     // Catalogue CPU work only; embedding, permit wait and item hydration are separate trace steps.
-    pub(super) search_ms: f64,
-    pub(super) total_ms: f64,
+    pub(crate) search_ms: f64,
+    pub(crate) total_ms: f64,
 }
 
 /// Per-request timing, returned as `trace` so the site can show where the time went.

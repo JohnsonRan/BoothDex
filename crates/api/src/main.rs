@@ -33,8 +33,6 @@ mod state;
 mod tag_words;
 mod text;
 mod turnstile;
-// the routes that read version 1 queries are served in a later change
-#[allow(dead_code)]
 mod v1;
 
 #[cfg(test)]
@@ -107,7 +105,8 @@ fn app(state: Arc<AppState>) -> Router {
         .merge(lookups)
         .merge(guestbook::routes())
         .merge(account::routes().route_layer(axum::middleware::from_fn_with_state(state.clone(), account_write_rate_limit)))
-        .merge(admin::routes());
+        .merge(admin::routes())
+        .merge(v1::routes(state.clone()));
     routes
         .layer(axum::middleware::from_fn_with_state(state.clone(), limit::warn_unforwarded))
         // outside the routes' rate limits: a refused write costs nothing and draws no token from the visitor's buckets

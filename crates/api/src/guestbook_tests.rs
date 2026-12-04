@@ -158,6 +158,9 @@ async fn a_post_needs_a_passing_token_for_this_form(pool: PgPool) {
     assert_eq!((status, &body["nickname"], &body["body"], &body["status"]), (StatusCode::OK, &json!("Ann"), &json!("hello"), &json!("open")));
     let shown = page(&s).await;
     assert_eq!((&shown["entries"][0], shown["site_key"].as_str()), (&body, Some("0x-site")));
+    // version 1 answers the same entry with 201
+    let (status, body) = answer(crate::v1::add_guestbook_entry(State(s.clone()), ip(8), entry("Cy", "yo", "pass")).await).await;
+    assert_eq!((status, &body["nickname"], &body["status"]), (StatusCode::CREATED, &json!("Cy"), &json!("open")));
 }
 
 /// Newest first, without hidden messages, 50 to a page.

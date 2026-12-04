@@ -44,6 +44,9 @@ async fn writes_from_another_origin_are_refused(pool: sqlx::PgPool) {
         let body: Value = refused.json().await.unwrap();
         assert_eq!(body, json!({ "ok": false, "code": "cross_site_request", "error": "Requests from another site can't change anything." }));
         assert_eq!(send("POST", &format!("/api/admin/jobs/{queued}/cancel"), Some(site)).await.unwrap().status(), 403, "{site}");
+        let refused = send("PUT", "/api/v1/me/favorites/1", Some(site)).await.unwrap();
+        assert_eq!((refused.status().as_u16(), refused.headers()["content-type"].to_str().unwrap()), (403, "application/problem+json"), "{site}");
+        assert_eq!(refused.json::<Value>().await.unwrap()["code"], "cross_site_request", "{site}");
     }
     assert_eq!(favourites().await.unwrap(), 0);
     assert_eq!(job_status(queued).await.unwrap(), "queued");

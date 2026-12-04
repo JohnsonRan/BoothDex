@@ -108,6 +108,7 @@ impl Query {
         let (page, page_size) = self.paging();
         SearchRequest {
             q: self.get("q").map(str::to_owned),
+            bodies: None,
             view: match self.get("kind") {
                 Some("avatar") => View::Avatars(match self.get("avatar_support") {
                     Some("unsupported") => Support::Unsupported,
@@ -127,6 +128,7 @@ impl Query {
             authors: list("shop"),
             tags: list("tag"),
             btags: list("booth_tag"),
+            every_tag: true,
             bc: list("booth_category"),
             sc: list("category"),
             scp: self.flag("primary_category", false),
@@ -146,17 +148,23 @@ impl Query {
                     (from, to) => Some(Range::Custom { from, to }),
                 },
             },
-            sort: match self.get("sort") {
-                Some("trending") => Sort::Trending,
-                Some("newest") => Sort::Newest,
-                Some("price") => Sort::Price,
-                Some("likes") => Sort::Likes,
-                Some("title") => Sort::Title,
-                _ => Sort::Relevant,
-            },
+            sort: self.sort().unwrap_or(Sort::Relevant),
             asc: self.get("order") == Some("asc"),
             page,
             page_size,
+        }
+    }
+
+    /// `sort` when it names an order of the spec's.
+    pub(crate) fn sort(&self) -> Option<Sort> {
+        match self.get("sort")? {
+            "relevance" | "recommended" => Some(Sort::Relevant),
+            "trending" => Some(Sort::Trending),
+            "newest" => Some(Sort::Newest),
+            "price" => Some(Sort::Price),
+            "likes" => Some(Sort::Likes),
+            "title" => Some(Sort::Title),
+            _ => None,
         }
     }
 

@@ -8,13 +8,14 @@
 //! (`refuse_cross_site_writes`); a request without that header, from another client or an old browser, relies on
 //! SameSite alone. Body-carrying mutations additionally require JSON.
 
-mod favourites;
+pub(crate) mod favourites;
+pub(crate) mod owned;
 mod password;
-mod profile;
+pub(crate) mod profile;
 mod searches;
-mod session;
-mod sign_in;
-mod views;
+pub(crate) mod session;
+pub(crate) mod sign_in;
+pub(crate) mod views;
 
 use std::sync::Arc;
 #[cfg(test)]
@@ -78,7 +79,7 @@ pub async fn current_user(pool: &PgPool, headers: &HeaderMap) -> Result<Option<U
     Ok(id.map(|id| User { id }))
 }
 
-async fn require_user(s: &AppState, headers: &HeaderMap) -> Result<User, ApiError> {
+pub(crate) async fn require_user(s: &AppState, headers: &HeaderMap) -> Result<User, ApiError> {
     Ok(current_user(&s.pool, headers).await?.ok_or(Refusal::SignInRequired)?)
 }
 
@@ -158,7 +159,7 @@ pub(crate) fn test_state(pool: PgPool) -> Arc<AppState> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use axum::extract::{Path, State};
     use axum::http::StatusCode;
     use axum::response::{IntoResponse, Response};
@@ -178,7 +179,7 @@ mod tests {
     }
 
     /// Account 'a', signed in with the cookie `headers()` sends.
-    pub(super) async fn signed_in(pool: &PgPool) -> i64 {
+    pub(crate) async fn signed_in(pool: &PgPool) -> i64 {
         let user = sqlx::query_scalar("insert into users (username, email, display_name, password_hash) values ('a', 'a@example.test', 'A', 'x') returning id")
             .fetch_one(pool)
             .await
@@ -199,7 +200,7 @@ mod tests {
     }
 
     /// Listed items 1 to n.
-    pub(super) async fn items(pool: &PgPool, n: i64) {
+    pub(crate) async fn items(pool: &PgPool, n: i64) {
         sqlx::query(
             "insert into items (id, title, author_name, author_uri, is_adult, status, scraped_at)
              select g, 't', 'c', 'https://example.test', false, 'ok', now() from generate_series(1, $1) g",

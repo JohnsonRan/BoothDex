@@ -103,7 +103,7 @@ pub(crate) fn choose(catalog: &Catalog, related: &Related, centroids: &TagCentro
     });
     let models: Vec<String> = asked.named.iter().map(|(slug, _)| slug.clone()).collect();
     let kept: Vec<&str> = asked.named.iter().flat_map(|(_, words)| words.iter().copied()).collect();
-    let scope = asked.favourites.map(Scope::Favourites);
+    let scope = asked.favourites.map(|f| Scope::Favourites(f, None));
     // what a destination's matches must reach; with models named, among the items fitting them
     let mut allowed = catalog.allowed(asked.req, asked.now, scope);
     if !models.is_empty() {
@@ -179,10 +179,22 @@ pub(crate) async fn related(
 ) -> Result<Response, ApiError> {
     use limit::Check as _;
     s.limits.related.check(ip)?;
-    let raw = q.as_deref().unwrap_or("");
-    let p = Params::parse(raw);
-    let req = SearchRequest::from(&p);
-    let none = || Ok(Json(RelatedResponse { searches: Vec::new() }).into_response());
+    let p = Params::parse(q.as_deref().unwrap_or(""));
+    let typos = p.get("typo").as_deref() != Some("0");
+    let searches = searches_for(&s, &headers, &SearchRequest::from(&p), typos, p.get("hl").as_deref()).await?;
+    Ok(Json(RelatedResponse { searches }).into_response())
+}
+
+/// The related searches of `req` for a visitor reading `language` (one of `LANGUAGES`), whose rate limit the route
+/// has already checked; `typos` as the search reads them.
+pub(crate) async fn searches_for(
+    s: &Arc<AppState>,
+    headers: &axum::http::HeaderMap,
+    req: &SearchRequest,
+    typos: bool,
+    language: Option<&str>,
+) -> Result<Vec<RelatedSearch>, ApiError> {
+    let none = || Ok(Vec::new());
     if matches!(req.view, View::ForYou) {
         return none();
     }
@@ -191,8 +203,7 @@ pub(crate) async fn related(
     if snap.catalog.referenced(q).is_some() {
         return none();
     }
-    let typos = p.get("typo").as_deref() != Some("0");
-    let language = p.get("hl").and_then(|hl| LANGUAGES.iter().position(|l| *l == hl));
+    let language = language.and_then(|hl| LANGUAGES.iter().position(|l| *l == hl));
     let (meaning, named, _) = snap.avatars.split_names(q, |w| !typos || snap.catalog.knows_word(w));
     let Some(centroids) = snap.related.centroids.as_ref().filter(|_| !meaning.is_empty()) else { return none() };
     let model = match s.ai_config().await {
@@ -204,14 +215,13 @@ pub(crate) async fn related(
     };
     let Some(model) = model.filter(|m| *m == centroids.model()) else { return none() };
     let favourites = if matches!(req.view, View::Favourites) {
-        let Some(u) = account::current_user(&s.pool, &headers).await? else { return none() };
-        Some(snap.catalog.docs_for(&account::favourite_ids(&s, u.id).await?))
+        let Some(u) = account::current_user(&s.pool, headers).await? else { return none() };
+        Some(snap.catalog.docs_for(&account::favourite_ids(s, u.id).await?))
     } else {
         None
     };
-    let Some(vector) = search::stored_query_embedding(&s, &model, &meaning).await.filter(|v| v.len() == DIMS) else { return none() };
+    let Some(vector) = search::stored_query_embedding(s, &model, &meaning).await.filter(|v| v.len() == DIMS) else { return none() };
     let _permit = s.acquire_search().await?;
-    let asked = Asked { req: &req, meaning: &meaning, named: &named, favourites: favourites.as_ref(), now: chrono::Utc::now().timestamp(), language };
-    let searches = tokio::task::block_in_place(|| choose(&snap.catalog, &snap.related, centroids, &vector, &asked))?;
-    Ok(Json(RelatedResponse { searches }).into_response())
+    let asked = Asked { req, meaning: &meaning, named: &named, favourites: favourites.as_ref(), now: chrono::Utc::now().timestamp(), language };
+    Ok(tokio::task::block_in_place(|| choose(&snap.catalog, &snap.related, centroids, &vector, &asked))?)
 }

@@ -1,17 +1,19 @@
 use std::sync::Arc;
 
 use roaring::RoaringBitmap;
+use rustc_hash::FxHashMap;
 
 use super::types::Trace;
 use crate::error::Refusal;
 use crate::recommend::{self, RecommendationStatus};
-use crate::search_request::{SearchRequest, View};
+use crate::search_request::{SearchRequest, Sort, View};
 use crate::snapshot::Snapshot;
 use crate::{ApiError, AppState, account, catalog};
 
 pub(super) enum AuthScope {
     None,
-    Favourites(RoaringBitmap),
+    /// with their ranks when the search orders by them
+    Favourites(RoaringBitmap, Option<FxHashMap<u32, f32>>),
     ForYou(i64),
 }
 
@@ -26,9 +28,10 @@ pub(super) async fn resolve_auth(
     match req.view {
         View::Favourites => {
             let u = account::current_user(&s.pool, headers).await?.ok_or(Refusal::SignInRequired)?;
-            let f = snap.catalog.docs_for(&account::favourite_ids(s, u.id).await?);
+            let ids = account::favourite_ids(s, u.id).await?;
+            let ranks = matches!(req.sort, Sort::Favourited).then(|| snap.catalog.ranks_of(&ids));
             trace.step("favourites");
-            Ok(AuthScope::Favourites(f))
+            Ok(AuthScope::Favourites(snap.catalog.docs_for(&ids), ranks))
         }
         View::ForYou => {
             let u = account::current_user(&s.pool, headers).await?.ok_or(Refusal::SignInRequired)?;
@@ -39,7 +42,7 @@ pub(super) async fn resolve_auth(
 }
 
 pub(super) struct SearchScope {
-    favourites: Option<RoaringBitmap>,
+    favourites: Option<(RoaringBitmap, Option<FxHashMap<u32, f32>>)>,
     rec: Option<Arc<recommend::Recommended>>,
 }
 
@@ -55,7 +58,7 @@ impl SearchScope {
     ) -> Result<Self, ApiError> {
         match auth {
             AuthScope::None => Ok(Self { favourites: None, rec: None }),
-            AuthScope::Favourites(f) => Ok(Self { favourites: Some(f), rec: None }),
+            AuthScope::Favourites(f, ranks) => Ok(Self { favourites: Some((f, ranks)), rec: None }),
             AuthScope::ForYou(uid) => {
                 let rec = recommend::for_user(s, snap, uid, req.adult, now).await?;
                 trace.step("recommend");
@@ -66,7 +69,7 @@ impl SearchScope {
 
     pub(super) fn as_catalog_scope(&self) -> Option<catalog::Scope<'_>> {
         match (&self.favourites, &self.rec) {
-            (Some(f), _) => Some(catalog::Scope::Favourites(f)),
+            (Some((f, ranks)), _) => Some(catalog::Scope::Favourites(f, ranks.as_ref())),
             (_, Some(r)) => Some(catalog::Scope::ForYou(&r.data)),
             _ => None,
         }

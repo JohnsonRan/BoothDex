@@ -183,6 +183,7 @@ paths:
                   items:
                     type: array
                     items: { $ref: "#/components/schemas/Item" }
+        "400": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/RateLimited" }
 
   /items/{id}:
@@ -399,6 +400,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Suggestions" }
+        "400": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/RateLimited" }
 
   /search/related:
@@ -746,6 +748,8 @@ paths:
         - $ref: "#/components/parameters/free"
         - $ref: "#/components/parameters/price_min"
         - $ref: "#/components/parameters/price_max"
+        - $ref: "#/components/parameters/kind"
+        - $ref: "#/components/parameters/avatar_support"
         - $ref: "#/components/parameters/sort"
         - $ref: "#/components/parameters/order"
         - $ref: "#/components/parameters/page"
@@ -873,6 +877,8 @@ paths:
         - $ref: "#/components/parameters/free"
         - $ref: "#/components/parameters/price_min"
         - $ref: "#/components/parameters/price_max"
+        - $ref: "#/components/parameters/kind"
+        - $ref: "#/components/parameters/avatar_support"
         - $ref: "#/components/parameters/sort"
         - $ref: "#/components/parameters/order"
         - $ref: "#/components/parameters/page"
@@ -1385,11 +1391,12 @@ components:
       in: query
       description: |
         `relevance` orders by match when there is a text query and by `trending` otherwise; `trending` is likes
-        decayed by age; `recommended` applies to recommendations, and elsewhere reads as `relevance`.
+        decayed by age; `recommended` applies to recommendations, and elsewhere reads as `relevance`. Without a
+        `sort`, `/me/favorites` orders newest favourite first, `/me/recommendations` recommended first, and every
+        other route by `relevance`.
       schema:
         type: string
         enum: [relevance, recommended, trending, newest, price, likes, title]
-        default: relevance
     order:
       name: order
       in: query
@@ -1676,7 +1683,9 @@ components:
         page: { type: integer }
         per_page: { type: integer }
         total_pages: { type: integer }
-        sort: { type: string }
+        sort:
+          description: The order applied; `favorited` is the favourites' default, newest favourite first.
+          type: string
         order: { type: string, enum: [asc, desc] }
         semantic:
           description: |
