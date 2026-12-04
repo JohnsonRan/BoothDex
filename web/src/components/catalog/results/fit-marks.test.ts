@@ -16,12 +16,12 @@ const shinano = { slug: "shinano", en: "Shinano" };
 const kipfel = { slug: "kipfel", en: "Kipfel" };
 const manuka = { slug: "manuka", en: "Manuka" };
 
-test("a fit mark names the first owned fit and labels every one, and follows a change the drawn name hides", () => {
+test("a fit mark draws how many owned avatars fit and labels every one, and follows a change the count hides", () => {
   const el = tile("shinano kipfel manuka");
   markFit(el, [shinano, kipfel], "en", translator("en"));
-  expect(el.dataset.fit).toBe("Shinano +1");
+  expect(el.dataset.fit).toBe("2");
   expect(el.getAttribute("aria-label")).toContain("Shinano, Kipfel");
-  // the second fit changes, the drawn "+1" does not
+  // the second fit changes, the drawn count does not
   markFit(el, [shinano, manuka], "en", translator("en"));
   expect(el.getAttribute("aria-label")).toContain("Shinano, Manuka");
   // another interface language with the same names
@@ -29,6 +29,10 @@ test("a fit mark names the first owned fit and labels every one, and follows a c
   expect(el.getAttribute("aria-label")).toBe(
     translator("ja")("tile.fits", { name: "Shinano, Manuka" }),
   );
+  // one fit: the icon alone, still named
+  markFit(el, [kipfel], "en", translator("en"));
+  expect(el.dataset.fit).toBe("");
+  expect(el.getAttribute("aria-label")).toContain("Kipfel");
   markFit(el, [], "en", translator("en"));
   expect(el.dataset.fit).toBeUndefined();
   expect(el.getAttribute("aria-label")).toBeNull();

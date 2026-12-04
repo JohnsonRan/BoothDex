@@ -83,21 +83,21 @@ img[data-failed] {
   padding: var(--spacing-2);
   pointer-events: none;
 }
-/* An item that fits one of the visitor's own avatars (catalog/results/fit-marks.tsx sets `data-fit`, the avatar's
-   name): a capsule at the cover's upper start, a Token's round end and supporting text on the surface colour, so it
-   reads on any cover. Unnamed it is not drawn, nor in results narrowed to an avatar (catalog/results/results.tsx
+/* An item that fits one of the visitor's own avatars (catalog/results/fit-marks.tsx sets `data-fit`, empty for one
+   fit, else how many): a capsule at the cover's upper end, clear of a viewed tile's badge at the upper start
+   (viewed-overlay.tsx), a Token's round end and supporting text on the surface colour, so it reads on any cover. With
+   no `data-fit` it is not drawn, nor in results narrowed to an avatar (catalog/results/results.tsx
    `data-avatar-picked`), where every item fits it. */
 .tile-fit {
   position: relative;
   align-self: start;
-  justify-self: start;
+  justify-self: end;
   display: inline-flex;
   align-items: center;
   gap: var(--spacing-1);
-  max-inline-size: calc(100% - 2 * var(--spacing-2));
   margin: var(--spacing-2);
   padding-block: var(--spacing-0-5);
-  padding-inline: var(--spacing-1-5) var(--spacing-2);
+  padding-inline: var(--spacing-1-5);
   border-radius: var(--radius-full);
   background-color: var(--color-background-surface);
   color: var(--color-text-primary);
@@ -105,11 +105,12 @@ img[data-failed] {
   line-height: var(--text-supporting-leading);
   pointer-events: none;
 }
-.tile-fit::after {
+.tile-fit:not([data-fit=""])::after {
   content: attr(data-fit);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+}
+/* the icon alone: a circle as tall as the capsule with a count */
+.tile-fit[data-fit=""] {
+  padding: var(--spacing-1);
 }
 .tile-fit:not([data-fit]),
 [data-avatar-picked] .tile-fit {
