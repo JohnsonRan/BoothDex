@@ -1,49 +1,69 @@
-use std::sync::Arc;
+//! Saved searches (`/api/v1/me/saved-searches`): a name and a query of `GET /api/v1/items`, which the site opens and
+//! the feed reads. A search saved before version 1 that migration 0035 could not read keeps its old text in
+//! `legacy_query`, with an empty query and no feed.
 
-use axum::extract::{Path, State};
 use axum::http::HeaderMap;
-use axum::response::{IntoResponse, Response};
-use axum::Json;
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
 
 use super::require_user;
 use crate::error::Refusal;
 use crate::{ApiError, AppState};
 
 pub(super) const MAX_SAVED_SEARCHES: i64 = 100;
+/// docs/openapi.yaml, `SearchQuery`
+const MAX_QUERY_CHARS: usize = 4000;
 
-pub(super) async fn list_searches(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
-    let u = require_user(&s, &headers).await?;
-    let rows: Vec<(i64, String, String)> =
-        sqlx::query_as("select id, name, query from saved_searches where user_id = $1 order by created_at desc").bind(u.id).fetch_all(&s.pool).await?;
-    let items: Vec<Value> = rows
-        .into_iter()
-        .map(|(id, name, query)| json!({ "id": id, "name": name, "query": query, "rss": format!("{}/api/rss?{query}", s.site_url) }))
-        .collect();
-    Ok(Json(json!({ "items": items })).into_response())
+#[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub(crate) struct SavedSearch {
+    id: i64,
+    name: String,
+    query: String,
+    /// null with `legacy_query`
+    feed_url: Option<String>,
+    /// a search saved before version 1 that could not be read: its old query; `query` is empty
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    legacy_query: Option<String>,
+}
+
+type Row = (i64, String, String, Option<String>);
+
+fn saved(s: &AppState, (id, name, query, legacy_query): Row) -> SavedSearch {
+    let feed_url = legacy_query.is_none().then(|| format!("{}/api/v1/items/feed?{query}", s.site_url));
+    SavedSearch { id, name, query, feed_url, legacy_query }
+}
+
+/// Newest first.
+pub(crate) async fn list(s: &AppState, headers: &HeaderMap) -> Result<Vec<SavedSearch>, ApiError> {
+    let u = require_user(s, headers).await?;
+    let rows: Vec<Row> = sqlx::query_as("select id, name, query, legacy_query from saved_searches where user_id = $1 order by created_at desc, id desc")
+        .bind(u.id)
+        .fetch_all(&s.pool)
+        .await?;
+    Ok(rows.into_iter().map(|row| saved(s, row)).collect())
 }
 
 /// A saved search's name: 1 to 100 characters once trimmed.
-fn valid_search_name(name: &str) -> bool {
+fn valid_name(name: &str) -> bool {
     (1..=100).contains(&name.trim().chars().count()) && crate::error::storable(name)
 }
 
 #[derive(Deserialize)]
-pub(super) struct NewSearch {
-    pub(super) name: String,
-    pub(super) query: String,
+pub(crate) struct NewSearch {
+    pub(crate) name: String,
+    pub(crate) query: String,
 }
 
-pub(super) async fn add_search(State(s): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<NewSearch>) -> Result<Response, ApiError> {
-    let u = require_user(&s, &headers).await?;
+pub(crate) async fn add(s: &AppState, headers: &HeaderMap, b: NewSearch) -> Result<SavedSearch, ApiError> {
+    let u = require_user(s, headers).await?;
     let query = b.query.trim().trim_start_matches('?');
-    if !valid_search_name(&b.name) || query.len() > 2000 || query.contains(char::is_whitespace) || !crate::error::storable(query) {
+    if !valid_name(&b.name) || query.chars().count() > MAX_QUERY_CHARS || query.contains(char::is_whitespace) || !crate::error::storable(query) {
         return Err(Refusal::BadSavedSearch.into());
     }
-    let id: Option<i64> = sqlx::query_scalar(
+    let row: Option<Row> = sqlx::query_as(
         "insert into saved_searches (user_id, name, query) select $1, $2, $3
-         where (select count(*) from saved_searches where user_id = $1) < $4 returning id",
+         where (select count(*) from saved_searches where user_id = $1) < $4 returning id, name, query, legacy_query",
     )
     .bind(u.id)
     .bind(b.name.trim())
@@ -51,79 +71,32 @@ pub(super) async fn add_search(State(s): State<Arc<AppState>>, headers: HeaderMa
     .bind(MAX_SAVED_SEARCHES)
     .fetch_optional(&s.pool)
     .await?;
-    match id {
-        Some(id) => Ok(Json(json!({ "id": id, "rss": format!("{}/api/rss?{query}", s.site_url) })).into_response()),
-        None => Err(Refusal::SavedSearchLimit.into()),
-    }
-}
-
-pub(super) async fn remove_search(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(id): Path<i64>) -> Result<Response, ApiError> {
-    let u = require_user(&s, &headers).await?;
-    sqlx::query("delete from saved_searches where id = $1 and user_id = $2").bind(id).bind(u.id).execute(&s.pool).await?;
-    Ok(Json(json!({ "ok": true })).into_response())
+    Ok(saved(s, row.ok_or(Refusal::SavedSearchLimit)?))
 }
 
 #[derive(Deserialize)]
-pub(super) struct SearchName {
-    name: String,
+pub(crate) struct SearchName {
+    pub(crate) name: String,
 }
 
-pub(super) async fn rename_search(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(id): Path<i64>, Json(b): Json<SearchName>) -> Result<Response, ApiError> {
-    let u = require_user(&s, &headers).await?;
-    if !valid_search_name(&b.name) {
+/// Another account's search answers as an unknown one.
+pub(crate) async fn rename(s: &AppState, headers: &HeaderMap, id: i64, b: SearchName) -> Result<SavedSearch, ApiError> {
+    let u = require_user(s, headers).await?;
+    if !valid_name(&b.name) {
         return Err(Refusal::BadSavedSearch.into());
     }
-    sqlx::query("update saved_searches set name = $1 where id = $2 and user_id = $3").bind(b.name.trim()).bind(id).bind(u.id).execute(&s.pool).await?;
-    Ok(Json(json!({ "ok": true })).into_response())
+    let row: Option<Row> = sqlx::query_as("update saved_searches set name = $1 where id = $2 and user_id = $3 returning id, name, query, legacy_query")
+        .bind(b.name.trim())
+        .bind(id)
+        .bind(u.id)
+        .fetch_optional(&s.pool)
+        .await?;
+    Ok(saved(s, row.ok_or(Refusal::UnknownSavedSearch)?))
 }
 
-#[cfg(test)]
-mod tests {
-    use axum::http::{StatusCode, header};
-    use sqlx::PgPool;
-
-    use super::*;
-    use crate::account::{test_state, token_hash};
-
-    #[sqlx::test(migrations = "../core/migrations")]
-    #[ignore = "requires PostgreSQL with pgvector"]
-    async fn renaming_a_saved_search_needs_its_owner_and_a_valid_name(pool: PgPool) {
-        let users: Vec<i64> = sqlx::query_scalar(
-            "insert into users (username, email, display_name, password_hash)
-             values ('a', 'a@example.test', 'A', 'x'), ('b', 'b@example.test', 'B', 'x') returning id",
-        )
-        .fetch_all(&pool)
-        .await
-        .unwrap();
-        sqlx::query("insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + interval '1 day')")
-            .bind(token_hash("tok-a"))
-            .bind(users[0])
-            .execute(&pool)
-            .await
-            .unwrap();
-        let ids: Vec<i64> = sqlx::query_scalar("insert into saved_searches (user_id, name, query) values ($1, 'mine', 'q=a'), ($2, 'theirs', 'q=b') returning id")
-            .bind(users[0])
-            .bind(users[1])
-            .fetch_all(&pool)
-            .await
-            .unwrap();
-        let state = test_state(pool.clone());
-        let rename = |cookie: Option<&str>, id: i64, name: &str| {
-            let mut h = HeaderMap::new();
-            if let Some(c) = cookie {
-                h.insert(header::COOKIE, c.parse().unwrap());
-            }
-            rename_search(State(state.clone()), h, Path(id), Json(SearchName { name: name.into() }))
-        };
-        let status = |r: Result<Response, ApiError>| r.into_response().status();
-        let names = || sqlx::query_scalar::<_, String>("select name from saved_searches order by id").fetch_all(&pool);
-
-        assert_eq!(status(rename(None, ids[0], "x").await), StatusCode::UNAUTHORIZED);
-        assert_eq!(status(rename(Some("session=tok-a"), ids[0], "  ").await), StatusCode::BAD_REQUEST);
-        assert_eq!(status(rename(Some("session=tok-a"), ids[0], &"n".repeat(101)).await), StatusCode::BAD_REQUEST);
-        assert_eq!(status(rename(Some("session=tok-a"), ids[0], "  renamed ").await), StatusCode::OK);
-        // another account's search is left as it was
-        assert_eq!(status(rename(Some("session=tok-a"), ids[1], "stolen").await), StatusCode::OK);
-        assert_eq!(names().await.unwrap(), ["renamed", "theirs"]);
-    }
+/// Deleting a search that is gone, or another account's, changes nothing.
+pub(crate) async fn remove(s: &AppState, headers: &HeaderMap, id: i64) -> Result<(), ApiError> {
+    let u = require_user(s, headers).await?;
+    sqlx::query("delete from saved_searches where id = $1 and user_id = $2").bind(id).bind(u.id).execute(&s.pool).await?;
+    Ok(())
 }

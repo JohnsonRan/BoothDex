@@ -14,7 +14,8 @@ pub struct Recommendations {
 
 #[derive(Clone, Copy)]
 pub enum Scope<'a> {
-    Favourites(&'a RoaringBitmap),
+    /// the favourites, and their ranks when the search orders by them (`Catalog::ranks_of`)
+    Favourites(&'a RoaringBitmap, Option<&'a FxHashMap<u32, f32>>),
     ForYou(&'a Recommendations),
 }
 
@@ -221,5 +222,10 @@ impl Catalog {
     /// Doc set for item ids (e.g. a user's favourites); unknown ids are skipped.
     pub fn docs_for(&self, ids: &[i64]) -> RoaringBitmap {
         ids.iter().filter_map(|id| self.doc_of.get(id)).copied().collect()
+    }
+
+    /// Each doc of `ids` scored by its place there, the first highest.
+    pub fn ranks_of(&self, ids: &[i64]) -> FxHashMap<u32, f32> {
+        ids.iter().enumerate().filter_map(|(n, id)| Some((*self.doc_of.get(id)?, (ids.len() - n) as f32))).collect()
     }
 }

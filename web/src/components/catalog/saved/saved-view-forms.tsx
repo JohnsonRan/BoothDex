@@ -190,8 +190,15 @@ export function EditSavedForm({
           />
           <VStack gap={1}>
             <Text type="label">{t("saved.saves")}</Text>
-            {saved && (
-              <SavedSummary filters={parseFilters(saved.query)} names={names} />
+            {saved?.legacy_query ? (
+              <Text type="body">{t("saved.legacy")}</Text>
+            ) : (
+              saved && (
+                <SavedSummary
+                  filters={parseFilters(saved.query)}
+                  names={names}
+                />
+              )
             )}
           </VStack>
           <HStack gap={2} vAlign="center">
@@ -203,13 +210,15 @@ export function EditSavedForm({
             />
             <StackItem size="fill">
               <HStack gap={2} hAlign="end">
-                <Button
-                  type="button"
-                  label={t("saved.copy")}
-                  variant="secondary"
-                  icon={<Icon icon="site:feed" size="sm" />}
-                  onClick={() => saved && store.copyFeed(saved)}
-                />
+                {!saved?.legacy_query && (
+                  <Button
+                    type="button"
+                    label={t("saved.copy")}
+                    variant="secondary"
+                    icon={<Icon icon="site:feed" size="sm" />}
+                    onClick={() => saved && store.copyFeed(saved)}
+                  />
+                )}
                 <Button
                   type="submit"
                   label={t("saved.save")}

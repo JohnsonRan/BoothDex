@@ -1,0 +1,2020 @@
+openapi: 3.2.1
+info:
+  title: BoothDex API
+  version: 1.0.0
+  summary: Search the BoothDex catalogue of VRChat items sold on BOOTH, and manage a BoothDex account.
+  description: |
+    Version 1 of the API, which replaced the VRCatalogue-compatible API without a compatibility layer.
+
+    Conventions:
+
+    - Paths are under `/api/v1`, on the site's own origin.
+    - JSON names are `snake_case`.
+    - A list parameter repeats its name: `avatar=shinano&avatar=kipfel`.
+    - Paged lists take `page` (from 1) and `per_page`.
+    - Every error, a malformed path or body included, is `application/problem+json`
+      ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)) with a stable `code`.
+    - A list parameter keeps its first 10 values; `avatar` keeps 50, as many as an account may own, and `id` 100.
+      A parameter that takes one value reads its first one. A value outside a parameter's schema reads as the
+      parameter's default.
+    - A request is refused with `429` and `Retry-After` when it exceeds a rate limit.
+    - Readiness is outside version 1: `GET /api/health` answers 200 once the catalogue is loaded and 503 while it
+      loads.
+    - Account endpoints read the `session` cookie that `POST /auth/login` sets. A browser request that is not
+      same-origin (`Sec-Fetch-Site`) and is not `GET`, `HEAD` or `OPTIONS` is refused with `cross_site_request`.
+  license:
+    name: AGPL-3.0-only
+    identifier: AGPL-3.0-only
+servers:
+  - url: /api/v1
+tags:
+  - name: items
+    summary: Items
+    description: Catalogue items and their search
+  - name: catalogue
+    summary: Catalogue lookups
+    description: Avatars, shops, tags and categories that filter items
+  - name: search
+    summary: Search help
+    description: Help for a text search
+  - name: auth
+    summary: Sign-in
+    description: Registration, sign-in and verification
+  - name: me
+    summary: Account
+    description: The signed-in account and its data
+  - name: guestbook
+    summary: Guestbook
+    description: Public messages to the site's maintainer
+
+paths:
+  /items:
+    get:
+      tags: [items]
+      operationId: listItems
+      summary: Search items
+      security: []
+      description: |
+        Returns one page of card records. Facet counts are a separate request (`GET /items/facets`). A `q` that is
+        a BOOTH item link, or an item number of five or more digits, ranks that item first.
+      parameters:
+        - $ref: "#/components/parameters/q"
+        - $ref: "#/components/parameters/avatar"
+        - $ref: "#/components/parameters/shop"
+        - $ref: "#/components/parameters/tag"
+        - $ref: "#/components/parameters/exclude_tag"
+        - $ref: "#/components/parameters/booth_tag"
+        - $ref: "#/components/parameters/exclude_booth_tag"
+        - $ref: "#/components/parameters/category"
+        - $ref: "#/components/parameters/primary_category"
+        - $ref: "#/components/parameters/booth_category"
+        - $ref: "#/components/parameters/feature"
+        - $ref: "#/components/parameters/gender"
+        - $ref: "#/components/parameters/content_rating"
+        - $ref: "#/components/parameters/free"
+        - $ref: "#/components/parameters/price_min"
+        - $ref: "#/components/parameters/price_max"
+        - $ref: "#/components/parameters/published_within"
+        - $ref: "#/components/parameters/published_after"
+        - $ref: "#/components/parameters/published_before"
+        - $ref: "#/components/parameters/kind"
+        - $ref: "#/components/parameters/avatar_support"
+        - $ref: "#/components/parameters/semantic"
+        - $ref: "#/components/parameters/expand"
+        - $ref: "#/components/parameters/typo"
+        - $ref: "#/components/parameters/sort"
+        - $ref: "#/components/parameters/order"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/per_page"
+        - $ref: "#/components/parameters/head"
+      responses:
+        "200":
+          description: One page of items
+          headers:
+            Server-Timing:
+              $ref: "#/components/headers/Server-Timing"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ItemPage" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /items/facets:
+    get:
+      tags: [items]
+      operationId: getItemFacets
+      summary: Count items by facet
+      security: []
+      description: |
+        Counts the items of a search by BOOTH category, smart category and feature. Each count ignores the search's
+        own filter of that kind, so a selected value still shows what the others would add.
+      parameters:
+        - $ref: "#/components/parameters/q"
+        - $ref: "#/components/parameters/avatar"
+        - $ref: "#/components/parameters/shop"
+        - $ref: "#/components/parameters/tag"
+        - $ref: "#/components/parameters/exclude_tag"
+        - $ref: "#/components/parameters/booth_tag"
+        - $ref: "#/components/parameters/exclude_booth_tag"
+        - $ref: "#/components/parameters/category"
+        - $ref: "#/components/parameters/primary_category"
+        - $ref: "#/components/parameters/booth_category"
+        - $ref: "#/components/parameters/feature"
+        - $ref: "#/components/parameters/gender"
+        - $ref: "#/components/parameters/content_rating"
+        - $ref: "#/components/parameters/free"
+        - $ref: "#/components/parameters/price_min"
+        - $ref: "#/components/parameters/price_max"
+        - $ref: "#/components/parameters/published_within"
+        - $ref: "#/components/parameters/published_after"
+        - $ref: "#/components/parameters/published_before"
+        - $ref: "#/components/parameters/kind"
+        - $ref: "#/components/parameters/avatar_support"
+        - $ref: "#/components/parameters/semantic"
+        - $ref: "#/components/parameters/expand"
+        - $ref: "#/components/parameters/typo"
+        - name: without
+          in: query
+          description: |
+            Groups of filter parameter names, comma-separated within a group, at most 8 groups. When the search
+            finds nothing, `wider_counts` holds what it finds without each group, in order.
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 8
+            items: { type: string, examples: ["category", "price_min,price_max"] }
+      responses:
+        "200":
+          description: The facet counts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Facets" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /items/batch:
+    get:
+      tags: [items]
+      operationId: getItems
+      summary: Get several full item records
+      security: []
+      description: Returns the catalogue's records for the given ids in the order asked. Unknown ids are left out.
+      parameters:
+        - name: id
+          in: query
+          required: true
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 100
+            items: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: The records found
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Item" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /items/{id}:
+    parameters:
+      - $ref: "#/components/parameters/item_id"
+    get:
+      tags: [items]
+      operationId: getItem
+      summary: Get one full item record
+      security: []
+      responses:
+        "200":
+          description: The record
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Item" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /items/{id}/images:
+    parameters:
+      - $ref: "#/components/parameters/item_id"
+    get:
+      tags: [items]
+      operationId: getItemImages
+      summary: Get an item's gallery
+      security: []
+      description: |
+        Returns the stored gallery. When it is incomplete, the server may fetch the item's page from BOOTH once
+        and store what it finds.
+      responses:
+        "200":
+          description: The gallery
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Gallery" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /items/feed:
+    get:
+      tags: [items]
+      operationId: getItemFeed
+      summary: Get a search as an RSS feed
+      security: []
+      description: |
+        Takes the filters of `GET /items` and returns the 50 newest matching items as RSS 2.0. The feed searches the
+        query's words only: no meaning-based matches and no translating tags, so its items do not move with them.
+      parameters:
+        - $ref: "#/components/parameters/q"
+        - $ref: "#/components/parameters/avatar"
+        - $ref: "#/components/parameters/shop"
+        - $ref: "#/components/parameters/tag"
+        - $ref: "#/components/parameters/exclude_tag"
+        - $ref: "#/components/parameters/booth_tag"
+        - $ref: "#/components/parameters/exclude_booth_tag"
+        - $ref: "#/components/parameters/category"
+        - $ref: "#/components/parameters/primary_category"
+        - $ref: "#/components/parameters/booth_category"
+        - $ref: "#/components/parameters/feature"
+        - $ref: "#/components/parameters/gender"
+        - $ref: "#/components/parameters/content_rating"
+        - $ref: "#/components/parameters/free"
+        - $ref: "#/components/parameters/price_min"
+        - $ref: "#/components/parameters/price_max"
+        - $ref: "#/components/parameters/published_within"
+        - $ref: "#/components/parameters/published_after"
+        - $ref: "#/components/parameters/published_before"
+        - $ref: "#/components/parameters/kind"
+        - $ref: "#/components/parameters/avatar_support"
+      responses:
+        "200":
+          description: The feed
+          content:
+            application/rss+xml:
+              schema: { type: string }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /avatars:
+    get:
+      tags: [catalogue]
+      operationId: listAvatars
+      summary: List avatars
+      security: []
+      description: Avatars that at least one item supports, most items first.
+      parameters:
+        - $ref: "#/components/parameters/name_query"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/lookup_per_page"
+      responses:
+        "200":
+          description: One page of avatars
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Avatar" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /shops:
+    get:
+      tags: [catalogue]
+      operationId: listShops
+      summary: List shops
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/name_query"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/lookup_per_page"
+      responses:
+        "200":
+          description: One page of shops, most items first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Shop" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /tags:
+    get:
+      tags: [catalogue]
+      operationId: listTags
+      summary: List BoothDex tags
+      security: []
+      description: Tags that BoothDex assigns, each gathering the BOOTH tags that spell it.
+      parameters:
+        - $ref: "#/components/parameters/name_query"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/lookup_per_page"
+      responses:
+        "200":
+          description: One page of tags, most items first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Tag" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /booth-tags:
+    get:
+      tags: [catalogue]
+      operationId: listBoothTags
+      summary: List BOOTH tags
+      security: []
+      description: Tags as shops typed them on BOOTH.
+      parameters:
+        - $ref: "#/components/parameters/name_query"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/lookup_per_page"
+      responses:
+        "200":
+          description: One page of BOOTH tags, most items first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/BoothTag" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /categories:
+    get:
+      tags: [catalogue]
+      operationId: listCategories
+      summary: List smart categories
+      security: []
+      description: The two-level tree of categories BoothDex sorts items into.
+      responses:
+        "200":
+          description: Every top-level category with its children
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Category" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /search/suggestions:
+    get:
+      tags: [search]
+      operationId: getSearchSuggestions
+      summary: Suggest items and filters for a text
+      security: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1 }
+        - $ref: "#/components/parameters/content_rating"
+      responses:
+        "200":
+          description: The best matches of each kind
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Suggestions" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /search/related:
+    get:
+      tags: [search]
+      operationId: getRelatedSearches
+      summary: Suggest related searches
+      security: []
+      description: |
+        Returns up to four BOOTH tags whose items' mean embedding is nearest to the query's. It reads only an
+        embedding that a search already stored for the query and never asks the AI provider; without one it returns
+        none. [API reference](API.md#related-searches) lists the tags it leaves out.
+      parameters:
+        - $ref: "#/components/parameters/q"
+        - $ref: "#/components/parameters/avatar"
+        - $ref: "#/components/parameters/shop"
+        - $ref: "#/components/parameters/tag"
+        - $ref: "#/components/parameters/exclude_tag"
+        - $ref: "#/components/parameters/booth_tag"
+        - $ref: "#/components/parameters/exclude_booth_tag"
+        - $ref: "#/components/parameters/category"
+        - $ref: "#/components/parameters/primary_category"
+        - $ref: "#/components/parameters/booth_category"
+        - $ref: "#/components/parameters/feature"
+        - $ref: "#/components/parameters/gender"
+        - $ref: "#/components/parameters/content_rating"
+        - $ref: "#/components/parameters/free"
+        - $ref: "#/components/parameters/price_min"
+        - $ref: "#/components/parameters/price_max"
+        - $ref: "#/components/parameters/kind"
+        - name: lang
+          in: query
+          description: Label each tag in this language when the tag dictionary has it.
+          schema: { $ref: "#/components/schemas/Language" }
+      responses:
+        "200":
+          description: Related searches, best first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RelatedSearches" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /auth/registration:
+    get:
+      tags: [auth]
+      operationId: getRegistration
+      summary: Read whether registration is open
+      security: []
+      responses:
+        "200":
+          description: Registration state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [open, site_key]
+                properties:
+                  open: { type: boolean }
+                  site_key:
+                    description: The Turnstile site key the sign-in and registration forms show; null when they show none.
+                    type: [string, "null"]
+
+  /auth/register:
+    post:
+      tags: [auth]
+      operationId: register
+      summary: Create an account and sign in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [display_name, username, email, password]
+              properties:
+                display_name: { type: string, minLength: 1 }
+                username: { type: string, pattern: "^[A-Za-z0-9_]{3,24}$" }
+                email: { type: string, format: email }
+                password: { type: string, minLength: 10, writeOnly: true }
+                keep:
+                  description: Keep the session for 30 days instead of 12 hours.
+                  type: boolean
+                  default: false
+                token:
+                  description: The Turnstile widget's token, when the form shows the widget.
+                  type: string
+      responses:
+        "201":
+          description: Signed in as the new account; the response sets the `session` cookie.
+          headers:
+            Set-Cookie: { $ref: "#/components/headers/SessionCookie" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /auth/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Sign in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [login, password]
+              properties:
+                login:
+                  description: Username or email.
+                  type: string
+                password: { type: string, writeOnly: true }
+                keep: { type: boolean, default: false }
+                token: { type: string }
+      responses:
+        "200":
+          description: Signed in; the response sets the `session` cookie.
+          headers:
+            Set-Cookie: { $ref: "#/components/headers/SessionCookie" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /auth/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: Sign out this session
+      security: []
+      responses:
+        "204":
+          summary: Signed out
+          description: The response clears the `session` cookie.
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /auth/verification:
+    post:
+      tags: [auth]
+      operationId: verify
+      summary: Pass a Turnstile check for higher anonymous rate limits
+      security: []
+      description: Sets the `pass` cookie, which lifts a visitor's search rate limits for a while.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        "204":
+          summary: Verified
+          description: The response sets the `pass` cookie.
+        "403": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /me:
+    get:
+      tags: [me]
+      operationId: getMe
+      summary: Get the signed-in account
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: The account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "401": { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [me]
+      operationId: updateMe
+      summary: Change the display name
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                display_name: { type: string, minLength: 1 }
+      responses:
+        "200":
+          description: The changed account
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [me]
+      operationId: deleteMe
+      summary: Delete the account and everything it stores
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, writeOnly: true }
+      responses:
+        "204":
+          summary: Account deleted
+          description: The response clears the `session` cookie.
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /me/password:
+    put:
+      tags: [me]
+      operationId: changePassword
+      summary: Change the password
+      description: Signs out every other session of the account.
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current, new]
+              properties:
+                current: { type: string, writeOnly: true }
+                new: { type: string, minLength: 10, writeOnly: true }
+      responses:
+        "204":
+          description: Changed
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /me/preferences:
+    get:
+      tags: [me]
+      operationId: getPreferences
+      summary: Get the stored site settings
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: The settings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Preferences" }
+        "401": { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [me]
+      operationId: updatePreferences
+      summary: Change some site settings
+      description: Merges the given keys into the stored settings. An empty string removes a key.
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: { $ref: "#/components/schemas/Preferences" }
+      responses:
+        "200":
+          description: The settings after the change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Preferences" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /me/avatars:
+    get:
+      tags: [me]
+      operationId: getOwnedAvatars
+      summary: Get the avatars the account owns
+      description: In the order the account registered them. An avatar the catalogue no longer lists is left out.
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: The owned avatars
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OwnedAvatars" }
+        "401": { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [me]
+      operationId: setOwnedAvatars
+      summary: Replace the avatars the account owns
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slugs]
+              properties:
+                slugs:
+                  type: array
+                  maxItems: 50
+                  uniqueItems: true
+                  items: { $ref: "#/components/schemas/AvatarSlug" }
+      responses:
+        "200":
+          description: The owned avatars after the change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OwnedAvatars" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /me/favorites:
+    get:
+      tags: [me]
+      operationId: listFavoriteItems
+      summary: Search the favourite items
+      description: Takes the filters, order and paging of `GET /items`; the default order is newest favourite first.
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/q"
+        - $ref: "#/components/parameters/avatar"
+        - $ref: "#/components/parameters/shop"
+        - $ref: "#/components/parameters/tag"
+        - $ref: "#/components/parameters/exclude_tag"
+        - $ref: "#/components/parameters/booth_tag"
+        - $ref: "#/components/parameters/exclude_booth_tag"
+        - $ref: "#/components/parameters/category"
+        - $ref: "#/components/parameters/primary_category"
+        - $ref: "#/components/parameters/booth_category"
+        - $ref: "#/components/parameters/feature"
+        - $ref: "#/components/parameters/gender"
+        - $ref: "#/components/parameters/content_rating"
+        - $ref: "#/components/parameters/free"
+        - $ref: "#/components/parameters/price_min"
+        - $ref: "#/components/parameters/price_max"
+        - $ref: "#/components/parameters/published_within"
+        - $ref: "#/components/parameters/published_after"
+        - $ref: "#/components/parameters/published_before"
+        - $ref: "#/components/parameters/kind"
+        - $ref: "#/components/parameters/avatar_support"
+        - $ref: "#/components/parameters/semantic"
+        - $ref: "#/components/parameters/expand"
+        - $ref: "#/components/parameters/typo"
+        - $ref: "#/components/parameters/sort"
+        - $ref: "#/components/parameters/order"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/per_page"
+        - $ref: "#/components/parameters/head"
+      responses:
+        "200":
+          description: One page of favourite items
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ItemPage" }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /me/favorites/facets:
+    get:
+      tags: [me]
+      operationId: getFavoriteFacets
+      summary: Count the favourite items by facet
+      security: [{ session: [] }]
+      description: |
+        Counts the favourite items a search finds by BOOTH category, smart category and feature. Each count ignores the search's
+        own filter of that kind, so a selected value still shows what the others would add.
+      parameters:
+        - $ref: "#/components/parameters/q"
+        - $ref: "#/components/parameters/avatar"
+        - $ref: "#/components/parameters/shop"
+        - $ref: "#/components/parameters/tag"
+        - $ref: "#/components/parameters/exclude_tag"
+        - $ref: "#/components/parameters/booth_tag"
+        - $ref: "#/components/parameters/exclude_booth_tag"
+        - $ref: "#/components/parameters/category"
+        - $ref: "#/components/parameters/primary_category"
+        - $ref: "#/components/parameters/booth_category"
+        - $ref: "#/components/parameters/feature"
+        - $ref: "#/components/parameters/gender"
+        - $ref: "#/components/parameters/content_rating"
+        - $ref: "#/components/parameters/free"
+        - $ref: "#/components/parameters/price_min"
+        - $ref: "#/components/parameters/price_max"
+        - $ref: "#/components/parameters/published_within"
+        - $ref: "#/components/parameters/published_after"
+        - $ref: "#/components/parameters/published_before"
+        - $ref: "#/components/parameters/kind"
+        - $ref: "#/components/parameters/avatar_support"
+        - $ref: "#/components/parameters/semantic"
+        - $ref: "#/components/parameters/expand"
+        - $ref: "#/components/parameters/typo"
+        - name: without
+          in: query
+          description: |
+            Groups of filter parameter names, comma-separated within a group, at most 8 groups. When the search
+            finds nothing, `wider_counts` holds what it finds without each group, in order.
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 8
+            items: { type: string, examples: ["category", "price_min,price_max"] }
+      responses:
+        "200":
+          description: The facet counts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Facets" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /me/favorites/ids:
+    get:
+      tags: [me]
+      operationId: listFavoriteIds
+      summary: List the ids of every favourite item
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: Newest favourite first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IdList" }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /me/favorites/{id}:
+    parameters:
+      - $ref: "#/components/parameters/item_id"
+    put:
+      tags: [me]
+      operationId: addFavorite
+      summary: Add an item to the favourites
+      security: [{ session: [] }]
+      responses:
+        "204":
+          description: The item is a favourite
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [me]
+      operationId: removeFavorite
+      summary: Remove an item from the favourites
+      security: [{ session: [] }]
+      responses:
+        "204":
+          description: The item is not a favourite
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /me/recommendations:
+    get:
+      tags: [me]
+      operationId: listRecommendations
+      summary: Recommend items from the account's favourites and views
+      description: Takes the filters, order and paging of `GET /items`; the default order is recommended first.
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/q"
+        - $ref: "#/components/parameters/avatar"
+        - $ref: "#/components/parameters/shop"
+        - $ref: "#/components/parameters/tag"
+        - $ref: "#/components/parameters/exclude_tag"
+        - $ref: "#/components/parameters/booth_tag"
+        - $ref: "#/components/parameters/exclude_booth_tag"
+        - $ref: "#/components/parameters/category"
+        - $ref: "#/components/parameters/primary_category"
+        - $ref: "#/components/parameters/booth_category"
+        - $ref: "#/components/parameters/feature"
+        - $ref: "#/components/parameters/gender"
+        - $ref: "#/components/parameters/content_rating"
+        - $ref: "#/components/parameters/free"
+        - $ref: "#/components/parameters/price_min"
+        - $ref: "#/components/parameters/price_max"
+        - $ref: "#/components/parameters/published_within"
+        - $ref: "#/components/parameters/published_after"
+        - $ref: "#/components/parameters/published_before"
+        - $ref: "#/components/parameters/kind"
+        - $ref: "#/components/parameters/avatar_support"
+        - $ref: "#/components/parameters/semantic"
+        - $ref: "#/components/parameters/expand"
+        - $ref: "#/components/parameters/typo"
+        - $ref: "#/components/parameters/sort"
+        - $ref: "#/components/parameters/order"
+        - $ref: "#/components/parameters/page"
+        - $ref: "#/components/parameters/per_page"
+        - $ref: "#/components/parameters/head"
+      responses:
+        "200":
+          description: One page of recommended items
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ItemPage" }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /me/recommendations/facets:
+    get:
+      tags: [me]
+      operationId: getRecommendationFacets
+      summary: Count the recommended items by facet
+      security: [{ session: [] }]
+      description: |
+        Counts the recommended items a search finds by BOOTH category, smart category and feature. Each count ignores the search's
+        own filter of that kind, so a selected value still shows what the others would add.
+      parameters:
+        - $ref: "#/components/parameters/q"
+        - $ref: "#/components/parameters/avatar"
+        - $ref: "#/components/parameters/shop"
+        - $ref: "#/components/parameters/tag"
+        - $ref: "#/components/parameters/exclude_tag"
+        - $ref: "#/components/parameters/booth_tag"
+        - $ref: "#/components/parameters/exclude_booth_tag"
+        - $ref: "#/components/parameters/category"
+        - $ref: "#/components/parameters/primary_category"
+        - $ref: "#/components/parameters/booth_category"
+        - $ref: "#/components/parameters/feature"
+        - $ref: "#/components/parameters/gender"
+        - $ref: "#/components/parameters/content_rating"
+        - $ref: "#/components/parameters/free"
+        - $ref: "#/components/parameters/price_min"
+        - $ref: "#/components/parameters/price_max"
+        - $ref: "#/components/parameters/published_within"
+        - $ref: "#/components/parameters/published_after"
+        - $ref: "#/components/parameters/published_before"
+        - $ref: "#/components/parameters/kind"
+        - $ref: "#/components/parameters/avatar_support"
+        - $ref: "#/components/parameters/semantic"
+        - $ref: "#/components/parameters/expand"
+        - $ref: "#/components/parameters/typo"
+        - name: without
+          in: query
+          description: |
+            Groups of filter parameter names, comma-separated within a group, at most 8 groups. When the search
+            finds nothing, `wider_counts` holds what it finds without each group, in order.
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 8
+            items: { type: string, examples: ["category", "price_min,price_max"] }
+      responses:
+        "200":
+          description: The facet counts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Facets" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Starting" }
+
+  /me/views:
+    get:
+      tags: [me]
+      operationId: listViews
+      summary: List the recently viewed items
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: Newest first, at most 500
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IdList" }
+        "401": { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [me]
+      operationId: addViews
+      summary: Record viewed items
+      description: One item just opened, or a signed-out browser's history merged in at sign-in.
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [views]
+              properties:
+                views:
+                  description: Newest first; entries after the 500th are ignored.
+                  type: array
+                  items:
+                    type: object
+                    required: [id]
+                    properties:
+                      id: { type: integer, format: int64 }
+                      at:
+                        description: When the item was viewed, in epoch milliseconds; the server's time when absent.
+                        type: integer
+                        format: int64
+      responses:
+        "200":
+          description: The history after the change
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IdList" }
+        "401": { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [me]
+      operationId: clearViews
+      summary: Clear the view history
+      security: [{ session: [] }]
+      responses:
+        "204":
+          description: Cleared
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /me/saved-searches:
+    get:
+      tags: [me]
+      operationId: listSavedSearches
+      summary: List saved searches
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: Every saved search
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/SavedSearch" }
+        "401": { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [me]
+      operationId: addSavedSearch
+      summary: Save a search
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, query]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                query: { $ref: "#/components/schemas/SearchQuery" }
+      responses:
+        "201":
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SavedSearch" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  /me/saved-searches/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    patch:
+      tags: [me]
+      operationId: renameSavedSearch
+      summary: Rename a saved search
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        "200":
+          description: Renamed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SavedSearch" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [me]
+      operationId: deleteSavedSearch
+      summary: Delete a saved search
+      security: [{ session: [] }]
+      responses:
+        "204":
+          description: Deleted
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /me/sessions:
+    get:
+      tags: [me]
+      operationId: listSessions
+      summary: List the account's signed-in sessions
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: Every unexpired session
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /me/sessions/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    delete:
+      tags: [me]
+      operationId: deleteSession
+      summary: Sign out one session
+      security: [{ session: [] }]
+      responses:
+        "204":
+          description: Signed out
+        "401": { $ref: "#/components/responses/Problem" }
+
+  /guestbook/entries:
+    get:
+      tags: [guestbook]
+      operationId: listGuestbookEntries
+      summary: List guestbook messages
+      security: []
+      parameters:
+        - name: before
+          in: query
+          description: Return messages older than this id.
+          schema: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: Up to 50 messages, newest first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GuestbookPage" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    post:
+      tags: [guestbook]
+      operationId: addGuestbookEntry
+      summary: Leave a message
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nickname, body, token]
+              properties:
+                nickname: { type: string, minLength: 1, maxLength: 24 }
+                body:
+                  description: At most 10 lines.
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+                token:
+                  description: The Turnstile widget's token.
+                  type: string
+      responses:
+        "201":
+          description: The message
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GuestbookEntry" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: session
+      description: Set by `POST /auth/login` and `POST /auth/register`; HttpOnly, SameSite=Lax.
+
+  headers:
+    SessionCookie:
+      description: "`session=<token>`, HttpOnly, SameSite=Lax, Secure on HTTPS."
+      schema: { type: string }
+    Server-Timing:
+      description: Where the search's time went, as named steps.
+      schema: { type: string }
+
+  responses:
+    Problem:
+      description: The request was refused; `code` says why.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    RateLimited:
+      description: |
+        Too many requests. When `code` is `verification_offered`, passing the Turnstile check
+        (`POST /auth/verification`) with `site_key` lifts the visitor's limits.
+      headers:
+        Retry-After:
+          description: Seconds until the request may be sent again.
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: "#/components/schemas/Problem"
+              - type: object
+                properties:
+                  site_key: { type: string }
+    Starting:
+      description: The server is loading the catalogue after a start; try again after `Retry-After` seconds.
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  parameters:
+    item_id:
+      name: id
+      in: path
+      required: true
+      description: The BOOTH item id.
+      schema: { type: integer, format: int64 }
+    q:
+      name: q
+      in: query
+      description: |
+        Text to search for. Avatar and category names in it act as filters. See
+        [Search behaviour](SEARCH.md).
+      schema: { type: string }
+    name_query:
+      name: q
+      in: query
+      description: Keep the entries one of whose names contains this text.
+      schema: { type: string }
+    avatar:
+      name: avatar
+      in: query
+      description: Keep items that support any of these avatars.
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 50
+        items: { $ref: "#/components/schemas/AvatarSlug" }
+    shop:
+      name: shop
+      in: query
+      description: Keep items from any of these shops, by shop name.
+      style: form
+      explode: true
+      schema: { type: array, maxItems: 10, items: { type: string } }
+    tag:
+      name: tag
+      in: query
+      description: Keep items that have every one of these BoothDex tags.
+      style: form
+      explode: true
+      schema: { type: array, maxItems: 10, items: { type: string } }
+    exclude_tag:
+      name: exclude_tag
+      in: query
+      description: Leave out items that have any of these BoothDex tags.
+      style: form
+      explode: true
+      schema: { type: array, maxItems: 10, items: { type: string } }
+    booth_tag:
+      name: booth_tag
+      in: query
+      description: Keep items that have every one of these BOOTH tags.
+      style: form
+      explode: true
+      schema: { type: array, maxItems: 10, items: { type: string } }
+    exclude_booth_tag:
+      name: exclude_booth_tag
+      in: query
+      description: Leave out items that have any of these BOOTH tags.
+      style: form
+      explode: true
+      schema: { type: array, maxItems: 10, items: { type: string } }
+    category:
+      name: category
+      in: query
+      description: Keep items in any of these smart categories, by slug.
+      style: form
+      explode: true
+      schema: { type: array, maxItems: 10, items: { type: string } }
+    primary_category:
+      name: primary_category
+      in: query
+      description: Match `category` against each item's primary category only.
+      schema: { type: boolean, default: false }
+    booth_category:
+      name: booth_category
+      in: query
+      description: Keep items in any of these BOOTH categories, by English name.
+      style: form
+      explode: true
+      schema: { type: array, maxItems: 10, items: { type: string } }
+    feature:
+      name: feature
+      in: query
+      description: Keep items that have every one of these features.
+      style: form
+      explode: true
+      schema:
+        type: array
+        items:
+          type: string
+          enum: [quest, vrcfury, ma, liltoon, poiyomi]
+    gender:
+      name: gender
+      in: query
+      description: Keep items made for this body type.
+      schema: { $ref: "#/components/schemas/Gender" }
+    content_rating:
+      name: content_rating
+      in: query
+      description: |
+        Which items to show by rating: `safe` (SFW and Suggestive), `suggestive` (Suggestive only), `nsfw` (NSFW
+        only) or `all`.
+      schema:
+        type: string
+        enum: [safe, suggestive, nsfw, all]
+        default: safe
+    free:
+      name: free
+      in: query
+      description: Keep free items only.
+      schema: { type: boolean, default: false }
+    price_min:
+      name: price_min
+      in: query
+      description: Lowest price in yen.
+      schema: { type: integer, minimum: 0 }
+    price_max:
+      name: price_max
+      in: query
+      description: Highest price in yen; 15000 or more means no upper bound.
+      schema: { type: integer, minimum: 0 }
+    published_within:
+      name: published_within
+      in: query
+      description: Keep items published in this many days before now.
+      schema: { type: string, enum: [7d, 30d, 90d, 1y] }
+    published_after:
+      name: published_after
+      in: query
+      description: Keep items published on or after this date (UTC). Ignored with `published_within`.
+      schema: { type: string, format: date }
+    published_before:
+      name: published_before
+      in: query
+      description: Keep items published on or before this date (UTC). Ignored with `published_within`.
+      schema: { type: string, format: date }
+    kind:
+      name: kind
+      in: query
+      description: "`avatar` keeps avatar bodies only: the items sold as an avatar."
+      schema: { type: string, enum: [all, avatar], default: all }
+    avatar_support:
+      name: avatar_support
+      in: query
+      description: |
+        With `kind=avatar`: keep avatar bodies that items support (`supported`), that none do (`unsupported`), or
+        both (`all`).
+      schema: { type: string, enum: [supported, unsupported, all], default: supported }
+    semantic:
+      name: semantic
+      in: query
+      description: Merge matches by meaning with the word matches. `false` searches by words alone.
+      schema: { type: boolean, default: true }
+    expand:
+      name: expand
+      in: query
+      description: Also search the BOOTH tags that translate the query (`expanded_with`).
+      schema: { type: boolean, default: true }
+    typo:
+      name: typo
+      in: query
+      description: Read a misspelt word as the avatar whose name it misspells. A name spelt right still counts.
+      schema: { type: boolean, default: true }
+    sort:
+      name: sort
+      in: query
+      description: |
+        `relevance` orders by match when there is a text query and by `trending` otherwise; `trending` is likes
+        decayed by age; `recommended` applies to recommendations, and elsewhere reads as `relevance`. Without a
+        `sort`, `/me/favorites` orders newest favourite first, `/me/recommendations` recommended first, and every
+        other route by `relevance`.
+      schema:
+        type: string
+        enum: [relevance, recommended, trending, newest, price, likes, title]
+    order:
+      name: order
+      in: query
+      schema: { type: string, enum: [asc, desc], default: desc }
+    page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    per_page:
+      name: per_page
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    lookup_per_page:
+      name: per_page
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    head:
+      name: head
+      in: query
+      description: |
+        Return records for only the first `head` items of the page. `total`, `page`, `per_page` and
+        `total_pages` stay those of the whole page. The site uses it to render the first screen.
+      schema: { type: integer, minimum: 1 }
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type:
+          description: "`https://boothdex.dev/problems/<code>`; an identifier, not a page to fetch."
+          type: string
+          format: uri
+        title:
+          description: A sentence a person can read, in English.
+          type: string
+        status: { type: integer }
+        detail: { type: string }
+        code: { $ref: "#/components/schemas/ProblemCode" }
+
+    ProblemCode:
+      description: |
+        Stable reason for a refusal. `internal` stands for any server failure. `bad_request` is a path, query or
+        body the server could not read, with what it could not read as `detail`; `not_found` a path and
+        `method_not_allowed` a method that version 1 does not serve.
+      type: string
+      enum:
+        - internal
+        - starting
+        - rate_limited
+        - verification_offered
+        - sign_in_required
+        - cross_site_request
+        - bad_request
+        - not_found
+        - method_not_allowed
+        - bad_credentials
+        - too_many_attempts
+        - account_disabled
+        - registration_closed
+        - display_name_required
+        - bad_username
+        - bad_email
+        - password_too_short
+        - name_taken
+        - password_unchanged
+        - wrong_current_password
+        - wrong_password
+        - admin_cannot_delete
+        - bad_preferences
+        - unknown_item
+        - unknown_avatar
+        - bad_saved_search
+        - saved_search_limit
+        - unknown_saved_search
+        - verification_unavailable
+        - verification_failed
+        - verification_required
+        - bad_guestbook_entry
+
+    Language:
+      type: string
+      enum: [zh, en, ja, ko]
+
+    Gender:
+      type: string
+      enum: [female, male]
+
+    AvatarSlug:
+      type: string
+      pattern: "^[a-z0-9-]{1,100}$"
+      examples: [shinano]
+
+    SearchQuery:
+      description: |
+        The query string of a `GET /items` request, without the leading `?`, at most 4000 characters, with no
+        whitespace.
+      type: string
+      maxLength: 4000
+      examples: ["q=dress&avatar=shinano&sort=newest"]
+
+    IdList:
+      type: object
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          items: { type: integer, format: int64 }
+
+    Item:
+      description: A full catalogue record.
+      type: object
+      required:
+        - id
+        - title
+        - bio
+        - author_name
+        - author_uri
+        - author_icon
+        - booth_category
+        - price_jpy
+        - smart_price
+        - likes
+        - is_adult
+        - content_rating
+        - quest
+        - features
+        - status
+        - published_at
+        - scraped_at
+        - original_language
+        - avatar_slug
+        - supported
+        - gender
+        - media
+        - booth_tags
+        - variations
+        - translations
+        - linked_avatars
+        - categories
+        - booth_images
+        - booth_images_complete
+        - relisted_as
+      properties:
+        id: { type: integer, format: int64 }
+        title: { type: string }
+        bio: { type: string }
+        author_name:
+          description: The shop's name.
+          type: string
+        author_uri:
+          description: The shop's BOOTH address.
+          type: string
+          format: uri
+        author_icon: { type: [string, "null"], format: uri }
+        booth_category: { type: [string, "null"] }
+        price_jpy: { type: [integer, "null"] }
+        smart_price:
+          description: The price a buyer pays for the item itself, read from its variations.
+          type: [integer, "null"]
+        likes: { type: integer }
+        is_adult: { type: boolean }
+        content_rating:
+          type: [string, "null"]
+          enum: [SFW, Suggestive, NSFW, null]
+        quest: { type: [string, "null"] }
+        features:
+          type: array
+          items: { type: string }
+        status: { type: string, enum: [ok, delisted] }
+        published_at: { type: [string, "null"], format: date-time }
+        scraped_at: { type: string, format: date-time }
+        original_language: { type: [string, "null"] }
+        avatar_slug:
+          description: For an avatar body, the avatar it is.
+          type: [string, "null"]
+        supported:
+          description: For an avatar body, whether any item supports it.
+          type: boolean
+        gender:
+          oneOf:
+            - $ref: "#/components/schemas/Gender"
+            - type: "null"
+        media:
+          type: array
+          items: { type: string, format: uri }
+        booth_tags:
+          type: array
+          items: { type: string }
+        variations:
+          type: array
+          items: { $ref: "#/components/schemas/Variation" }
+        translations: { $ref: "#/components/schemas/Translations" }
+        linked_avatars:
+          type: array
+          items: { $ref: "#/components/schemas/LinkedAvatar" }
+        categories:
+          type: array
+          items:
+            type: object
+            required: [slug, is_primary]
+            properties:
+              slug: { type: string }
+              is_primary: { type: boolean }
+        booth_images:
+          type: [array, "null"]
+          items: { type: string, format: uri }
+        booth_images_complete: { type: [boolean, "null"] }
+        relisted_as:
+          description: Delisted, but re-uploaded by the shop under this id.
+          type: [integer, "null"]
+          format: int64
+
+    ItemCard:
+      description: |
+        A compact record for a result tile: `bio`, `variations`, `booth_tags` and `categories` are empty,
+        translations keep only titles, `booth_images` and `media` hold at most 2, and `linked_avatars` have no
+        `image_url`. Get the full record from `GET /items/{id}`.
+      allOf:
+        - $ref: "#/components/schemas/Item"
+
+    Variation:
+      type: object
+      required: [id, name, price_jpy, status, type]
+      properties:
+        id: { type: [integer, string] }
+        name: { type: string }
+        price_jpy: { type: [integer, "null"] }
+        status: { type: string }
+        type: { type: string }
+
+    Translations:
+      description: AI translations by language.
+      type: object
+      properties:
+        zh: { $ref: "#/components/schemas/Translation" }
+        en: { $ref: "#/components/schemas/Translation" }
+        ja: { $ref: "#/components/schemas/Translation" }
+        ko: { $ref: "#/components/schemas/Translation" }
+        original_language: { type: string }
+
+    Translation:
+      type: object
+      properties:
+        title: { type: string }
+        bio: { type: string }
+        variations:
+          description: Variation name to translated name, null when the model returned none.
+          type: object
+          additionalProperties: { type: [string, "null"] }
+
+    LinkedAvatar:
+      type: object
+      required: [slug, en, ja, ko, image_url]
+      properties:
+        slug: { $ref: "#/components/schemas/AvatarSlug" }
+        en: { type: string }
+        ja: { type: [string, "null"] }
+        ko: { type: [string, "null"] }
+        image_url: { type: [string, "null"], format: uri }
+
+    ItemPage:
+      type: object
+      required:
+        - items
+        - total
+        - page
+        - per_page
+        - total_pages
+        - sort
+        - order
+        - semantic
+        - recognized
+        - typo_tolerant
+        - name_typo
+        - expanded_with
+        - trace
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ItemCard" }
+        total:
+          description: Items the search finds over every page.
+          type: integer
+        page: { type: integer }
+        per_page: { type: integer }
+        total_pages: { type: integer }
+        sort:
+          description: The order applied; `favorited` is the favourites' default, newest favourite first.
+          type: string
+        order: { type: string, enum: [asc, desc] }
+        semantic:
+          description: |
+            `used`: matches by meaning were merged with the word matches. `off`: no embeddings model is configured,
+            or the search has no text query. `skipped`: no embedding was needed (`semantic=false`, a query that only
+            names avatars, or an item link or number). `pending`: the AI provider was still embedding the query
+            after the search's 2.5 s wait; the same search a moment later uses the result. `unavailable`: the
+            provider failed or refused, and the search answered by words alone.
+          type: string
+          enum: [used, off, skipped, pending, unavailable]
+        recognized:
+          description: What the search read the query's words as.
+          type: array
+          items: { $ref: "#/components/schemas/Recognized" }
+        typo_tolerant:
+          description: |
+            The query's words matched nothing as typed and a retry allowing one typo per long word found the
+            results, or a misspelt word was read as an avatar.
+          type: boolean
+        name_typo:
+          description: A misspelt word was read as an avatar; that avatar's `recognized` entry has `typo` true.
+          type: boolean
+        expanded_with:
+          description: BOOTH tags that translate the query and were searched too, when items only they found are among the results.
+          type: array
+          items: { type: string }
+        trace:
+          description: How the search was answered, step by step.
+          type: array
+          items:
+            type: object
+            required: [step, ms]
+            properties:
+              step: { type: string }
+              ms: { type: number }
+        recommendation:
+          description: |
+            Recommendations only: how the candidates were built. `hybrid` fuses item vectors with profile signals,
+            `signals` uses profile signals alone, `empty` means the account has no history or favourites yet.
+          type: string
+          enum: [hybrid, signals, empty]
+        recommendation_version:
+          description: |
+            Recommendations only, when not empty: advances when the candidate pool is rebuilt, so a client paging
+            through it knows to start again.
+          type: integer
+
+    Recognized:
+      type: object
+      required: [kind, slug, words, typo]
+      properties:
+        kind: { type: string, enum: [avatar, category] }
+        slug: { type: string }
+        words:
+          description: As typed.
+          type: array
+          items: { type: string }
+        typo:
+          description: The words misspell the avatar's name.
+          type: boolean
+
+    Facets:
+      type: object
+      required: [booth_categories, categories, features, wider_counts]
+      properties:
+        booth_categories:
+          description: Items per BOOTH category.
+          type: object
+          additionalProperties: { type: integer }
+        categories:
+          description: Items per smart category slug.
+          type: object
+          additionalProperties: { type: integer }
+        features:
+          description: Items per feature.
+          type: object
+          additionalProperties: { type: integer }
+        wider_counts:
+          description: For a search that finds nothing, asked with `without`, what it finds without each group, in order.
+          type: array
+          items: { type: integer }
+
+    Gallery:
+      type: object
+      required: [images, complete]
+      properties:
+        images:
+          type: array
+          items: { type: string, format: uri }
+        complete:
+          description: The gallery holds every image the item's BOOTH page shows.
+          type: boolean
+        refreshed:
+          description: The server fetched the item's page for this response.
+          type: boolean
+        gone:
+          description: The item's BOOTH page no longer exists.
+          type: boolean
+
+    Avatar:
+      type: object
+      required: [slug, en, ja, ko, image_url, item_count]
+      properties:
+        slug: { $ref: "#/components/schemas/AvatarSlug" }
+        en: { type: string }
+        ja: { type: [string, "null"] }
+        ko: { type: [string, "null"] }
+        image_url: { type: [string, "null"], format: uri }
+        item_count: { type: integer }
+
+    OwnedAvatars:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/LinkedAvatar" }
+
+    Shop:
+      type: object
+      required: [name, image_url, item_count]
+      properties:
+        name: { type: string }
+        image_url: { type: [string, "null"], format: uri }
+        item_count: { type: integer }
+
+    Tag:
+      type: object
+      required: [name, display, display_zh, master_id, aliases, item_count]
+      properties:
+        name: { type: string }
+        display: { type: [string, "null"] }
+        display_zh: { type: [string, "null"] }
+        master_id: { type: integer }
+        aliases:
+          description: The BOOTH tags that spell this tag.
+          type: array
+          items: { type: string }
+        item_count: { type: integer }
+
+    BoothTag:
+      type: object
+      required: [name, item_count]
+      properties:
+        name: { type: string }
+        item_count: { type: integer }
+
+    Category:
+      type: object
+      required: [slug, en, ja, ko, zh, mode, children]
+      properties:
+        slug: { type: string }
+        en: { type: string }
+        ja: { type: [string, "null"] }
+        ko: { type: [string, "null"] }
+        zh: { type: [string, "null"] }
+        mode: { type: [string, "null"] }
+        children:
+          type: array
+          items:
+            type: object
+            required: [slug, en, ja, ko, zh]
+            properties:
+              slug: { type: string }
+              en: { type: string }
+              ja: { type: [string, "null"] }
+              ko: { type: [string, "null"] }
+              zh: { type: [string, "null"] }
+              group_en: { type: [string, "null"] }
+              group_ja: { type: [string, "null"] }
+              group_ko: { type: [string, "null"] }
+              group_zh: { type: [string, "null"] }
+
+    Suggestions:
+      type: object
+      required: [items, item_count, avatars, shops, tags, categories]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, title, author_name, price_jpy, smart_price, image]
+            properties:
+              id: { type: integer, format: int64 }
+              title: { type: string }
+              author_name: { type: string }
+              price_jpy: { type: [integer, "null"] }
+              smart_price: { type: [integer, "null"] }
+              image: { type: [string, "null"], format: uri }
+        item_count:
+          description: Items the text finds.
+          type: integer
+        avatars:
+          type: array
+          items: { $ref: "#/components/schemas/Avatar" }
+        shops:
+          type: array
+          items: { $ref: "#/components/schemas/Shop" }
+        tags:
+          type: array
+          items: { $ref: "#/components/schemas/Tag" }
+        categories:
+          type: array
+          items:
+            type: object
+            required: [slug, en, ja, ko, zh]
+            properties:
+              slug: { type: string }
+              en: { type: string }
+              ja: { type: [string, "null"] }
+              ko: { type: [string, "null"] }
+              zh: { type: [string, "null"] }
+
+    RelatedSearches:
+      type: object
+      required: [searches]
+      properties:
+        searches:
+          description: Best first; empty when there is nothing to offer.
+          type: array
+          maxItems: 4
+          items:
+            type: object
+            required: [label, q]
+            properties:
+              label:
+                description: The tag as most items spell it, or in `lang` when the tag dictionary has it.
+                type: string
+              q:
+                description: The text that searches it.
+                type: string
+
+    Me:
+      type: object
+      required: [id, username, email, display_name, preferences, is_admin]
+      properties:
+        id: { type: integer, format: int64 }
+        username: { type: string }
+        email: { type: string, format: email }
+        display_name: { type: string }
+        preferences: { $ref: "#/components/schemas/Preferences" }
+        is_admin: { type: boolean }
+
+    Preferences:
+      description: Site settings, every value a string.
+      type: object
+      additionalProperties: false
+      properties:
+        ui: { type: string, enum: [zh, en, ja, ko, ""] }
+        language: { type: string, enum: [ui, original, zh, en, ja, ko, ""] }
+        currency: { type: string, pattern: "^([A-Z]{3})?$" }
+        theme: { type: string, pattern: "^[a-z]{0,20}$" }
+        style: { type: string, pattern: "^[a-z0-9]{0,20}$" }
+        black: { type: string, enum: ["on", "off", ""] }
+        motion: { type: string, enum: [system, reduce, ""] }
+        filters: { type: string, enum: [side, row, ""] }
+        adult: { type: string, enum: [safe, suggestive, include, adult_only, ""] }
+        avatar:
+          description: The avatars picked last, slugs joined by "+", at most 50; the site restores it on a bare visit.
+          type: string
+          pattern: '^([a-z0-9-]{1,100}(\+[a-z0-9-]{1,100}){0,49})?$'
+
+    SavedSearch:
+      type: object
+      required: [id, name, query, feed_url]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        query: { $ref: "#/components/schemas/SearchQuery" }
+        feed_url:
+          description: The search's RSS feed (`GET /items/feed`); null for a search with `legacy_query`.
+          type: [string, "null"]
+          format: uri
+        legacy_query:
+          description: |
+            A search saved before version 1 whose query could not be read: its old query string. Its `query` is
+            empty, and only renaming and deleting apply to it.
+          type: string
+
+    Session:
+      type: object
+      required: [id, created_at, expires_at, current]
+      properties:
+        id: { type: integer, format: int64 }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        user_agent: { type: [string, "null"] }
+        ip: { type: [string, "null"] }
+        current:
+          description: The session this request was sent with.
+          type: boolean
+
+    GuestbookPage:
+      type: object
+      required: [entries, more, site_key]
+      properties:
+        entries:
+          description: Newest first.
+          type: array
+          items: { $ref: "#/components/schemas/GuestbookEntry" }
+        more:
+          description: Older messages follow; ask again with `before` set to the last id.
+          type: boolean
+        site_key:
+          description: The Turnstile site key; null while the guestbook is closed.
+          type: [string, "null"]
+
+    GuestbookEntry:
+      type: object
+      required: [id, nickname, body, status, created_at]
+      properties:
+        id: { type: integer, format: int64 }
+        nickname: { type: string }
+        body: { type: string }
+        status: { type: string, enum: [open, completed, not_planned] }
+        created_at: { type: string, format: date-time }

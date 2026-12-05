@@ -18,7 +18,7 @@ const MAX_VIEWS: i64 = 500;
 /// hold a few more, which `list_views` never returns.
 const TRIM_VIEWS_ONE_IN: u32 = 20;
 
-pub(super) async fn list_views(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
+pub(crate) async fn list_views(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
     let u = require_user(&s, &headers).await?;
     let ids: Vec<i64> = sqlx::query_scalar("select item_id from item_views where user_id = $1 order by viewed_at desc limit $2")
         .bind(u.id)
@@ -37,7 +37,7 @@ struct ViewEntry {
 }
 
 #[derive(Deserialize)]
-pub(super) struct Views {
+pub(crate) struct Views {
     /// newest first: one item just opened, or a signed-out browser's history merged in at sign-in
     views: Vec<ViewEntry>,
 }
@@ -61,11 +61,11 @@ fn dedupe_views(entries: Vec<ViewEntry>) -> (Vec<i64>, Vec<Option<f64>>) {
     deduped.into_iter().map(|(id, at)| (id, at.map(|ms| ms as f64 / 1000.0))).unzip()
 }
 
-pub(super) async fn add_views(State(s): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<Views>) -> Result<Response, ApiError> {
-    let u = require_user(&s, &headers).await?;
+pub(crate) async fn record_views(s: &Arc<AppState>, headers: &HeaderMap, b: Views) -> Result<(), ApiError> {
+    let u = require_user(s, headers).await?;
     let entries: Vec<ViewEntry> = b.views.into_iter().take(MAX_VIEWS as usize).collect();
     if entries.is_empty() {
-        return Ok(Json(json!({ "ok": true })).into_response());
+        return Ok(());
     }
     let (ids, ats) = dedupe_views(entries);
 
@@ -89,9 +89,9 @@ pub(super) async fn add_views(State(s): State<Arc<AppState>>, headers: HeaderMap
     if ids.len() > 1 {
         s.recommendations.invalidate(u.id);
     } else if res.rows_affected() > 0 {
-        crate::recommend::on_item_viewed(&s, u.id, ids[0]);
+        crate::recommend::on_item_viewed(s, u.id, ids[0]);
     }
-    Ok(Json(json!({ "ok": true })).into_response())
+    Ok(())
 }
 
 /// Deletes the views older than the account's newest `MAX_VIEWS`. Compared by time, not by id: a view a concurrent
@@ -108,11 +108,11 @@ async fn trim_views(pool: &PgPool, user_id: i64) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
-pub(super) async fn clear_views(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
-    let u = require_user(&s, &headers).await?;
+pub(crate) async fn forget_views(s: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
+    let u = require_user(s, headers).await?;
     sqlx::query("delete from item_views where user_id = $1").bind(u.id).execute(&s.pool).await?;
     s.recommendations.invalidate(u.id);
-    Ok(Json(json!({ "ok": true })).into_response())
+    Ok(())
 }
 
 #[cfg(test)]
@@ -122,6 +122,7 @@ mod tests {
     use super::*;
     use crate::account::test_state;
     use crate::account::tests::{headers, ids, items, signed_in};
+    use crate::v1::account::add_views;
 
     #[test]
     fn views_deduplication_and_timestamps() {

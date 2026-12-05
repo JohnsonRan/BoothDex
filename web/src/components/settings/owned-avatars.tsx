@@ -1,7 +1,7 @@
 "use client";
 // "My avatars": one row of the settings card whose detail is a Tokenizer (its documented use: build a set from a
 // searchable source, the picks as removable tokens), as GitHub's repository topics and Steam's "Add a game" pick
-// from a list rather than take free text. The source is /api/avatars by name (the same lookup the filter rail's
+// from a list rather than take free text. The source is /api/v1/avatars by name (the same lookup the filter rail's
 // avatar field uses); focused empty, it offers the avatars with the most items. Each token and row leads with the
 // avatar's picture, as the search field's avatar suggestions do (catalog/search/search-suggest.tsx).
 
@@ -14,6 +14,7 @@ import {
   TypeaheadItem,
 } from "@astryxdesign/core/Typeahead";
 import { useMemo } from "react";
+import { useAccount } from "@/components/account/session";
 import { useUi } from "@/components/providers";
 import { api } from "@/lib/api";
 import { type Avatar as AvatarData, avatarName, imageSrc } from "@/lib/catalog";
@@ -39,11 +40,12 @@ const rowOf = (a: AvatarData, ui: UiLang): Row => ({
 
 export function OwnedAvatarsPanel() {
   const { t, ui } = useUi();
+  const { notify } = useAccount();
   const owned = useOwnedAvatars();
   const source = useMemo<SearchSource<Row>>(() => {
     const load = (query: string, limit: number) =>
       api<{ items: AvatarData[] }>(
-        `/api/avatars?q=${encodeURIComponent(query)}&limit=${limit}`,
+        `/api/v1/avatars?q=${encodeURIComponent(query)}&per_page=${limit}`,
       ).then((r) => r.items.map((a) => rowOf(a, ui)));
     return {
       search: (query) => load(query, BOOTSTRAP),
@@ -65,7 +67,9 @@ export function OwnedAvatarsPanel() {
             searchSource={source}
             value={owned.map((a) => rowOf(a, ui))}
             onChange={(items) =>
-              saveOwned(items.flatMap((i) => i.auxiliaryData ?? []))
+              saveOwned(items.flatMap((i) => i.auxiliaryData ?? [])).catch(() =>
+                notify("owned.saveFailed", "error"),
+              )
             }
             maxEntries={OWNED_MAX}
             hasEntriesOnFocus

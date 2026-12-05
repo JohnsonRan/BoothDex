@@ -68,8 +68,14 @@ export function SavedViewsBar({
                 size={CONTROL_SIZE}
                 isPressed={isPressed}
                 icon={<Icon icon="site:saved" size="sm" />}
+                // one saved in the old format cannot be opened: its chip opens the form that renames or deletes it
+                tooltip={saved.legacy_query ? t("saved.legacy") : undefined}
                 style={{ ...CHIP, ...toggleStyle(isPressed) }}
-                onPressedChange={(next) => onApply(next ? saved : null)}
+                onPressedChange={(next) =>
+                  saved.legacy_query
+                    ? onEdit(saved)
+                    : onApply(next ? saved : null)
+                }
               />
             );
           })}

@@ -20,12 +20,11 @@ import {
   DEFAULT_FILTERS,
   type Filters,
   filtersToQuery,
+  MY_AVATAR,
   patched,
 } from "@/lib/catalog";
 import { saveAvatar } from "@/lib/preferences";
 import { useDelayed } from "@/lib/use-delayed";
-
-const MY_AVATAR = "myAvatar";
 
 type FilterUrl = {
   filters: Filters;

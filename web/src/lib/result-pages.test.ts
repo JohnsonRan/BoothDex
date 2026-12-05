@@ -22,26 +22,28 @@ import {
   withRebased,
 } from "./result-pages";
 
-test("pageQuery leaves page 1 bare and keeps sem=0 only on later pages", () => {
+test("pageQuery leaves page 1 bare and keeps semantic=false only on later pages", () => {
   expect(pageQuery("", 1, true)).toBe("");
   expect(pageQuery("q=dress", 1, true)).toBe("q=dress");
   expect(pageQuery("q=dress", 3, false)).toBe("q=dress&page=3");
-  expect(pageQuery("q=dress", 3, true)).toBe("q=dress&page=3&sem=0");
+  expect(pageQuery("q=dress", 3, true)).toBe("q=dress&page=3&semantic=false");
   expect(pageQuery("", 2, false)).toBe("page=2");
 });
 
-test("withPage rewrites page and sem, keeping the other pairs byte for byte and the item last", () => {
+test("withPage rewrites page and semantic, keeping the other pairs byte for byte and the item last", () => {
   expect(withPage("", 2, false)).toBe("?page=2");
-  expect(withPage("?page=4&sem=0", 1, true)).toBe("");
-  expect(withPage("?tags=a+b&page=2&sem=0", 5, true)).toBe(
-    "?tags=a+b&page=5&sem=0",
+  expect(withPage("?page=4&semantic=false", 1, true)).toBe("");
+  expect(withPage("?tag=a&tag=b&page=2&semantic=false", 5, true)).toBe(
+    "?tag=a&tag=b&page=5&semantic=false",
   );
   expect(withPage("?q=x&page=2&item=7", 3, false)).toBe("?q=x&page=3&item=7");
   expect(withPage("?item=7&q=x", 1, false)).toBe("?q=x&item=7");
 });
 
 test("resultsQuery keeps only the pairs that choose the results", () => {
-  expect(resultsQuery("?tags=a+b&page=2&sem=0&item=7")).toBe("tags=a+b");
+  expect(resultsQuery("?tag=a&tag=b&page=2&semantic=false&item=7")).toBe(
+    "tag=a&tag=b",
+  );
   expect(resultsQuery("")).toBe("");
 });
 

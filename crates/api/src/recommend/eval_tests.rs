@@ -1,7 +1,7 @@
 //! Offline calibration of the For You ranking against a full catalogue (opt-in).
 //!
 //! Each synthetic history takes 40 seeds of weight 1 from the catalogue. It is ranked twice: on profile signals alone,
-//! and with item vectors as `v=for-you` ranks it. Point it at a development catalogue, never at production:
+//! and with item vectors as `/me/recommendations` ranks it. Point it at a development catalogue, never at production:
 //!
 //! `RECOMMEND_EVAL_DATABASE_URL=postgres://postgres:dev@127.0.0.1:5432/catalogue cargo test -p api --release recommend::eval_tests -- --ignored --nocapture`
 

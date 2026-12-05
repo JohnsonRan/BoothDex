@@ -1,7 +1,7 @@
 "use client";
 // The site search once its code has loaded (search-box.tsx shows a plain field until then): an Astryx Tokenizer
 // with block TypeaheadSearchField's search icon and suggestions on focus (TypeaheadSearchField.tsx:33-41) at the
-// filter row's `sm` size. An empty field offers the recent searches; typing offers /api/palette's groups, each row a
+// filter row's `sm` size. An empty field offers the recent searches; typing offers the suggestions' groups, each row a
 // TypeaheadItem with a leading picture and a muted second line (the component's own example, TypeaheadItem.tsx
 // :112-122). Each word of the applied query is a token, as on Mercari: its × (or Backspace) searches without it.
 // Enter with no row highlighted adds the typed words and searches; the API matches every word either way. Once the
@@ -47,10 +47,10 @@ const ICONS = {
 /** Avatar's box in an `sm` token, the size of the token's own glyphs */
 const AVATAR_TOKEN = 16;
 
-/** 1 search row + /api/palette's 5 avatars, 8 items, 5 shops and 5 tags (crates/api/src/palette.rs `palette`) */
+/** 1 search row + the suggestions' 5 avatars, 8 items, 5 shops and 5 tags (crates/api/src/palette.rs `palette`) */
 const MAX_ROWS = 24;
 /**
- * the quick search's debounce, which /api/palette's rate limit is set for (crates/api/src/limit.rs): longer than
+ * the quick search's debounce, which the suggestions' rate limit is set for (crates/api/src/limit.rs): longer than
  * the 125 ms between keystrokes of brisk typing (8 a second), so a burst asks at its pauses, not at every key
  */
 const DEBOUNCE_MS = 250;
@@ -189,7 +189,7 @@ export function SearchSuggest({
         // what the search read the words as: "Avatar: Mao", "Categories: Hair · Short"
         const read = t("filter.clause", {
           field: t(
-            mark.kind === "model" ? "filter.avatar" : "filter.categories",
+            mark.kind === "avatar" ? "filter.avatar" : "filter.categories",
           ),
           value: mark.name,
         });
@@ -198,12 +198,12 @@ export function SearchSuggest({
             <Token
               // a model token is named for the model, so a misspelt name ("shinnano") reads as what was searched;
               // the query keeps the words as typed (`word.label`)
-              label={mark.kind === "model" ? mark.name : word.label}
+              label={mark.kind === "avatar" ? mark.name : word.label}
               size={CONTROL_SIZE}
               onRemove={remove}
               description={read}
               icon={
-                mark.kind === "model" ? (
+                mark.kind === "avatar" ? (
                   <Avatar
                     src={mark.image}
                     name={mark.name}

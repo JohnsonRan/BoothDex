@@ -40,7 +40,7 @@ impl UserWrites {
     }
 }
 
-/// How the personalized recommendation pool was produced (`SearchResponse.recommendation`).
+/// How the personalized recommendation pool was produced (`ItemPage.recommendation`, v1/items.rs).
 #[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]

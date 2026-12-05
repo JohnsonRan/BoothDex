@@ -11,7 +11,7 @@ function answer(status: number, body: object, headers: HeadersInit = {}) {
   const sent: { url: string; init?: RequestInit }[] = [];
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     sent.push({ url, init });
-    return new Response(JSON.stringify(body), {
+    return new Response(status === 204 ? null : JSON.stringify(body), {
       status,
       headers: { "content-type": "application/json", ...headers },
     });
@@ -21,11 +21,11 @@ function answer(status: number, body: object, headers: HeadersInit = {}) {
 
 const t = (key: string) => key;
 
-test("the stricter limits' check still sends its token to /api/verify", async () => {
-  const sent = answer(200, { ok: true });
+test("the stricter limits' check sends its token to /api/v1/auth/verification", async () => {
+  const sent = answer(204, {});
   expect(await verify("tok", t)).toBeNull();
   expect(sent.map((s) => [s.url, s.init?.method, s.init?.body])).toEqual([
-    ["/api/verify", "POST", JSON.stringify({ token: "tok" })],
+    ["/api/v1/auth/verification", "POST", JSON.stringify({ token: "tok" })],
   ]);
   answer(403, { code: "verification_failed" });
   expect(await verify("tok", t)).toEqual({ message: "refused", retryAfter: 0 });

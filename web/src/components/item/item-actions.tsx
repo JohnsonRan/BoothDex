@@ -10,6 +10,7 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { HStack, StackItem } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { useEffect, useRef, useState } from "react";
+import { useAccount } from "@/components/account/session";
 import { useFilterUrl } from "@/components/catalog/filter/filter-url";
 import { useUi } from "@/components/providers";
 import { useToast } from "@/components/toasts";
@@ -41,7 +42,7 @@ export function AvatarFit({ item }: { item: ItemResponse }) {
     if (!slug || linked) return;
     let live = true;
     // the same list the avatar strip shows (master browse.tsx:153)
-    api<{ items: AvatarRecord[] }>("/api/avatars?limit=60")
+    api<{ items: AvatarRecord[] }>("/api/v1/avatars?per_page=60")
       .then(
         (r) => live && setOther(r.items.find((a) => a.slug === slug) ?? null),
       )
@@ -92,6 +93,7 @@ export function OwnAvatar({
   isIconOnly?: boolean;
 }) {
   const { t } = useUi();
+  const { notify } = useAccount();
   const owned = useOwnedAvatars();
   const slug = item.supported ? item.avatar_slug : null;
   const [avatar, setAvatar] = useState<AvatarRecord | null>(null);
@@ -100,7 +102,7 @@ export function OwnAvatar({
     let live = true;
     // the avatar list matches a slug among its names; the exact one is picked out
     api<{ items: AvatarRecord[] }>(
-      `/api/avatars?q=${encodeURIComponent(slug)}&limit=100`,
+      `/api/v1/avatars?q=${encodeURIComponent(slug)}&per_page=100`,
     )
       .then(
         (r) => live && setAvatar(r.items.find((a) => a.slug === slug) ?? null),
@@ -122,7 +124,7 @@ export function OwnAvatar({
     onClick: () =>
       saveOwned(
         own ? owned.filter((a) => a.slug !== slug) : [...owned, avatar],
-      ),
+      ).catch(() => notify("owned.saveFailed", "error")),
   };
   return isIconOnly ? (
     <IconButton {...props} />

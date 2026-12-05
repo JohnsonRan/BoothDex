@@ -42,7 +42,7 @@ type ResultPagesProps = {
   filters: Filters;
   /** the first page went without meaning-based matches: the others are read the same way */
   lexical: boolean;
-  /** server recommendation pool version for `v=for-you` */
+  /** server recommendation pool version for the recommendations */
   recVer?: number;
   settings: Settings;
   rates: Rates;
@@ -149,7 +149,7 @@ function ResultPagesGrid({
   const { pages, failed, lastRequestedPage, meta, status } = loader.state;
   const hasNext = lastRequestedPage < meta.total;
   const end = hasNext ? String(lastRequestedPage) : undefined;
-  const key = `${searchQuery(filters, 1, pageSize)}${lexical ? "&sem=0" : ""}`;
+  const key = `${searchQuery(filters, 1, pageSize)}${lexical ? "&semantic=false" : ""}`;
 
   const { refs, keep } = useResultScroll(loader, {
     page,

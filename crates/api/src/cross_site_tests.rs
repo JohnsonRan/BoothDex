@@ -39,21 +39,23 @@ async fn writes_from_another_origin_are_refused(pool: sqlx::PgPool) {
 
     let queued = new_job().await.unwrap();
     for site in ["cross-site", "same-site"] {
-        let refused = send("PUT", "/api/account/favourites/1", Some(site)).await.unwrap();
+        let refused = send("POST", &format!("/api/admin/jobs/{queued}/cancel"), Some(site)).await.unwrap();
         assert_eq!(refused.status(), 403, "{site}");
         let body: Value = refused.json().await.unwrap();
         assert_eq!(body, json!({ "ok": false, "code": "cross_site_request", "error": "Requests from another site can't change anything." }));
-        assert_eq!(send("POST", &format!("/api/admin/jobs/{queued}/cancel"), Some(site)).await.unwrap().status(), 403, "{site}");
+        let refused = send("PUT", "/api/v1/me/favorites/1", Some(site)).await.unwrap();
+        assert_eq!((refused.status().as_u16(), refused.headers()["content-type"].to_str().unwrap()), (403, "application/problem+json"), "{site}");
+        assert_eq!(refused.json::<Value>().await.unwrap()["code"], "cross_site_request", "{site}");
     }
     assert_eq!(favourites().await.unwrap(), 0);
     assert_eq!(job_status(queued).await.unwrap(), "queued");
     // refused before the rate limits: a page that keeps sending them does not use up the visitor's writes (burst 30)
     for _ in 0..40 {
-        assert_eq!(send("DELETE", "/api/account/views", Some("cross-site")).await.unwrap().status(), 403);
+        assert_eq!(send("DELETE", "/api/v1/me/views", Some("cross-site")).await.unwrap().status(), 403);
     }
 
     for (item, site) in [(1, None), (2, Some("same-origin")), (3, Some("none"))] {
-        assert_eq!(send("PUT", &format!("/api/account/favourites/{item}"), site).await.unwrap().status(), 200, "{site:?}");
+        assert_eq!(send("PUT", &format!("/api/v1/me/favorites/{item}"), site).await.unwrap().status(), 204, "{site:?}");
         let job = if item == 1 { queued } else { new_job().await.unwrap() };
         assert_eq!(send("POST", &format!("/api/admin/jobs/{job}/cancel"), site).await.unwrap().status(), 200, "{site:?}");
         assert_eq!(job_status(job).await.unwrap(), "cancelled");

@@ -163,7 +163,7 @@ async function stablePlace(p) {
   const reads = [];
   p.on("request", (r) => {
     const u = new URL(r.url());
-    if (u.pathname === "/api/search") reads.push(u);
+    if (u.pathname === "/api/v1/items") reads.push(u);
   });
   await p.goto(origin, { waitUntil: "networkidle" });
   await ready(p);
@@ -192,12 +192,12 @@ async function stablePlace(p) {
   const radio = (value) =>
     p.locator(`.filter-rail input[type=radio][value="${value}"]`);
   await radio("free").check({ force: true });
-  await p.waitForURL((u) => u.searchParams.get("free") === "1", {
+  await p.waitForURL((u) => u.searchParams.get("free") === "true", {
     timeout: 10000,
   });
   const free = await countChanges(p, found);
   check(
-    "a price filter writes free=1 and narrows the count",
+    "a price filter writes free=true and narrows the count",
     free > 0 && free < found,
     `${found} -> ${free}`,
   );
@@ -205,7 +205,8 @@ async function stablePlace(p) {
   await ready(p);
   const again = reads.filter(
     (u) =>
-      u.searchParams.get("free") === "1" && u.searchParams.get("page") === "1",
+      u.searchParams.get("free") === "true" &&
+      u.searchParams.get("page") === "1",
   ).length;
   check(
     "the filtered page is not read again by the browser",
@@ -222,8 +223,8 @@ async function stablePlace(p) {
   );
   await ready(p);
 
-  const api = new URL("/api/search", origin);
-  api.search = `q=${encodeURIComponent(query)}&sort=relevant&page=3&pageSize=24&fields=card&facets=0`;
+  const api = new URL("/api/v1/items", origin);
+  api.search = `q=${encodeURIComponent(query)}&page=3&per_page=24`;
   const page3Items = (await (await fetch(api)).json()).items ?? [];
   const page3Ids = new Set(page3Items.map((it) => Number(it.id)));
   const third = page3Items[0]?.id;
@@ -327,7 +328,7 @@ async function stablePlace(p) {
   const tabReads = [];
   tab.on("request", (r) => {
     const u = new URL(r.url());
-    if (u.pathname === "/api/search") tabReads.push(u);
+    if (u.pathname === "/api/v1/items") tabReads.push(u);
   });
   await tab.addInitScript(() => {
     window.__shift = 0;

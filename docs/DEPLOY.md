@@ -210,7 +210,7 @@ boothdex.example.com {
   - If it sets none of these headers, no visitor is rate-limited, and `api` logs `warn: a browser's request reached api with no visitor address` at most once a minute. Details: [Client address](SERVICES.md#client-address).
 - **Cloudflare**:
   - `/img/*` responses are cached automatically.
-  - Cloudflare caches JSON only through a Cache Rule, so add one for *URI Path equals `/api/items`* with **Eligible for cache** and Edge TTL **Use cache-control header if present**, leaving the cache key's query string in. The same rule may list the catalogue lookups (`/api/avatars`, `/api/authors`, `/api/tags`, `/api/booth-tags`, `/api/categories`); browsers keep them without one.
+  - Cloudflare caches JSON only through a Cache Rule, so add one for *URI Path wildcard `/api/v1/items/*`* with **Eligible for cache** and Edge TTL **Use cache-control header if present, bypass cache if not**, leaving the cache key's query string in. Under that path only the item records carry a `Cache-Control` header (`/api/v1/items/{id}`, and `/api/v1/items/batch` when it found every id asked for), so the facets, the feeds and `/api/v1/items/{id}/images` bypass the cache. The same rule may list the catalogue lookups (`/api/v1/avatars`, `/api/v1/shops`, `/api/v1/tags`, `/api/v1/booth-tags`, `/api/v1/categories`); browsers keep them without one.
   - Cache no other `/api/` path. See [Caching](SERVICES.md#caching).
   - Keep **Rocket Loader** and HTML minification off so Next.js hydration is not broken.
 
@@ -252,7 +252,7 @@ Set `BOOTHDEX_TAG=latest` again once a fixed version is published. Waiting for t
 - [ ] `.env` configured; `POSTGRES_PASSWORD` is a random secret (not `dev`)
 - [ ] `WEB_LISTEN` left at `127.0.0.1:3100` behind your TLS proxy (or its port firewalled to the proxy), with `COOKIE_SECURE=1`
 - [ ] `ADMIN_USERNAMES` lists only your account
-- [ ] `https://<domain>/api/categories` returns JSON; `/img/v/<sha1>.webp` serves an archived image (if using a bundle)
+- [ ] `https://<domain>/api/v1/categories` returns JSON; `/img/v/<sha1>.webp` serves an archived image (if using a bundle)
 - [ ] `/robots.txt` points to `/sitemap.xml` on your public domain; the sitemap lists the homepage, `/privacy` and `/terms`. Submit it to your search engine's webmaster tools. Search/filter/item-modal URLs use `noindex`; `/admin` and `/api/` are excluded from crawling (not an access-control mechanism)
 - [ ] In a supported admin language, check that the browser tab titles on a search and an admin page match the chosen language
 - [ ] `/admin` shows `worker` online and a succeeded `incremental` job within an hour

@@ -47,9 +47,9 @@ test("SiteNav renders the four view links with SSR selection and no pre-load bad
   }[] = [
     { path: "/", view: "items", currentHref: "/" },
     { path: "/", view: "avatars", currentHref: "/" },
-    { path: "/", view: "for-you", currentHref: "/?v=for-you" },
-    { path: "/", view: "favourites", currentHref: "/?v=favourites" },
-    { path: "/", view: "recent", currentHref: "/?v=recent" },
+    { path: "/", view: "for-you", currentHref: "/?view=recommendations" },
+    { path: "/", view: "favourites", currentHref: "/?view=favorites" },
+    { path: "/", view: "recent", currentHref: "/?view=recent" },
     { path: "/privacy", view: "items", currentHref: null },
   ];
 
@@ -57,9 +57,9 @@ test("SiteNav renders the four view links with SSR selection and no pre-load bad
     const html = renderNav(path, view);
     expect(html).toContain('href="/"');
     expect(html).toContain('data-account-slot="in"');
-    expect(html).toContain('href="/?v=for-you"');
-    expect(html).toContain('href="/?v=favourites"');
-    expect(html).toContain('href="/?v=recent"');
+    expect(html).toContain('href="/?view=recommendations"');
+    expect(html).toContain('href="/?view=favorites"');
+    expect(html).toContain('href="/?view=recent"');
     expect(html).not.toContain("astryx-badge");
     const links = [...html.matchAll(/<a [^>]*>/g)].map((m) => m[0]);
     expect(links).toHaveLength(4);

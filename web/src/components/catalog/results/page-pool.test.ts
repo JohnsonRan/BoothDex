@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { ItemResponse, SearchResponse } from "@/lib/api-types";
+import type { ItemPage, ItemResponse } from "@/lib/api-types";
 import { withRebased } from "@/lib/result-pages";
 import { fetchRebased } from "./page-pool";
 import { item as baseItem } from "./results-grid.test";
@@ -17,27 +17,22 @@ const mkRes = (
   totalPages: number,
   count: number,
   ver?: number,
-): SearchResponse => ({
-  count,
+): ItemPage => ({
+  total: count,
   page,
-  totalPages,
-  pageSize: 24,
+  total_pages: totalPages,
+  per_page: 24,
   sort: "price",
-  dir: "asc",
-  boothCounts: {},
-  smartCounts: {},
-  featureCounts: {},
+  order: "asc",
   items,
   semantic: "off",
   recognized: [],
   trace: [],
-  timing: { searchMs: 1, totalMs: 1 },
-  widerCounts: [],
-  typoTolerant: false,
-  nameTypo: false,
-  expandedWith: [],
+  typo_tolerant: false,
+  name_typo: false,
+  expanded_with: [],
   recommendation: ver ? "hybrid" : "empty",
-  recommendationVersion: ver,
+  recommendation_version: ver,
 });
 
 const tilesMap = (pages: Map<number, ItemResponse[]>) =>
@@ -213,11 +208,11 @@ test("fetchRebased re-reads the pages read, not the unread ones above them", asy
   const asked: number[] = [];
   const res = (n: number) =>
     ({
-      count: 100,
-      totalPages: 9,
-      recommendationVersion: 1,
+      total: 100,
+      total_pages: 9,
+      recommendation_version: 1,
       items: [{ id: n }],
-    }) as unknown as SearchResponse;
+    }) as unknown as ItemPage;
   await fetchRebased(
     [
       { n: 1, tiles: [], unread: true },

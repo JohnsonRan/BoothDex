@@ -1,11 +1,6 @@
 use std::net::IpAddr;
-use std::sync::Arc;
-
-use axum::extract::{Path, State};
 use axum::http::{HeaderMap, header};
-use axum::response::{IntoResponse, Response};
-use axum::Json;
-use serde_json::{Value, json};
+use serde_json::Value;
 use sqlx::PgPool;
 
 use super::{cookie_token, require_user, token_hash};
@@ -91,7 +86,7 @@ pub(super) async fn start_session(
     Ok(Some(format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax{}{max_age}", secure_flag())))
 }
 
-pub(super) fn clear_cookie() -> String {
+pub(crate) fn clear_cookie() -> String {
     format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Lax{}; Max-Age=0", secure_flag())
 }
 
@@ -109,29 +104,37 @@ pub async fn sessions_json(pool: &PgPool, user_id: i64, current: Option<Vec<u8>>
     .await
 }
 
-pub(super) async fn logout(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
-    if let Some(token) = cookie_token(&headers) {
+/// Ends the request's session, if any; the caller clears the cookie.
+pub(crate) async fn end_session(s: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
+    if let Some(token) = cookie_token(headers) {
         sqlx::query("delete from sessions where token_hash = $1").bind(token_hash(&token)).execute(&s.pool).await?;
     }
-    Ok(([(header::SET_COOKIE, clear_cookie())], Json(json!({ "ok": true }))).into_response())
+    Ok(())
 }
 
-pub(super) async fn list_sessions(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
-    let u = require_user(&s, &headers).await?;
-    let current = cookie_token(&headers).map(|t| token_hash(&t));
-    Ok(Json(json!({ "sessions": sessions_json(&s.pool, u.id, current).await? })).into_response())
+/// The signed-in account's sessions (`sessions_json`).
+pub(crate) async fn own_sessions(s: &AppState, headers: &HeaderMap) -> Result<Value, ApiError> {
+    let u = require_user(s, headers).await?;
+    let current = cookie_token(headers).map(|t| token_hash(&t));
+    Ok(sessions_json(&s.pool, u.id, current).await?)
 }
 
-pub(super) async fn remove_session(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(id): Path<i64>) -> Result<Response, ApiError> {
-    let u = require_user(&s, &headers).await?;
+/// Signs out the signed-in account's session `id`; another account's is left alone.
+pub(crate) async fn sign_out_session(s: &AppState, headers: &HeaderMap, id: i64) -> Result<(), ApiError> {
+    let u = require_user(s, headers).await?;
     sqlx::query("delete from sessions where id = $1 and user_id = $2").bind(id).bind(u.id).execute(&s.pool).await?;
-    Ok(Json(json!({ "ok": true })).into_response())
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use axum::Json;
+    use axum::extract::{Path, State};
+    use axum::response::IntoResponse;
+
     use super::*;
     use crate::account::test_state;
+    use crate::v1::account::{login, register, remove_session, sessions};
 
     #[sqlx::test(migrations = "../core/migrations")]
     #[ignore = "requires PostgreSQL with pgvector"]
@@ -161,9 +164,8 @@ mod tests {
         let mut a = HeaderMap::new();
         a.insert(header::COOKIE, "session=tok-a".parse().unwrap());
 
-        let res = list_sessions(State(state.clone()), a.clone()).await.ok().unwrap();
-        let body: Value = serde_json::from_slice(&axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap()).unwrap();
-        let current: Vec<bool> = body["sessions"].as_array().unwrap().iter().map(|s| s["current"].as_bool().unwrap()).collect();
+        let body = sessions(State(state.clone()), a.clone()).await.ok().unwrap().0;
+        let current: Vec<bool> = body["items"].as_array().unwrap().iter().map(|s| s["current"].as_bool().unwrap()).collect();
         assert_eq!(current, [true, false]);
 
         // b's session is left alone; a's other one goes
@@ -178,7 +180,8 @@ mod tests {
     async fn a_session_stores_the_client_ip_not_a_forged_header(pool: PgPool) {
         use boothdex_limit::client_ip;
 
-        use crate::account::{Login, Register, hash_password, login, register};
+        use crate::account::hash_password;
+        use crate::account::sign_in::{Login, Register};
         use crate::limit::ClientIp;
 
         sqlx::query("insert into users (username, email, display_name, password_hash) values ('ann', 'ann@example.test', 'Ann', $1)")
@@ -197,7 +200,7 @@ mod tests {
         let sign_in = |(ip, h): (ClientIp, HeaderMap)| {
             login(State(state.clone()), ip, h, Json(Login { login: "ann".into(), password: "0123456789".into(), keep: false, token: String::new() }))
         };
-        let ok = |r: Result<Response, ApiError>| assert_eq!(r.into_response().status(), axum::http::StatusCode::OK);
+        let ok = |r: Result<axum::response::Response, ApiError>| assert!(r.into_response().status().is_success());
 
         // behind Caddy or nginx: the proxy appended the visitor's address last; the header is forged
         ok(sign_in(request(&[("x-forwarded-for", "198.51.100.7, 203.0.113.42"), ("cf-connecting-ip", "8.8.8.8")], [172, 18, 0, 5])).await);

@@ -9,6 +9,7 @@ use sqlx::PgPool;
 
 use super::*;
 use crate::account;
+use crate::v1::add_guestbook_entry;
 use crate::limit::ClientIp;
 
 #[test]
@@ -116,19 +117,19 @@ async fn page(s: &Arc<AppState>) -> Value {
 async fn closed_until_both_keys_are_set(pool: PgPool) {
     let s = state(pool.clone()).await;
     assert_eq!(page(&s).await["site_key"], Value::Null);
-    let (status, body) = answer(post(State(s.clone()), ip(1), entry("Ann", "hi", "pass")).await).await;
+    let (status, body) = answer(add_guestbook_entry(State(s.clone()), ip(1), entry("Ann", "hi", "pass")).await).await;
     assert_eq!((status, body["code"].as_str()), (StatusCode::SERVICE_UNAVAILABLE, Some("verification_unavailable")));
     sqlx::query("insert into app_settings (key, value) values ('turnstile', '{\"site_key\": \"0x-site\"}')").execute(&pool).await.unwrap();
     // a fresh API reads the row, as one does after a restart; the console's save updates a running one
     let s = state(pool.clone()).await;
     assert_eq!(page(&s).await["site_key"], Value::Null);
-    let (status, _) = answer(post(State(s.clone()), ip(1), entry("Ann", "hi", "pass")).await).await;
+    let (status, _) = answer(add_guestbook_entry(State(s.clone()), ip(1), entry("Ann", "hi", "pass")).await).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(sqlx::query_scalar::<_, i64>("select count(*) from guestbook").fetch_one(&pool).await.unwrap(), 0);
 }
 
-/// The list and the post read the API's copy of the settings, the one the rate limits and `/api/verify` read, so
-/// all of them change together when the console saves.
+/// The list and the post read the API's copy of the settings, the one the rate limits and the check that lifts them
+/// (pass.rs) read, so all of them change together when the console saves.
 #[sqlx::test(migrations = "../core/migrations")]
 #[ignore = "requires PostgreSQL with pgvector"]
 async fn the_guestbook_follows_the_apis_copy_of_the_settings(pool: PgPool) {
@@ -136,7 +137,7 @@ async fn the_guestbook_follows_the_apis_copy_of_the_settings(pool: PgPool) {
     let copy = crate::turnstile::resolve(&json!({ "site_key": "0x-site", "secret": "0x-secret" }), |_| None);
     s.turnstile.store(Some(Arc::new(copy)));
     assert_eq!(page(&s).await["site_key"], "0x-site");
-    assert_eq!(answer(post(State(s.clone()), ip(1), entry("Ann", "hi", "pass")).await).await.0, StatusCode::OK);
+    assert_eq!(answer(add_guestbook_entry(State(s.clone()), ip(1), entry("Ann", "hi", "pass")).await).await.0, StatusCode::CREATED);
 }
 
 #[sqlx::test(migrations = "../core/migrations")]
@@ -145,17 +146,17 @@ async fn a_post_needs_a_passing_token_for_this_form(pool: PgPool) {
     open(&pool).await;
     let s = state(pool.clone()).await;
     for (n, token) in [(1, ""), (2, "fail"), (3, "elsewhere"), (6, "unnamed")] {
-        let (status, body) = answer(post(State(s.clone()), ip(n), entry("Ann", "hi", token)).await).await;
+        let (status, body) = answer(add_guestbook_entry(State(s.clone()), ip(n), entry("Ann", "hi", token)).await).await;
         assert_eq!((status, body["code"].as_str()), (StatusCode::FORBIDDEN, Some("verification_failed")), "{token}");
     }
-    let (status, body) = answer(post(State(s.clone()), ip(4), entry("", "hi", "pass")).await).await;
+    let (status, body) = answer(add_guestbook_entry(State(s.clone()), ip(4), entry("", "hi", "pass")).await).await;
     assert_eq!((status, body["code"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_guestbook_entry")));
     assert_eq!(sqlx::query_scalar::<_, i64>("select count(*) from guestbook").fetch_one(&pool).await.unwrap(), 0);
 
     // Cloudflare's testing secrets pass every token without naming the action, so a local run can post
-    assert_eq!(answer(post(State(s.clone()), ip(7), entry("Bob", "test", "testing")).await).await.0, StatusCode::OK);
-    let (status, body) = answer(post(State(s.clone()), ip(5), entry(" Ann ", "hello", "pass")).await).await;
-    assert_eq!((status, &body["nickname"], &body["body"], &body["status"]), (StatusCode::OK, &json!("Ann"), &json!("hello"), &json!("open")));
+    assert_eq!(answer(add_guestbook_entry(State(s.clone()), ip(7), entry("Bob", "test", "testing")).await).await.0, StatusCode::CREATED);
+    let (status, body) = answer(add_guestbook_entry(State(s.clone()), ip(5), entry(" Ann ", "hello", "pass")).await).await;
+    assert_eq!((status, &body["nickname"], &body["body"], &body["status"]), (StatusCode::CREATED, &json!("Ann"), &json!("hello"), &json!("open")));
     let shown = page(&s).await;
     assert_eq!((&shown["entries"][0], shown["site_key"].as_str()), (&body, Some("0x-site")));
 }
@@ -193,8 +194,8 @@ async fn one_address_posts_three_times_in_ten_minutes(pool: PgPool) {
     open(&pool).await;
     let s = state(pool.clone()).await;
     for _ in 0..3 {
-        assert_eq!(answer(post(State(s.clone()), ip(1), entry("Ann", "hi", "pass")).await).await.0, StatusCode::OK);
+        assert_eq!(answer(add_guestbook_entry(State(s.clone()), ip(1), entry("Ann", "hi", "pass")).await).await.0, StatusCode::CREATED);
     }
-    assert_eq!(answer(post(State(s.clone()), ip(1), entry("Ann", "hi", "pass")).await).await.0, StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(answer(post(State(s.clone()), ip(2), entry("Ann", "hi", "pass")).await).await.0, StatusCode::OK);
+    assert_eq!(answer(add_guestbook_entry(State(s.clone()), ip(1), entry("Ann", "hi", "pass")).await).await.0, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(answer(add_guestbook_entry(State(s.clone()), ip(2), entry("Ann", "hi", "pass")).await).await.0, StatusCode::CREATED);
 }

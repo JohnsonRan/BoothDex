@@ -5,8 +5,7 @@ use super::cluster::{EmbeddedSeed, build_clusters, normalize};
 use super::score::rank;
 use super::*;
 use crate::catalog::{Catalog, DocInput, Scope};
-use crate::params::Params;
-use crate::search_request::{Adult, SearchRequest};
+use crate::search_request::Adult;
 
 pub(super) fn doc(id: i64, shop: &str) -> DocInput {
     DocInput {
@@ -136,17 +135,17 @@ fn structured_fallback_ranks_matches_excludes_seen_and_respects_adult_and_bodies
 
     let safe_allowed = catalog.allowed_adult(Adult::Safe, false) - catalog.docs_for(&[1]);
     let safe_rec = rank(&catalog, &seeds, &[], &[], &safe_allowed, now);
-    let r = catalog.search(&SearchRequest::from(&Params::parse("v=for-you&pageSize=20")), now, Some(Scope::ForYou(&safe_rec)), None, None, false).unwrap();
+    let r = catalog.search(&crate::search_request::request("view=recommendations&per_page=20"), now, Some(Scope::ForYou(&safe_rec)), None, None, false).unwrap();
     assert!(!r.ids.contains(&1) && !r.ids.contains(&5) && !r.ids.contains(&6));
     assert_eq!(r.ids[0], 2);
     assert!(r.ids.iter().position(|&id| id == 3) < r.ids.iter().position(|&id| id == 4));
 
     let adult_allowed = catalog.allowed_adult(Adult::Include, true) - catalog.docs_for(&[1]);
     let adult_rec = rank(&catalog, &seeds, &[], &[], &adult_allowed, now);
-    let r_all = catalog.search(&SearchRequest::from(&Params::parse("v=for-you&adult=include&pageSize=20")), now, Some(Scope::ForYou(&adult_rec)), None, None, false).unwrap();
+    let r_all = catalog.search(&crate::search_request::request("view=recommendations&content_rating=all&per_page=20"), now, Some(Scope::ForYou(&adult_rec)), None, None, false).unwrap();
     assert!(r_all.ids.contains(&5) && r_all.ids.contains(&6));
 
-    let no_scope = catalog.search(&SearchRequest::from(&Params::parse("v=for-you&pageSize=20")), now, None, None, None, false).unwrap();
+    let no_scope = catalog.search(&crate::search_request::request("view=recommendations&per_page=20"), now, None, None, None, false).unwrap();
     assert_eq!(no_scope.count, 0);
     assert!(no_scope.ids.is_empty());
 }
@@ -190,7 +189,7 @@ fn shop_diversity_and_cluster_balance_hold_and_small_catalogues_fill() {
     let c1_hits: Vec<(u32, f32)> = (55..70).map(|id| (catalog.doc(id).unwrap(), 0.90 - (id - 55) as f32 * 0.002)).collect();
 
     let rec = rank(&catalog, &seeds, &[0.7, 0.3], &[c0_hits, c1_hits], &allowed, now);
-    let ordered = catalog.search(&SearchRequest::from(&Params::parse("v=for-you&pageSize=100")), now, Some(Scope::ForYou(&rec)), None, None, false).unwrap().ids;
+    let ordered = catalog.search(&crate::search_request::request("view=recommendations&per_page=100"), now, Some(Scope::ForYou(&rec)), None, None, false).unwrap().ids;
 
     // Small catalogue still keeps every eligible candidate when below MAX_POOL
     assert_eq!(ordered.len(), 60);

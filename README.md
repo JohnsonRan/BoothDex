@@ -70,9 +70,10 @@ Browsing and accounts:
 
 - Pick an avatar body from the carousel to list the items that fit it; the avatar-body view lists the bodies,
   filterable by gender.
-- Register the avatars you own in Settings or on an avatar body's page, kept in this browser. One pick lists the
-  items that fit any of them, and while no avatar is picked each result that fits them is marked, with how many it
-  fits when more than one; the mark's accessible name lists them.
+- Register the avatars you own in Settings or on an avatar body's page, kept in your account when signed in and in
+  this browser otherwise, up to 50. Signing in moves this browser's list into the account; signing out clears it from
+  the browser. One pick lists the items that fit any of them, and while no avatar is picked each result that fits them
+  is marked, with how many it fits when more than one; the mark's accessible name lists them.
 - A "Back to top" button after one screen of scrolling, which keeps the filters and results.
 - An item opens in a dialog with the full BOOTH gallery, variations, title translations and image download.
 - Personalized recommendations (for signed-in accounts, based on favourites and viewing history), favourites, recently viewed items, a remembered avatar, and saved searches you can rename and follow by RSS.
@@ -189,7 +190,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  subgraph query["Hybrid Search (/api/search)"]
+  subgraph query["Hybrid Search (/api/v1/items)"]
     q["Query + facet filters"] --> parse["Read item links or numbers,<br/>avatar names & category phrases"]
     parse --> kw["Lindera (IPADIC, CC-CEDICT) + Tantivy<br/>+ tags that translate the query<br/>& Roaring bitmap facets"]
     parse -. "if AI embed enabled" .-> embq["Query vector<br/>(RAM → DB cache → AI API, 2.5 s cap)"]
@@ -269,11 +270,10 @@ cd web && bun test && bunx next typegen && bunx tsc --noEmit && bunx biome check
 
 ## API
 
-`/api/search` accepts a VRCatalogue-compatible query string: `v q sort dir page pageSize adult avatars authors
-tags extags btags exbtags sc scp bc if free pmin pmax range from to asup gender fields`. Other endpoints:
-`/api/avatars`, `/api/authors`, `/api/tags` and `/api/booth-tags` (`?q=&offset=&limit=`), `/api/categories`,
-`/api/items?ids=`, `/api/palette?q=`, `/api/related?<search query>` and `/api/rss?<search query>`.
-The [API reference](docs/API.md) lists the differences from VRCatalogue, the added parameters and the response fields.
+The API is served as version 1 under `/api/v1`. `GET /api/v1/items` searches, filtered by parameters such as `q`,
+`avatar`, `shop`, `tag` and `content_rating`; the other endpoints serve item records, lookups, the feed, the account
+and the guestbook. The [API reference](docs/API.md) lists every endpoint, parameter and response field, and
+[openapi.yaml](docs/openapi.yaml) specifies them.
 
 ## Acknowledgments
 

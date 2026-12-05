@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -59,39 +59,41 @@ pub async fn favourite_ids(s: &AppState, user_id: i64) -> Result<Arc<[i64]>, Api
     Ok(ids)
 }
 
-pub(super) async fn list_favourites(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
+pub(crate) async fn list_favourites(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
     let u = require_user(&s, &headers).await?;
     Ok(Json(json!({ "ids": &*favourite_ids(&s, u.id).await? })).into_response())
 }
 
-pub(super) async fn add_favourite(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(item): Path<i64>) -> Result<Response, ApiError> {
-    let u = require_user(&s, &headers).await?;
+pub(crate) async fn favourite(s: &Arc<AppState>, headers: &HeaderMap, item: i64) -> Result<(), ApiError> {
+    let u = require_user(s, headers).await?;
     match sqlx::query("insert into favourites (user_id, item_id) values ($1, $2) on conflict do nothing").bind(u.id).bind(item).execute(&s.pool).await {
         Ok(_) => {
             s.favourites.changed(u.id);
-            crate::recommend::on_favourite_added(&s, u.id, item);
-            Ok(Json(json!({ "ok": true })).into_response())
+            crate::recommend::on_favourite_added(s, u.id, item);
+            Ok(())
         }
         Err(e) if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("23503") => Err(Refusal::UnknownItem.into()),
         Err(e) => Err(e.into()),
     }
 }
 
-pub(super) async fn remove_favourite(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(item): Path<i64>) -> Result<Response, ApiError> {
-    let u = require_user(&s, &headers).await?;
+pub(crate) async fn unfavourite(s: &AppState, headers: &HeaderMap, item: i64) -> Result<(), ApiError> {
+    let u = require_user(s, headers).await?;
     sqlx::query("delete from favourites where user_id = $1 and item_id = $2").bind(u.id).bind(item).execute(&s.pool).await?;
     s.favourites.changed(u.id);
     s.recommendations.invalidate(u.id);
-    Ok(Json(json!({ "ok": true })).into_response())
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use axum::extract::Path;
     use sqlx::PgPool;
 
     use super::*;
     use crate::account::test_state;
     use crate::account::tests::{headers, ids, items, signed_in};
+    use crate::v1::account::{add_favourite, remove_favourite};
 
     #[test]
     fn favourites_read_before_a_change_are_not_cached() {

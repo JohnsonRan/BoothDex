@@ -1,7 +1,7 @@
 "use client";
 // The check that lifts the stricter rate limits (crates/api/src/pass.rs): the check dialog (check-dialog.tsx) sending
-// its token to `/api/verify`. A pass closes it and the refused request is sent again (lib/api.ts). Loaded by
-// pass-host.tsx with the first offer.
+// its token to `/api/v1/auth/verification`. A pass closes it and the refused request is sent again (lib/api.ts).
+// Loaded by pass-host.tsx with the first offer.
 
 import { CheckDialog, type CheckFailure } from "./check-dialog";
 import { useVerificationT, type VerificationKey } from "./messages";
@@ -11,13 +11,13 @@ const ACTION = "pass";
 
 export type PassAsk = { siteKey: string; done: (passed: boolean) => void };
 
-/** Sends the widget's token to `/api/verify`: null once the pass is set, else why not, worded by `t`. */
+/** Sends the widget's token to `/api/v1/auth/verification`: null once the pass is set, else why not, worded by `t`. */
 export async function verify(
   token: string,
   t: (key: VerificationKey) => string,
 ): Promise<CheckFailure | null> {
   // fetched here, not through api(): a refusal's Retry-After is needed, and a 429 here offers nothing
-  const res = await fetch("/api/verify", {
+  const res = await fetch("/api/v1/auth/verification", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ token }),

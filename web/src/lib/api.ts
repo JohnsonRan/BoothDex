@@ -6,8 +6,9 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
-    /** why the API refused; none for a rate limit, a failure inside the API or an answer that is not the API's */
-    public code?: Refusal,
+    /** why the API refused: version 1's `ProblemCode` (docs/openapi.yaml), which holds every `Refusal`, or an admin
+     *  route's `Refusal`; none for an answer that is not the API's */
+    public code?: string,
     /** the site key of the check the refusal asks for (`verification_offered`, `verification_required`) */
     public siteKey?: string,
   ) {
@@ -33,7 +34,7 @@ export function errorKey<K extends string>(
   if (!(e instanceof ApiError)) return fallback;
   return (
     (e.code && Object.hasOwn(known.codes, e.code)
-      ? known.codes[e.code]
+      ? known.codes[e.code as Refusal]
       : known.statuses[e.status]) ?? fallback
   );
 }
@@ -89,9 +90,10 @@ async function send<T>(
       (await passCheck.open(body.site_key))
     )
       return send<T>(path, init, false);
+    // version 1 answers a problem (detail, else title); the admin routes their own `error`
     throw new ApiError(
       res.status,
-      body?.error ?? res.statusText,
+      body?.detail ?? body?.title ?? body?.error ?? res.statusText,
       body?.code,
       body?.site_key,
     );
@@ -100,16 +102,21 @@ async function send<T>(
 }
 
 let accountRequest: Promise<unknown> | null = null;
-/** `/api/account`, null signed out; shared by callers asking at the same time (the session and the home page's
+/** `/api/v1/me`, null signed out; shared by callers asking at the same time (the session and the home page's
  *  avatar both read it on load). */
 export function fetchAccount<T>(options?: {
   fresh?: boolean;
 }): Promise<T | null> {
   if (options?.fresh) accountRequest = null;
   if (!accountRequest) {
-    const p: Promise<unknown> = api<T>("/api/account").finally(() => {
-      if (accountRequest === p) accountRequest = null;
-    });
+    const p: Promise<unknown> = api<T>("/api/v1/me")
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 401) return null;
+        throw e;
+      })
+      .finally(() => {
+        if (accountRequest === p) accountRequest = null;
+      });
     accountRequest = p;
   }
   return accountRequest as Promise<T | null>;

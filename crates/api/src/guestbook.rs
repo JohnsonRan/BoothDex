@@ -7,8 +7,7 @@ use std::sync::Arc;
 
 use axum::extract::{Query, State};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
-use axum::{Json, Router};
+use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Refusal;
@@ -53,11 +52,6 @@ pub(crate) struct GuestbookPage {
     pub(crate) more: bool,
     /// the widget's site key; null while the guestbook is closed (either Turnstile key unset)
     pub(crate) site_key: Option<String>,
-}
-
-pub fn routes() -> Router<Arc<AppState>> {
-    // public: anyone reads and posts
-    Router::new().route("/api/guestbook", get(list).post(post))
 }
 
 /// Characters that show nothing or reorder the text around them: zero-width spaces and the non-joiner, direction
@@ -169,11 +163,11 @@ pub(crate) struct NewEntry {
     pub(crate) token: String,
 }
 
-pub(crate) async fn post(State(s): State<Arc<AppState>>, ClientIp(ip): ClientIp, Json(b): Json<NewEntry>) -> Result<Response, ApiError> {
+pub(crate) async fn add(s: &AppState, ip: std::net::IpAddr, b: NewEntry) -> Result<GuestbookEntry, ApiError> {
     // checked before the token: a refused form costs siteverify nothing, and a visitor fixes it without a new check
     let (nickname, body) = validate(&b.nickname, &b.body)?;
     s.limits.guestbook.check(ip)?;
-    turnstile::require(&s, &b.token, ip, ACTION).await?;
+    turnstile::require(s, &b.token, ip, ACTION).await?;
     let entry: GuestbookEntry =
         sqlx::query_as("insert into guestbook (nickname, body) values ($1, $2) returning id, nickname, body, status, created_at")
             .bind(&nickname)
@@ -181,7 +175,7 @@ pub(crate) async fn post(State(s): State<Arc<AppState>>, ClientIp(ip): ClientIp,
             .fetch_one(&s.pool)
             .await?;
     println!("guestbook: entry {} posted from {ip}", entry.id);
-    Ok(Json(entry).into_response())
+    Ok(entry)
 }
 
 #[cfg(test)]

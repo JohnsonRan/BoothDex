@@ -1,16 +1,14 @@
-//! Saved-search feeds: `/api/rss?<any search query string>` returns the newest matching items as RSS 2.0.
+//! Saved-search feeds: `/api/v1/items/feed?<any search query string>` (v1/items.rs) returns the newest matching items
+//! as RSS 2.0.
 //! Stateless on purpose: the subscription *is* the URL, so it works without an account.
 
 use std::net::IpAddr;
-use std::sync::Arc;
 
-use axum::extract::{RawQuery, State};
 use axum::response::{IntoResponse, Response};
 
 use crate::limit::{Check, Limits, RateLimited, Tier, own_server, take_all};
-use crate::params::Params;
 use crate::search_request::{SearchRequest, Sort};
-use crate::{ApiError, AppState, db, limit};
+use crate::{ApiError, AppState, db};
 
 /// The items a feed holds, its newest.
 const FEED_SIZE: usize = 50;
@@ -30,23 +28,17 @@ fn check(limits: &Limits, ip: IpAddr, tier: &Tier) -> Result<(), RateLimited> {
         .map_err(|short| RateLimited::after(short.iter().map(|(_, wait)| *wait).max().unwrap_or(1)))
 }
 
-pub(crate) async fn rss_feed(
-    State(s): State<Arc<AppState>>,
-    limit::ClientIp(ip): limit::ClientIp,
-    tier: Tier,
-    RawQuery(q): RawQuery,
-) -> Result<Response, ApiError> {
-    check(&s.limits, ip, &tier)?;
+/// The feed of the search `req`, which the query `user_q` asks; its channel links to the site with that query.
+pub(crate) async fn respond(s: &AppState, ip: IpAddr, tier: &Tier, mut req: SearchRequest, user_q: &str) -> Result<Response, ApiError> {
+    check(&s.limits, ip, tier)?;
     let _permit = s.acquire_search().await?;
-    let user_q = q.unwrap_or_default();
     // the feed pins ordering and size, whatever the saved search sorts by
-    let mut req = SearchRequest::from(&Params::parse(&user_q));
     (req.sort, req.asc, req.page, req.page_size) = (Sort::Newest, false, 1, FEED_SIZE);
     let now = chrono::Utc::now().timestamp();
     let r = tokio::task::block_in_place(|| s.snap().catalog.search(&req, now, None, None, None, false))?;
     let items = db::load_items(&s.pool, &r.ids, false).await?;
     let link = format!("{}/?{user_q}", s.site_url);
-    Ok(([(axum::http::header::CONTENT_TYPE, "application/rss+xml; charset=utf-8")], render(&s.site_url, &link, &user_q, &items)).into_response())
+    Ok(([(axum::http::header::CONTENT_TYPE, "application/rss+xml; charset=utf-8")], render(&s.site_url, &link, user_q, &items)).into_response())
 }
 
 fn esc(s: &str) -> String {

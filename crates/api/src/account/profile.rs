@@ -1,16 +1,15 @@
 use std::sync::Arc;
 
 use axum::extract::State;
-use axum::http::{HeaderMap, header};
+use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::password::{check_own_password, hash_password, valid_password};
-use super::session::clear_cookie;
 use super::sign_in::valid_display_name;
-use super::{cookie_token, current_user, require_user, token_hash};
+use super::{cookie_token, require_user, token_hash};
 use crate::error::Refusal;
 use crate::{ApiError, AppState};
 
@@ -41,7 +40,7 @@ pub fn validate_preferences(v: &Value) -> Result<(), &'static str> {
             // empty clears it
             "avatar" => {
                 let slugs: Vec<&str> = s.split('+').collect();
-                slugs.len() <= crate::params::MAX_AVATARS
+                slugs.len() <= crate::v1::query::MAX_AVATARS
                     && slugs.iter().all(|slug| {
                         (1..=100).contains(&slug.len()) && slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
                     })
@@ -56,27 +55,24 @@ pub fn validate_preferences(v: &Value) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// The signed-in account, or `null` without a session: every page asks on load, and a 401 would log a failed
-/// request in each signed-out visitor's console.
-pub(super) async fn me(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
-    let Some(u) = current_user(&s.pool, &headers).await? else {
-        return Ok(Json(Value::Null).into_response());
-    };
+/// The account `id` as its owner reads it.
+pub(crate) async fn account(pool: &sqlx::PgPool, id: i64) -> Result<Value, ApiError> {
     let (username, email, display_name, preferences, is_admin): (String, String, String, Value, bool) =
-        sqlx::query_as("select username, email, display_name, preferences, is_admin from users where id = $1").bind(u.id).fetch_one(&s.pool).await?;
-    Ok(Json(json!({ "id": u.id, "username": username, "email": email, "display_name": display_name, "preferences": preferences, "is_admin": is_admin })).into_response())
+        sqlx::query_as("select username, email, display_name, preferences, is_admin from users where id = $1").bind(id).fetch_one(pool).await?;
+    Ok(json!({ "id": id, "username": username, "email": email, "display_name": display_name, "preferences": preferences, "is_admin": is_admin }))
 }
 
 /// The username stays as registered: ADMIN_USERNAMES makes an account admin by its name, so taking over a listed name
 /// must not be possible. A body that still sends `username` is refused, not half applied.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Profile {
+pub(crate) struct Profile {
     display_name: Option<String>,
 }
 
-pub(super) async fn update_profile(State(s): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<Profile>) -> Result<Response, ApiError> {
-    let u = require_user(&s, &headers).await?;
+/// Changes the signed-in account's display name; the account's id.
+pub(crate) async fn rename(s: &AppState, headers: &HeaderMap, b: Profile) -> Result<i64, ApiError> {
+    let u = require_user(s, headers).await?;
     if b.display_name.as_deref().is_some_and(|n| !valid_display_name(n)) {
         return Err(Refusal::DisplayNameRequired.into());
     }
@@ -85,70 +81,62 @@ pub(super) async fn update_profile(State(s): State<Arc<AppState>>, headers: Head
         .bind(b.display_name.as_deref().map(str::trim))
         .execute(&s.pool)
         .await?;
-    Ok(Json(json!({ "ok": true })).into_response())
+    Ok(u.id)
 }
 
 #[derive(Deserialize)]
-pub(super) struct ChangePassword {
+pub(crate) struct ChangePassword {
     pub(super) current: String,
     pub(super) new: String,
 }
 
-pub(super) async fn change_password(
-    State(s): State<Arc<AppState>>,
-    crate::limit::ClientIp(ip): crate::limit::ClientIp,
-    headers: HeaderMap,
-    Json(b): Json<ChangePassword>,
-) -> Result<Response, ApiError> {
-    let u = require_user(&s, &headers).await?;
+/// Changes the signed-in account's password and signs out its other sessions.
+pub(crate) async fn set_password(s: &AppState, ip: std::net::IpAddr, headers: &HeaderMap, b: ChangePassword) -> Result<(), ApiError> {
+    let u = require_user(s, headers).await?;
     if !valid_password(&b.new) {
         return Err(Refusal::PasswordTooShort.into());
     }
     if b.new == b.current {
         return Err(Refusal::PasswordUnchanged.into());
     }
-    check_own_password(&s, ip, u.id, b.current, Refusal::WrongCurrentPassword).await?;
+    check_own_password(s, ip, u.id, b.current, Refusal::WrongCurrentPassword).await?;
     let new_hash = hash_password(b.new).await?;
     let mut tx = s.pool.begin().await?;
     sqlx::query("update users set password_hash = $2 where id = $1").bind(u.id).bind(new_hash).execute(&mut *tx).await?;
     // sign out every other session
-    let current = cookie_token(&headers).map(|t| token_hash(&t)).unwrap_or_default();
+    let current = cookie_token(headers).map(|t| token_hash(&t)).unwrap_or_default();
     sqlx::query("delete from sessions where user_id = $1 and token_hash <> $2").bind(u.id).bind(current).execute(&mut *tx).await?;
     tx.commit().await?;
-    Ok(Json(json!({ "ok": true })).into_response())
+    Ok(())
 }
 
 #[derive(Deserialize)]
-pub(super) struct DeleteAccount {
+pub(crate) struct DeleteAccount {
     pub(super) password: String,
 }
 
-pub(super) async fn delete_account(
-    State(s): State<Arc<AppState>>,
-    crate::limit::ClientIp(ip): crate::limit::ClientIp,
-    headers: HeaderMap,
-    Json(b): Json<DeleteAccount>,
-) -> Result<Response, ApiError> {
-    let u = require_user(&s, &headers).await?;
+/// Deletes the signed-in account and everything it stores; the caller clears the session cookie.
+pub(crate) async fn remove_account(s: &AppState, ip: std::net::IpAddr, headers: &HeaderMap, b: DeleteAccount) -> Result<(), ApiError> {
+    let u = require_user(s, headers).await?;
     // ADMIN_USERNAMES makes an account admin by its name: once deleted, whoever registered the name next would be one
     let is_admin: bool = sqlx::query_scalar("select is_admin from users where id = $1").bind(u.id).fetch_one(&s.pool).await?;
     if is_admin {
         return Err(Refusal::AdminCannotDelete.into());
     }
-    check_own_password(&s, ip, u.id, b.password, Refusal::WrongPassword).await?;
-    // sessions, favourites, viewed items and saved searches cascade
+    check_own_password(s, ip, u.id, b.password, Refusal::WrongPassword).await?;
+    // sessions, favourites, viewed items, saved searches and owned avatars cascade
     sqlx::query("delete from users where id = $1").bind(u.id).execute(&s.pool).await?;
-    Ok(([(header::SET_COOKIE, clear_cookie())], Json(json!({ "ok": true }))).into_response())
+    Ok(())
 }
 
-pub(super) async fn get_preferences(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
+pub(crate) async fn get_preferences(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
     let u = require_user(&s, &headers).await?;
     let prefs: Value = sqlx::query_scalar("select preferences from users where id = $1").bind(u.id).fetch_one(&s.pool).await?;
     Ok(Json(prefs).into_response())
 }
 
 /// Merges the given keys; an empty string removes a key.
-pub(super) async fn put_preferences(State(s): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<Value>) -> Result<Response, ApiError> {
+pub(crate) async fn put_preferences(State(s): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<Value>) -> Result<Response, ApiError> {
     let u = require_user(&s, &headers).await?;
     if let Err(msg) = validate_preferences(&b) {
         return Err(Refusal::BadPreferences.with(msg));
@@ -185,7 +173,7 @@ mod tests {
         assert!(validate_preferences(&json!({"language": "ja", "currency": "USD", "theme": "charcoal", "avatar": "manuka"})).is_ok());
         assert!(validate_preferences(&json!({"avatar": "", "language": ""})).is_ok());
         assert!(validate_preferences(&json!({"avatar": "shinano+kipfel"})).is_ok());
-        let most = vec!["a"; crate::params::MAX_AVATARS].join("+");
+        let most = vec!["a"; crate::v1::query::MAX_AVATARS].join("+");
         let too_many = format!("{most}+b");
         assert!(validate_preferences(&json!({ "avatar": most })).is_ok());
         assert!(validate_preferences(&json!({ "avatar": too_many })).is_err());
@@ -216,44 +204,25 @@ mod tests {
 
     #[sqlx::test(migrations = "../core/migrations")]
     #[ignore = "requires PostgreSQL with pgvector"]
-    async fn the_account_is_null_without_a_session(pool: PgPool) {
-        let user = signed_in(&pool).await;
-        let state = test_state(pool);
-        let account = |h: HeaderMap| {
-            let state = state.clone();
-            async move {
-                let r = me(State(state), h).await.ok().unwrap();
-                assert_eq!(r.status(), StatusCode::OK);
-                serde_json::from_slice::<Value>(&axum::body::to_bytes(r.into_body(), usize::MAX).await.unwrap()).unwrap()
-            }
-        };
-        let mut unknown = HeaderMap::new();
-        unknown.insert(header::COOKIE, "session=gone".parse().unwrap());
-
-        assert_eq!(account(HeaderMap::new()).await, Value::Null);
-        assert_eq!(account(unknown).await, Value::Null);
-        assert_eq!(account(headers()).await["id"], user);
-    }
-
-    #[sqlx::test(migrations = "../core/migrations")]
-    #[ignore = "requires PostgreSQL with pgvector"]
     async fn a_new_password_must_differ_from_the_current_one(pool: PgPool) {
         signed_in(&pool).await;
         let old_hash = hash_password("0123456789".into()).await.ok().unwrap();
         sqlx::query("update users set password_hash = $1").bind(&old_hash).execute(&pool).await.unwrap();
         let state = test_state(pool.clone());
         let change = |new: &str| {
-            change_password(State(state.clone()), crate::limit::ClientIp([203, 0, 113, 7].into()), headers(), Json(ChangePassword {
+            crate::v1::account::change_password(State(state.clone()), crate::limit::ClientIp([203, 0, 113, 7].into()), headers(), Json(ChangePassword {
                 current: "0123456789".into(),
                 new: new.into(),
             }))
         };
-        let status = |r: Result<Response, ApiError>| r.into_response().status();
+        fn status<T: IntoResponse>(r: Result<T, ApiError>) -> StatusCode {
+            r.into_response().status()
+        }
         let hash = || sqlx::query_scalar::<_, String>("select password_hash from users").fetch_one(&pool);
 
         assert_eq!(status(change("0123456789").await), StatusCode::BAD_REQUEST);
         assert_eq!(hash().await.unwrap(), old_hash);
-        assert_eq!(status(change("9876543210").await), StatusCode::OK);
+        assert_eq!(status(change("9876543210").await), StatusCode::NO_CONTENT);
         assert_ne!(hash().await.unwrap(), old_hash);
     }
 
@@ -264,7 +233,7 @@ mod tests {
         sqlx::query("update users set is_admin = true").execute(&pool).await.unwrap();
         let state = test_state(pool.clone());
         let ip = crate::limit::ClientIp([203, 0, 113, 9].into());
-        let r = delete_account(State(state), ip, headers(), Json(DeleteAccount { password: "x".into() })).await.into_response();
+        let r = crate::v1::account::delete_me(State(state), ip, headers(), Json(DeleteAccount { password: "x".into() })).await.into_response();
         assert_eq!(r.status(), StatusCode::CONFLICT);
         assert_eq!(sqlx::query_scalar::<_, i64>("select count(*) from users").fetch_one(&pool).await.unwrap(), 1);
     }

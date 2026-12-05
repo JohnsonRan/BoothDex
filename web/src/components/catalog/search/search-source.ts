@@ -1,6 +1,6 @@
-// The search field's suggestions (search-suggest.tsx): recent searches while the field is empty, then
-// /api/palette's groups for the typed text. The Typeahead debounces the typing; a newer search aborts the previous
-// request. Rows carry what picking them does.
+// The search field's suggestions (search-suggest.tsx): recent searches while the field is empty, then the groups of
+// `GET /api/v1/search/suggestions` for the typed text. The Typeahead debounces the typing; a newer search aborts the
+// previous request. Rows carry what picking them does.
 
 import type {
   SearchableItem,
@@ -10,6 +10,7 @@ import { api } from "@/lib/api";
 import {
   type Avatar as AvatarData,
   avatarName,
+  type Filters,
   imageSrc,
   priceOf,
   tagName,
@@ -32,9 +33,9 @@ type PaletteResult = {
     smart_price: number | null;
     image: string | null;
   }[];
-  itemCount: number;
+  item_count: number;
   avatars: (AvatarData & { item_count: number })[];
-  authors: { name: string; image_url: string | null; item_count: number }[];
+  shops: { name: string; image_url: string | null; item_count: number }[];
   tags: {
     name: string;
     display: string;
@@ -73,7 +74,7 @@ export function searchSource({
   settings: Settings;
   /** for the items' prices; awaited by the first search, so the field never waits for it */
   rates: Promise<Rates>;
-  adult: string;
+  adult: Filters["adult"];
 }): SearchSource<Row> {
   const ui: UiLang = settings.ui;
   const count = (n: number) => n.toLocaleString(LOCALES[ui]);
@@ -112,7 +113,7 @@ export function searchSource({
       const mine = new AbortController();
       ctl = mine;
       const res = await api<PaletteResult>(
-        `/api/palette?q=${encodeURIComponent(q)}&adult=${adult}`,
+        `/api/v1/search/suggestions?q=${encodeURIComponent(q)}&content_rating=${adult === "include" ? "all" : "safe"}`,
         { signal: mine.signal },
       ).catch(() => null);
       if (!res) return [];
@@ -125,7 +126,7 @@ export function searchSource({
             group: t("suggest.query"),
             pick: { kind: "search", value: q },
             icon: "search",
-            note: t("suggest.results", { n: count(res.itemCount) }),
+            note: t("suggest.results", { n: count(res.item_count) }),
           },
         },
         ...res.avatars.map((a): Row => {
@@ -162,7 +163,7 @@ export function searchSource({
             },
           }),
         ),
-        ...res.authors.map(
+        ...res.shops.map(
           (a): Row => ({
             id: `s:${a.name}`,
             label: a.name,

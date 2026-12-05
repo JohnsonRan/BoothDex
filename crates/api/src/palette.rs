@@ -1,31 +1,22 @@
-//! `/api/palette`: the Ctrl+K search.
+//! The suggestions of `/api/v1/search/suggestions` (v1/catalogue.rs): the search field's matches of each kind.
 
-use std::sync::Arc;
-
-use axum::Json;
-use axum::extract::{RawQuery, State};
-use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 
-use crate::params::Params;
-use crate::search_request::{SearchRequest, Sort};
-use crate::{ApiError, AppState, catalog, db, limit};
+use crate::search_request::{Adult, SearchRequest, Sort};
+use crate::{ApiError, AppState, catalog, db};
 
-/// Ctrl+K: one query across items, avatars, authors, tags and categories.
-pub(crate) async fn palette(
-    State(s): State<Arc<AppState>>,
-    limit::ClientIp(ip): limit::ClientIp,
-    tier: limit::Tier,
-    RawQuery(q): RawQuery,
-) -> Result<Response, ApiError> {
-    s.limits.palette.check(ip, &tier).await?;
-    let raw = q.unwrap_or_default();
-    let user = SearchRequest::from(&Params::parse(&raw));
-    let Some(text) = user.q else {
-        return Ok(Json(json!({ "items": [], "avatars": [], "authors": [], "tags": [], "categories": [] })).into_response());
-    };
+/// The best matches of each kind for a text, whose rate limit the route has already checked.
+pub(crate) struct Suggestions {
+    pub(crate) items: Vec<Value>,
+    pub(crate) item_count: u64,
+    pub(crate) avatars: Value,
+    pub(crate) shops: Value,
+    pub(crate) tags: Value,
+    pub(crate) categories: Vec<Value>,
+}
+
+pub(crate) async fn suggest(s: &AppState, text: String, adult: Adult) -> Result<Suggestions, ApiError> {
     let _permit = s.acquire_search().await?;
-    let small = Params::parse(&format!("limit=5&{raw}"));
     let needle = crate::text::fold(&text);
     // one snapshot for the whole request, so a reload during it cannot mix two catalogues
     let snap = s.snap.load_full();
@@ -45,7 +36,7 @@ pub(crate) async fn palette(
     let semantic = (!models.is_empty()).then(|| catalog::Semantic { ids: &[], categories: &[], models: &models, rest: &meaning });
     let expand = snap.catalog.referenced(&text).is_none().then_some(meaning.as_str());
     // items honour the caller's adult setting (default safe) like the main search
-    let items_req = SearchRequest { q: Some(text.clone()), adult: user.adult, sort: Sort::Relevant, page_size: 8, ..SearchRequest::from(&Params::default()) };
+    let items_req = SearchRequest { q: Some(text.clone()), adult, sort: Sort::Relevant, page_size: 8, ..crate::v1::query::Query::default().search() };
     let now = chrono::Utc::now().timestamp();
     let r = tokio::task::block_in_place(|| snap.catalog.search(&items_req, now, None, semantic, expand, false))?;
     let items: Vec<Value> = db::load_items(&s.pool, &r.ids, true)
@@ -61,13 +52,13 @@ pub(crate) async fn palette(
             })
         })
         .collect();
-    Ok(Json(json!({
-        "items": items,
-        "itemCount": r.count,
-        "avatars": snap.avatars.find(&small)["items"],
-        "authors": snap.authors.find(&small)["items"],
-        "tags": snap.tags.find(&small)["items"],
-        "categories": categories,
-    }))
-    .into_response())
+    let five = |lookup: &crate::snapshot::Lookup| lookup.find(&text, 0, 5)["items"].take();
+    Ok(Suggestions {
+        items,
+        item_count: r.count,
+        avatars: five(&snap.avatars),
+        shops: five(&snap.authors),
+        tags: five(&snap.tags),
+        categories,
+    })
 }

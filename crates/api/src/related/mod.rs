@@ -1,10 +1,10 @@
-//! `/api/related`: related searches for a text query (owner, 2026-11-20), BOOTH tags near the query's meaning. Each tag
-//! has a centroid, the mean embedding of the items that carry it. The tags nearest the embedding a search already
-//! stored for the query are offered, minus those that respell or translate the query or one of its words, read as
-//! such a translation in the visitor's language, make the same search as a nearer one, name an avatar, are spread by a
-//! few shops or by everyone, seldom go with the query's own matches, or find nothing under the current filters. The
-//! rules and numbers were tuned with a prototype on the development catalogue (42 sample queries, 2026-11-20). A chip
-//! reads in the visitor's language when the tag dictionary has the tag in it (owner, 2026-11-21).
+//! `/api/v1/search/related` (v1/catalogue.rs): related searches for a text query (owner, 2026-11-20), BOOTH tags near
+//! the query's meaning. Each tag has a centroid, the mean embedding of the items that carry it. The tags nearest the
+//! embedding a search already stored for the query are offered, minus those that respell or translate the query or one
+//! of its words, read as such a translation in the visitor's language, make the same search as a nearer one, name an
+//! avatar, are spread by a few shops or by everyone, seldom go with the query's own matches, or find nothing under the
+//! current filters. The rules and numbers were tuned with a prototype on the development catalogue (42 sample queries,
+//! 2026-11-20). A chip reads in the visitor's language when the tag dictionary has the tag in it (owner, 2026-11-21).
 
 mod centroids;
 mod labels;
@@ -19,20 +19,16 @@ pub(crate) use labels::{AvatarNames, TagLabels};
 use std::sync::Arc;
 
 use anyhow::Result;
-use axum::Json;
-use axum::extract::{RawQuery, State};
-use axum::response::{IntoResponse, Response};
 use boothdex_core::embed::DIMS;
 use roaring::RoaringBitmap;
 use rustc_hash::FxHashMap;
 
 use self::labels::{forms, respelling};
-use crate::catalog::{Catalog, Scope};
+use crate::catalog::Catalog;
 use crate::expansion::{LANGUAGES, MIN_CHARS};
-use crate::params::Params;
-use crate::search_request::{SearchRequest, View};
+use crate::search_request::SearchRequest;
 use crate::text::{compact, fold};
-use crate::{ApiError, AppState, account, limit, search};
+use crate::{ApiError, AppState, search};
 
 const SEARCHES: usize = 4;
 /// Candidates checked against the catalogue: their matches under the filters, and the searches already chosen.
@@ -56,12 +52,12 @@ pub(crate) struct Related {
     pub(crate) labels: TagLabels,
 }
 
-/// The `/api/related` response. The site's type is generated from it (see `api_types`).
+/// The `/api/v1/search/related` response. The site's type is generated from it (see `api_types`).
 #[derive(serde::Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub(crate) struct RelatedResponse {
     /// best first; empty when there is nothing to offer
-    searches: Vec<RelatedSearch>,
+    pub(crate) searches: Vec<RelatedSearch>,
 }
 
 #[derive(serde::Serialize, Debug, PartialEq)]
@@ -79,7 +75,6 @@ pub(crate) struct Asked<'a> {
     pub(crate) req: &'a SearchRequest,
     pub(crate) meaning: &'a str,
     pub(crate) named: &'a [(String, Vec<&'a str>)],
-    pub(crate) favourites: Option<&'a RoaringBitmap>,
     pub(crate) now: i64,
     pub(crate) language: Option<usize>,
 }
@@ -103,17 +98,16 @@ pub(crate) fn choose(catalog: &Catalog, related: &Related, centroids: &TagCentro
     });
     let models: Vec<String> = asked.named.iter().map(|(slug, _)| slug.clone()).collect();
     let kept: Vec<&str> = asked.named.iter().flat_map(|(_, words)| words.iter().copied()).collect();
-    let scope = asked.favourites.map(Scope::Favourites);
     // what a destination's matches must reach; with models named, among the items fitting them
-    let mut allowed = catalog.allowed(asked.req, asked.now, scope);
+    let mut allowed = catalog.allowed(asked.req, asked.now);
     if !models.is_empty() {
         allowed &= catalog.fitting(&models);
     }
     // a destination finds something by its words: an item spelling them as a tag that the filters let through is one;
-    // else their text matches, with the tags that translate them (the site drops xl=0 with new words)
+    // else their text matches, with the tags that translate them (the site drops expand=false with new words)
     let finds = |words: &str| -> Result<bool> {
         let dest = SearchRequest { q: Some(kept.iter().copied().chain([words]).collect::<Vec<_>>().join(" ")), ..asked.req.clone() };
-        let found = |expand| catalog.finds_by_words(&dest, asked.now, scope, &models, words, expand);
+        let found = |expand| catalog.finds_by_words(&dest, asked.now, &models, words, expand);
         Ok(catalog.booth_tags.get(words).is_some_and(|b| !b.is_disjoint(&allowed)) || found(None)? || found(Some(words))?)
     };
     let destination = |words: &str| kept.iter().copied().chain([words]).collect::<Vec<_>>().join(" ");
@@ -168,31 +162,21 @@ pub(crate) fn choose(catalog: &Catalog, related: &Related, centroids: &TagCentro
     Ok(chosen.into_iter().map(|(_, search)| search).collect())
 }
 
-/// Related searches for the search `q` asks (the same parameters), from the embedding a search already stored for its
-/// meaning: never a provider request, so a query without one gets none, as does one naming an item by its link or
-/// number. The results page asks once per search; a refusal hides the row there and offers no check.
-pub(crate) async fn related(
-    State(s): State<Arc<AppState>>,
-    limit::ClientIp(ip): limit::ClientIp,
-    headers: axum::http::HeaderMap,
-    RawQuery(q): RawQuery,
-) -> Result<Response, ApiError> {
-    use limit::Check as _;
-    s.limits.related.check(ip)?;
-    let raw = q.as_deref().unwrap_or("");
-    let p = Params::parse(raw);
-    let req = SearchRequest::from(&p);
-    let none = || Ok(Json(RelatedResponse { searches: Vec::new() }).into_response());
-    if matches!(req.view, View::ForYou) {
-        return none();
-    }
+/// The related searches of `req` for a visitor reading `language` (one of `LANGUAGES`), whose rate limit the route
+/// has already checked; `typos` as the search reads them.
+pub(crate) async fn searches_for(
+    s: &Arc<AppState>,
+    req: &SearchRequest,
+    typos: bool,
+    language: Option<&str>,
+) -> Result<Vec<RelatedSearch>, ApiError> {
+    let none = || Ok(Vec::new());
     let Some(q) = req.q.as_deref() else { return none() };
     let snap = s.snap.load_full();
     if snap.catalog.referenced(q).is_some() {
         return none();
     }
-    let typos = p.get("typo").as_deref() != Some("0");
-    let language = p.get("hl").and_then(|hl| LANGUAGES.iter().position(|l| *l == hl));
+    let language = language.and_then(|hl| LANGUAGES.iter().position(|l| *l == hl));
     let (meaning, named, _) = snap.avatars.split_names(q, |w| !typos || snap.catalog.knows_word(w));
     let Some(centroids) = snap.related.centroids.as_ref().filter(|_| !meaning.is_empty()) else { return none() };
     let model = match s.ai_config().await {
@@ -203,15 +187,8 @@ pub(crate) async fn related(
         }
     };
     let Some(model) = model.filter(|m| *m == centroids.model()) else { return none() };
-    let favourites = if matches!(req.view, View::Favourites) {
-        let Some(u) = account::current_user(&s.pool, &headers).await? else { return none() };
-        Some(snap.catalog.docs_for(&account::favourite_ids(&s, u.id).await?))
-    } else {
-        None
-    };
-    let Some(vector) = search::stored_query_embedding(&s, &model, &meaning).await.filter(|v| v.len() == DIMS) else { return none() };
+    let Some(vector) = search::stored_query_embedding(s, &model, &meaning).await.filter(|v| v.len() == DIMS) else { return none() };
     let _permit = s.acquire_search().await?;
-    let asked = Asked { req: &req, meaning: &meaning, named: &named, favourites: favourites.as_ref(), now: chrono::Utc::now().timestamp(), language };
-    let searches = tokio::task::block_in_place(|| choose(&snap.catalog, &snap.related, centroids, &vector, &asked))?;
-    Ok(Json(RelatedResponse { searches }).into_response())
+    let asked = Asked { req, meaning: &meaning, named: &named, now: chrono::Utc::now().timestamp(), language };
+    Ok(tokio::task::block_in_place(|| choose(&snap.catalog, &snap.related, centroids, &vector, &asked))?)
 }

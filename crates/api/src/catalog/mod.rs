@@ -76,6 +76,10 @@ impl Index {
     pub(super) fn any(&self, keys: &[String]) -> RoaringBitmap {
         keys.iter().filter_map(|k| self.0.get(k)).fold(RoaringBitmap::new(), |acc, b| acc | b)
     }
+    /// AND over the given keys; an unknown key matches nothing
+    pub(super) fn every(&self, keys: &[String], all: &RoaringBitmap) -> RoaringBitmap {
+        keys.iter().fold(all.clone(), |acc, k| self.0.get(k).map_or_else(RoaringBitmap::new, |b| acc & b))
+    }
     pub fn len(&self, key: &str) -> u64 {
         self.0.get(key).map_or(0, |b| b.len())
     }
@@ -216,8 +220,8 @@ impl Catalog {
     }
 
     /// The docs `r`'s filters, adult setting and view let through, whatever its text.
-    pub(crate) fn allowed(&self, r: &SearchRequest, now: i64, scope: Option<Scope<'_>>) -> RoaringBitmap {
-        self.intersect(&self.constraints(r, now, None, scope), None)
+    pub(crate) fn allowed(&self, r: &SearchRequest, now: i64) -> RoaringBitmap {
+        self.intersect(&self.constraints(r, now, None, None), None)
     }
 
     /// The docs that fit one of `models`.
@@ -232,14 +236,13 @@ impl Catalog {
         &self,
         r: &SearchRequest,
         now: i64,
-        scope: Option<Scope<'_>>,
         models: &[String],
         rest: &str,
         expand: Option<&str>,
     ) -> Result<bool> {
         let semantic = (!models.is_empty()).then_some(Semantic { ids: &[], categories: &[], models, rest });
         let text = self.text_hits(r, semantic, expand)?;
-        Ok(!self.intersect(&self.constraints(r, now, text.as_ref(), scope), None).is_empty())
+        Ok(!self.intersect(&self.constraints(r, now, text.as_ref(), None), None).is_empty())
     }
 
     /// The doc of the item `q` names by itself (`item_reference`): `Some(None)` for a link to an item the catalogue

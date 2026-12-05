@@ -20,7 +20,7 @@ import { useFilterUrl } from "@/components/catalog/filter/filter-url";
 import { SkeletonImage, TextSilhouette } from "@/components/catalog/silhouette";
 import { useUi } from "@/components/providers";
 import { api } from "@/lib/api";
-import type { ItemResponse, SearchResponse } from "@/lib/api-types";
+import type { ItemPage, ItemResponse } from "@/lib/api-types";
 import { imgUrl, priceOf } from "@/lib/catalog";
 import {
   contentLang,
@@ -52,8 +52,8 @@ export function MoreFrom({
   const author = item.author_name;
   useEffect(() => {
     let live = true;
-    api<SearchResponse>(
-      `/api/search?authors=${encodeURIComponent(author)}&adult=${filters.adult}&sort=likes&pageSize=${SHOWN + 1}&fields=card`,
+    api<ItemPage>(
+      `/api/v1/items?shop=${encodeURIComponent(author)}&content_rating=${filters.adult === "include" ? "all" : "safe"}&sort=likes&per_page=${SHOWN + 1}`,
       { priority: "low" },
     )
       .then((r) => r.items.filter((x) => x.id !== item.id).slice(0, SHOWN))

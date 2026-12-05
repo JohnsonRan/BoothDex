@@ -11,6 +11,7 @@ import { Section } from "@astryxdesign/core/Section";
 import { HStack } from "@astryxdesign/core/Stack";
 import { Heading } from "@astryxdesign/core/Text";
 import { headers } from "next/headers";
+import { permanentRedirect } from "next/navigation";
 import { type ReactNode, Suspense } from "react";
 import { RecentCount, RecentResults } from "@/components/account/recent-view";
 import { ViewActions } from "@/components/account/view-actions";
@@ -30,7 +31,7 @@ import { SiteFrame } from "@/components/frame/site-frame";
 import { itemParam } from "@/components/item/item-data";
 import { PreloadHero } from "@/components/item/item-preload";
 import { Providers } from "@/components/providers";
-import type { SearchResponse } from "@/lib/api-types";
+import type { ItemPage } from "@/lib/api-types";
 import {
   type Avatar,
   avatarName,
@@ -43,6 +44,7 @@ import {
 } from "@/lib/catalog";
 import { DEEP_START } from "@/lib/deep-start";
 import { browserMessages, translator } from "@/lib/dictionaries";
+import { movedQuery } from "@/lib/old-link";
 import { catalogTitle } from "@/lib/seo";
 import {
   componentCatalogue,
@@ -75,8 +77,11 @@ export async function HomeScreen({
     searchParams,
     headers(),
   ]);
-  // the filters from the raw query: decoded `searchParams` lose the "+" that separates list values (proxy.ts)
-  const filters = parseFilters(request.get(RAW_QUERY_HEADER) ?? "");
+  const raw = request.get(RAW_QUERY_HEADER) ?? "";
+  // a link from before API version 1 opens the same search at today's address (old-link.ts)
+  const moved = movedQuery(raw);
+  if (moved !== null) permanentRedirect(moved ? `/?${moved}` : "/");
+  const filters = parseFilters(raw);
   const page = Math.max(1, Number.parseInt(String(params.page), 10) || 1);
   // started here: the item dialog (prices) and the results use them; nothing waits for them
   const rates =
@@ -105,7 +110,7 @@ export async function HomeScreen({
               settings={settings}
               filters={filters}
               page={page}
-              noSemantic={params.sem === "0"}
+              noSemantic={params.semantic === "false"}
               rates={rates}
             />
           </Arrival>
@@ -151,7 +156,7 @@ async function OpenedItemImage({ id }: { id: number }) {
  * slug, and no picture), a category by the taxonomy, a subcategory after its parent ("Hair · Braids").
  */
 function marks(
-  r: SearchResponse,
+  r: ItemPage,
   avatars: Avatar[],
   categories: Category[],
   ui: string,
@@ -164,9 +169,8 @@ function marks(
       ),
     ]),
   );
-  // an API from before `recognized` leaves it out
-  return (r.recognized ?? []).map((m) => {
-    if (m.kind === "model") {
+  return r.recognized.map((m) => {
+    if (m.kind === "avatar") {
       const a = avatars.find((a) => a.slug === m.slug);
       return {
         ...m,
@@ -239,13 +243,13 @@ async function Catalog({
     (o): Facets =>
       o.state === "ok"
         ? {
-            count: o.result.count,
+            count: o.result.total,
             smart: Object.fromEntries(
-              Object.entries(o.result.smartCounts).filter(([k]) =>
+              Object.entries(o.facets.categories).filter(([k]) =>
                 tabSlugs.has(k),
               ),
             ),
-            features: o.result.featureCounts,
+            features: o.facets.features,
             marks: marks(o.result, avatars, categories, settings.ui),
             query: filters.q,
           }

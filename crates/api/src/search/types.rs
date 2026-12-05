@@ -1,62 +1,18 @@
-use std::collections::BTreeMap;
 use std::time::Instant;
-
-use crate::db;
-use crate::recommend::RecommendationStatus;
-
-/// The `/api/search` response. The site's `SearchResult` type is generated from this (see `api_types`).
-#[derive(serde::Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct SearchResponse {
-    pub(super) count: u64,
-    pub(super) page: usize,
-    pub(super) total_pages: usize,
-    pub(super) page_size: usize,
-    pub(super) sort: &'static str,
-    pub(super) dir: &'static str,
-    pub(super) booth_counts: BTreeMap<String, u64>,
-    pub(super) smart_counts: BTreeMap<String, u64>,
-    pub(super) feature_counts: BTreeMap<String, u64>,
-    pub(super) items: Vec<db::ItemResponse>,
-    pub(super) semantic: SemanticStatus,
-    /// what the search read the query's words as: the site marks those tokens
-    pub(super) recognized: Vec<Recognized>,
-    pub(super) trace: Vec<TraceStep>,
-    pub(super) timing: Timing,
-    /// for a search that finds nothing, asked with `without=`: what it finds without each group, in order
-    pub(super) wider_counts: Vec<u64>,
-    /// the query's words matched nothing as typed, so its word matches allow one typo per long word; or a word was
-    /// read as the model whose name it misspells
-    pub(super) typo_tolerant: bool,
-    /// a word was read as the model whose name it misspells; `typo=0` asks for the words as typed
-    pub(super) name_typo: bool,
-    /// BOOTH tags that translate the query, searched too, when items only they found are among the results;
-    /// `xl=0` asks for the words alone
-    pub(super) expanded_with: Vec<String>,
-    pub(super) recommendation: RecommendationStatus,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub(super) recommendation_version: Option<u64>,
-}
 
 /// Query words the search took as a model (matching what fits it) or a smart category (matching what is in it):
 /// the models in query order, then the category.
-#[derive(serde::Serialize, Debug, PartialEq)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, PartialEq)]
 pub(crate) struct Recognized {
-    kind: RecognizedKind,
-    slug: String,
+    pub(crate) kind: RecognizedKind,
+    pub(crate) slug: String,
     /// as typed
-    words: Vec<String>,
+    pub(crate) words: Vec<String>,
     /// the words misspell the model's name, which no item has as a word
-    typo: bool,
+    pub(crate) typo: bool,
 }
 
-#[derive(serde::Serialize, Debug, PartialEq)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, PartialEq)]
 pub(crate) enum RecognizedKind {
     Model,
     Category,
@@ -83,7 +39,8 @@ pub(crate) enum SemanticStatus {
     /// the provider is still working on the query's embedding after the search's wait; the request runs on and fills
     /// the caches, so the same search a moment later uses it
     Pending,
-    /// not needed (sem=0 from a later page, the query only names models, or it names an item by its link or number)
+    /// not needed (semantic=false from a later page, the query only names models, or it names an item by its link or
+    /// number)
     Skipped,
 }
 
@@ -94,13 +51,10 @@ pub(crate) struct TraceStep {
     ms: f64,
 }
 
-#[derive(serde::Serialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
 pub(crate) struct Timing {
     // Catalogue CPU work only; embedding, permit wait and item hydration are separate trace steps.
-    pub(super) search_ms: f64,
-    pub(super) total_ms: f64,
+    pub(crate) search_ms: f64,
+    pub(crate) total_ms: f64,
 }
 
 /// Per-request timing, returned as `trace` so the site can show where the time went.
@@ -125,21 +79,19 @@ impl Trace {
 
 #[cfg(test)]
 mod recognized_tests {
-    use serde_json::json;
-
     use super::*;
 
     #[test]
     fn models_then_the_category_with_their_words() {
         let named = vec![("mao".to_owned(), vec!["Mao"]), ("shinano".to_owned(), vec!["shinnano"])];
-        let r = serde_json::to_value(recognized(&named, &["shinnano"], Some(&"hair--short".to_owned()), "short hair")).unwrap();
+        let entry = |kind, slug: &str, words: &[&str], typo| Recognized { kind, slug: slug.into(), words: words.iter().map(|w| w.to_string()).collect(), typo };
         assert_eq!(
-            r,
-            json!([
-                { "kind": "model", "slug": "mao", "words": ["Mao"], "typo": false },
-                { "kind": "model", "slug": "shinano", "words": ["shinnano"], "typo": true },
-                { "kind": "category", "slug": "hair--short", "words": ["short", "hair"], "typo": false },
-            ])
+            recognized(&named, &["shinnano"], Some(&"hair--short".to_owned()), "short hair"),
+            [
+                entry(RecognizedKind::Model, "mao", &["Mao"], false),
+                entry(RecognizedKind::Model, "shinano", &["shinnano"], true),
+                entry(RecognizedKind::Category, "hair--short", &["short", "hair"], false),
+            ]
         );
         assert_eq!(recognized(&[], &[], None, "dress"), vec![]);
     }

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Recognized } from "./api-types";
+import type { Recognition } from "./api-types";
 import {
   activeFilterCount,
   DEFAULT_FILTERS,
@@ -14,6 +14,7 @@ import {
   patched,
   priceOf,
   queryWords,
+  searchPath,
   searchQuery,
   searchWidth,
   selectAvatar,
@@ -21,7 +22,7 @@ import {
 } from "./catalog";
 import { withPage } from "./result-pages";
 
-test("filters round-trip through the API's + list format", () => {
+test("filters round-trip through the version 1 names, a list repeating its name", () => {
   const f = {
     ...DEFAULT_FILTERS,
     q: "gothic dress",
@@ -32,19 +33,18 @@ test("filters round-trip through the API's + list format", () => {
   };
   const q = filtersToQuery(f);
   expect(q).toBe(
-    "q=gothic%20dress&avatars=manuka&if=ma+liltoon&authors=Ameli%203&adult=include",
+    "q=gothic+dress&avatar=manuka&feature=ma&feature=liltoon&shop=Ameli+3&content_rating=all",
   );
   expect(parseFilters(`?${q}`)).toEqual(f);
 });
 
-test("a tag with a space stays one tag, two tags stay two", () => {
-  const f = { ...DEFAULT_FILTERS, tags: ["long hair", "short"] };
+test("a tag with a space or a plus stays one tag, two tags stay two", () => {
+  const f = { ...DEFAULT_FILTERS, tags: ["long hair", "C++"] };
   const q = filtersToQuery(f);
-  expect(q).toBe("tags=long%20hair+short");
-  // the raw query string as proxy.ts hands it to the page
+  expect(q).toBe("tag=long+hair&tag=C%2B%2B");
   expect(parseFilters(`?${q}`)).toEqual(f);
-  expect(parseFilters("?tags=long%20hair").tags).toEqual(["long hair"]);
-  expect(parseFilters("?tags=long+hair").tags).toEqual(["long", "hair"]);
+  expect(parseFilters("?tag=long%20hair").tags).toEqual(["long hair"]);
+  expect(parseFilters("?tag=long&tag=hair").tags).toEqual(["long", "hair"]);
 });
 
 test("new filters round-trip", () => {
@@ -58,32 +58,36 @@ test("new filters round-trip", () => {
   };
   const q = filtersToQuery(f);
   expect(q).toBe(
-    "tags=clothing+hair&extags=weapon&pmin=500&pmax=3000&range=30d",
+    "tag=clothing&tag=hair&exclude_tag=weapon&price_min=500&price_max=3000&published_within=30d",
   );
   expect(parseFilters(q)).toEqual(f);
   // free wins over a price range; avatar-only fields are dropped outside the avatars view
   expect(filtersToQuery({ ...f, free: true, gender: "female" })).toBe(
-    "tags=clothing+hair&extags=weapon&free=1&range=30d",
+    "tag=clothing&tag=hair&exclude_tag=weapon&free=true&published_within=30d",
   );
-  expect(
-    filtersToQuery({
-      ...DEFAULT_FILTERS,
-      view: "avatars",
-      gender: "female",
-      asup: "all",
-    }),
-  ).toBe("v=avatars&gender=female&asup=all");
-  expect(parseFilters("?pmin=-5&range=2y&gender=x")).toEqual(DEFAULT_FILTERS);
+  const avatars = {
+    ...DEFAULT_FILTERS,
+    view: "avatars" as const,
+    gender: "female" as const,
+    asup: "all" as const,
+  };
+  expect(filtersToQuery(avatars)).toBe(
+    "kind=avatar&gender=female&avatar_support=all",
+  );
+  expect(parseFilters(filtersToQuery(avatars))).toEqual(avatars);
+  expect(parseFilters("?price_min=-5&published_within=2y&gender=x")).toEqual(
+    DEFAULT_FILTERS,
+  );
 });
 
-test("favourites and for-you views round-trip", () => {
+test("the personal views round-trip under their version 1 names", () => {
   const f = {
     ...DEFAULT_FILTERS,
     view: "favourites" as const,
     sort: "newest" as const,
   };
-  expect(filtersToQuery(f)).toBe("v=favourites&sort=newest");
-  expect(parseFilters("?v=favourites&sort=newest")).toEqual(f);
+  expect(filtersToQuery(f)).toBe("view=favorites&sort=newest");
+  expect(parseFilters("?view=favorites&sort=newest")).toEqual(f);
 
   const fy = {
     ...DEFAULT_FILTERS,
@@ -91,35 +95,47 @@ test("favourites and for-you views round-trip", () => {
     avatar: "shinano",
     free: true,
   };
-  expect(filtersToQuery(fy)).toBe("v=for-you&avatars=shinano&free=1");
-  expect(parseFilters("?v=for-you&avatars=shinano&free=1")).toEqual(fy);
+  expect(filtersToQuery(fy)).toBe(
+    "view=recommendations&avatar=shinano&free=true",
+  );
+  expect(parseFilters(`?${filtersToQuery(fy)}`)).toEqual(fy);
+  expect(parseFilters("?view=recent").view).toBe("recent");
+  // the old names are old-link.ts's to read
+  expect(parseFilters("?v=favourites").view).toBe("items");
 });
 
-test("defaults are omitted and unknown values ignored", () => {
+test("defaults are omitted, unknown values ignored and a single name takes its first value", () => {
   expect(filtersToQuery(DEFAULT_FILTERS)).toBe("");
-  expect(parseFilters("?if=ma+bogus&sort=nope&adult=weird")).toEqual({
+  expect(
+    parseFilters("?feature=ma&feature=bogus&sort=nope&content_rating=weird"),
+  ).toEqual({ ...DEFAULT_FILTERS, features: ["ma"] });
+  expect(parseFilters("?q=hat&q=coat&shop=A&shop=B")).toEqual({
     ...DEFAULT_FILTERS,
-    features: ["ma"],
+    q: "hat",
+    author: "A",
   });
+  // at most 10 of a list, 50 avatars
+  const many = (name: string, n: number) =>
+    Array.from({ length: n }, (_, i) => `${name}=a${i}`).join("&");
+  expect(parseFilters(many("tag", 11)).tags).toHaveLength(10);
+  expect(parseFilters(many("avatar", 51)).avatar.split("+")).toHaveLength(50);
 });
 
-test("malformed percent-encoding in query keys or values does not throw", () => {
-  expect(
-    parseFilters("?%E0%A4%A=1&q=hat%20%E0%A4%A&tags=hair+bad%2&%71=ignored"),
-  ).toEqual({
+test("malformed percent-encoding in query names or values does not throw", () => {
+  expect(parseFilters("?%E0%A4%A=1&q=hat%20%E0%A4%A&tag=bad%2")).toEqual({
     ...DEFAULT_FILTERS,
-    q: "hat%20%E0%A4%A",
-    tags: ["hair", "bad%2"],
+    q: "hat \uFFFD%A",
+    tags: ["bad%2"],
   });
   expect(parseFilters("?%")).toEqual(DEFAULT_FILTERS);
 });
 
-test("the words as typed (typo=0) round-trip with the query, and a new query drops them", () => {
+test("the words as typed (typo=false) round-trip with the query, and a new query drops them", () => {
   const f = { ...DEFAULT_FILTERS, q: "chifon dress", noTypo: true };
-  expect(filtersToQuery(f)).toBe("q=chifon%20dress&typo=0");
-  expect(parseFilters("?q=chifon%20dress&typo=0")).toEqual(f);
+  expect(filtersToQuery(f)).toBe("q=chifon+dress&typo=false");
+  expect(parseFilters("?q=chifon%20dress&typo=false")).toEqual(f);
   expect(searchQuery(f, 2)).toBe(
-    "q=chifon%20dress&typo=0&sort=relevant&page=2&pageSize=30",
+    "q=chifon+dress&typo=false&page=2&per_page=30",
   );
   // without a query there is nothing to take as typed
   expect(filtersToQuery({ ...DEFAULT_FILTERS, noTypo: true })).toBe("");
@@ -130,7 +146,7 @@ test("the words as typed (typo=0) round-trip with the query, and a new query dro
   const both = { ...f, q: "shinano chifon dress" };
   const marks = [
     {
-      kind: "model" as const,
+      kind: "avatar" as const,
       slug: "shinano",
       words: ["shinano"],
       typo: false,
@@ -138,33 +154,35 @@ test("the words as typed (typo=0) round-trip with the query, and a new query dro
   ];
   const picked = patched(both, selectAvatar(both.q, "shinano", marks));
   expect(filtersToQuery(picked)).toBe(
-    "q=chifon%20dress&typo=0&avatars=shinano",
+    "q=chifon+dress&typo=false&avatar=shinano",
   );
   expect(patched({ ...f, view: "recent" }, { q: "a" }).view).toBe("items");
 });
 
-test("the words alone (xl=0) survive a click, a new tab, a reload and later pages, with typo=0 too", () => {
+test("the words alone (expand=false) survive a click, a new tab, a reload and later pages, with typo=false too", () => {
   const f = { ...DEFAULT_FILTERS, q: "skirt", free: true };
   // a plain click applies the patch, and a new tab opens the address of the same change (SearchInstead)
   const alone = patched(f, { noExpand: true });
-  expect(filtersToQuery(alone)).toBe("q=skirt&xl=0&free=1");
+  expect(filtersToQuery(alone)).toBe("q=skirt&expand=false&free=true");
   // a reload reads it back, and later pages ask the API for it
   expect(parseFilters(`?${filtersToQuery(alone)}`)).toEqual(alone);
   expect(searchQuery(alone, 2)).toBe(
-    "q=skirt&xl=0&free=1&sort=relevant&page=2&pageSize=30",
+    "q=skirt&expand=false&free=true&page=2&per_page=30",
   );
   expect(withPage(`?${filtersToQuery(alone)}`, 3, true)).toBe(
-    "?q=skirt&xl=0&free=1&page=3&sem=0",
+    "?q=skirt&expand=false&free=true&page=3&semantic=false",
   );
   // with the words as typed as well, taken in either order
   const both = patched(patched(f, { noTypo: true }), { noExpand: true });
-  expect(filtersToQuery(both)).toBe("q=skirt&typo=0&xl=0&free=1");
+  expect(filtersToQuery(both)).toBe(
+    "q=skirt&typo=false&expand=false&free=true",
+  );
   expect(
     filtersToQuery(patched(patched(f, { noExpand: true }), { noTypo: true })),
   ).toBe(filtersToQuery(both));
   expect(parseFilters(`?${filtersToQuery(both)}`)).toEqual(both);
   expect(searchQuery(both, 2)).toBe(
-    "q=skirt&typo=0&xl=0&free=1&sort=relevant&page=2&pageSize=30",
+    "q=skirt&typo=false&expand=false&free=true&page=2&per_page=30",
   );
   // without a query there is nothing to translate; new words are translated again, a filter keeps the choice
   expect(filtersToQuery({ ...DEFAULT_FILTERS, noExpand: true })).toBe("");
@@ -172,14 +190,30 @@ test("the words alone (xl=0) survive a click, a new tab, a reload and later page
   expect(patched(both, { tags: ["dress"] }).noExpand).toBe(true);
 });
 
-test("text search ranks by relevance unless a sort is chosen", () => {
+test("a search asks its view's route, in the route's own default order", () => {
+  // no sort: the API ranks a text search by relevance and the rest by trending
   expect(searchQuery({ ...DEFAULT_FILTERS, q: "hair" }, 2)).toBe(
-    "q=hair&sort=relevant&page=2&pageSize=30",
+    "q=hair&page=2&per_page=30",
   );
   expect(
     searchQuery({ ...DEFAULT_FILTERS, q: "hair", sort: "newest" }, 1),
-  ).toBe("q=hair&sort=newest&page=1&pageSize=30");
-  expect(searchQuery(DEFAULT_FILTERS, 1)).toBe("page=1&pageSize=30");
+  ).toBe("q=hair&sort=newest&page=1&per_page=30");
+  expect(searchQuery(DEFAULT_FILTERS, 1)).toBe("page=1&per_page=30");
+  expect(searchPath(DEFAULT_FILTERS)).toBe("/api/v1/items");
+  const avatars = { ...DEFAULT_FILTERS, view: "avatars" as const };
+  expect(searchPath(avatars)).toBe("/api/v1/items");
+  expect(searchQuery(avatars, 1)).toBe("kind=avatar&page=1&per_page=30");
+  // the personal views have their own routes, which take no `view`
+  const favourites = { ...DEFAULT_FILTERS, view: "favourites" as const };
+  expect(searchPath(favourites)).toBe("/api/v1/me/favorites");
+  // newest favourite first (owner, 2026-12-04)
+  expect(searchQuery(favourites, 1)).toBe("page=1&per_page=30");
+  expect(searchQuery({ ...favourites, sort: "newest" }, 1)).toBe(
+    "sort=newest&page=1&per_page=30",
+  );
+  const forYou = { ...DEFAULT_FILTERS, view: "for-you" as const };
+  expect(searchPath(forYou)).toBe("/api/v1/me/recommendations");
+  expect(searchQuery(forYou, 1)).toBe("page=1&per_page=30");
 });
 
 test("image URLs go through the proxy, delisted items through the archive", () => {
@@ -299,13 +333,13 @@ test("every image URL is the no-image state or on our /img path", () => {
 
 test("clearing filters keeps the view, query, shop, avatar and sort", () => {
   const f = parseFilters(
-    "v=avatars&q=hat&authors=Shop&avatars=rusk&sc=hair&if=quest&tags=a&adult=include&free=1&range=7d&gender=male&sort=newest",
+    "kind=avatar&q=hat&shop=Shop&avatar=rusk&category=hair&feature=quest&tag=a&content_rating=all&free=true&published_within=7d&gender=male&sort=newest",
   );
   expect(activeFilterCount(f)).toBe(7);
   const cleared = { ...f, ...FILTER_RESET };
   expect(activeFilterCount(cleared)).toBe(0);
   expect(filtersToQuery(cleared)).toBe(
-    "v=avatars&q=hat&avatars=rusk&authors=Shop&sort=newest",
+    "kind=avatar&q=hat&avatar=rusk&shop=Shop&sort=newest",
   );
 });
 
@@ -320,13 +354,13 @@ test("the query splits into words, a quoted phrase staying one", () => {
   expect(queryWords("")).toEqual([]);
 });
 
-const shinano: Recognized = {
-  kind: "model",
+const shinano: Recognition = {
+  kind: "avatar",
   slug: "shinano",
   words: ["shinano"],
   typo: false,
 };
-const longHair: Recognized = {
+const longHair: Recognition = {
   kind: "category",
   slug: "hair--long",
   words: ["long", "hair"],
@@ -344,7 +378,7 @@ test("picking an avatar replaces the query's model and keeps its other words", (
   const patch = selectAvatar("shinano long hair", "mayo", [shinano, longHair]);
   expect(patch).toEqual({ avatar: "mayo", q: "long hair" });
   expect(filtersToQuery({ ...DEFAULT_FILTERS, ...patch })).toBe(
-    "q=long%20hair&avatars=mayo",
+    "q=long+hair&avatar=mayo",
   );
   expect([...selectedAvatars(patch.avatar, [])]).toEqual(["mayo"]);
 });
@@ -358,14 +392,14 @@ test("All avatars or toggling off a model removes the query's model too", () => 
 });
 
 test("avatar selection removes whole model names, including repeats and translated phrases", () => {
-  const maya: Recognized = {
-    kind: "model",
+  const maya: Recognition = {
+    kind: "avatar",
     slug: "maya",
     words: ["舞夜"],
     typo: false,
   };
-  const multi: Recognized = {
-    kind: "model",
+  const multi: Recognition = {
+    kind: "avatar",
     slug: "inaba",
     words: ["Inaba", "Kohaku"],
     typo: false,

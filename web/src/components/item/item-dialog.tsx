@@ -89,7 +89,7 @@ function useItem(id: number): ItemResponse | null {
       if (live) viewed.current(id);
     }, fail);
     // once per open: it counts the view
-    api<Gallery>(`/api/items/${id}/gallery`)
+    api<Gallery>(`/api/v1/items/${id}/images`)
       .then((g) => {
         if (!g.complete || !g.images.length) return;
         keepGallery(id, g.images);

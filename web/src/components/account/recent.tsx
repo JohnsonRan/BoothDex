@@ -1,5 +1,5 @@
 "use client";
-// The recent view (`?v=recent`), master's browse.tsx:235-254 and 119-122: the items the visitor opened, newest
+// The recent view (`?view=recent`), master's browse.tsx:235-254 and 119-122: the items the visitor opened, newest
 // first, one page of up to 100, no filters or sort. The list is the session's (the account's when signed in,
 // else this browser's), so it is read here rather than on the server; the grid and its tiles are the home
 // page's (results-grid.tsx), without the viewed marks, and its silhouettes hold the places while it loads.
@@ -38,9 +38,9 @@ export function itemsOf(ids: number[]): Promise<ItemResponse[]> {
   let p = requests.get(key);
   if (!p) {
     p = ids.length
-      ? api<{ items: ItemResponse[] }>(`/api/items?ids=${key}`).then(
-          (r) => r.items,
-        )
+      ? api<{ items: ItemResponse[] }>(
+          `/api/v1/items/batch?${ids.map((id) => `id=${id}`).join("&")}`,
+        ).then((r) => r.items)
       : Promise.resolve([]);
     requests.set(key, p);
     const done = () => requests.delete(key);

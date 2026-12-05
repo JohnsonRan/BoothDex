@@ -55,7 +55,7 @@ docker compose up -d
 閲覧とアカウント:
 
 - カルーセルでアバター本体を選ぶと、対応する商品を一覧できます。「アバター本体」ビューではアバター本体を一覧し、性別で絞り込めます。
-- 持っているアバターを設定またはアバター本体の詳細で登録でき、このブラウザーに保存されます。一度の選択でそのいずれかに対応する商品を一覧でき、アバターを選んでいないときは、対応する結果に印が付き、複数に対応する場合はその数が表示されます。印のアクセシブル名には対象のアバターが列挙されます。
+- 持っているアバターを設定またはアバター本体の詳細で登録でき、ログイン中はアカウントに、それ以外はこのブラウザーに保存されます (最大 50 体)。ログインするとこのブラウザーの一覧はアカウントに移され、ログアウトするとこのブラウザーから消去されます。一度の選択でそのいずれかに対応する商品を一覧でき、アバターを選んでいないときは、対応する結果に印が付き、複数に対応する場合はその数が表示されます。印のアクセシブル名には対象のアバターが列挙されます。
 - 1 画面分スクロールすると「トップへ戻る」ボタンが現れ、絞り込みと結果はそのままです。
 - 商品はダイアログで開き、BOOTH の全画像ギャラリー、バリエーション、タイトルの翻訳、画像ダウンロードを備えています。
 - おすすめ表示（ログイン時にお気に入りと閲覧履歴から提案）、お気に入り、最近見た商品、よく使うアバターの記憶、名前を変更して RSS で購読できる保存した検索。
@@ -165,7 +165,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  subgraph query["ハイブリッド検索 (/api/search)"]
+  subgraph query["ハイブリッド検索 (/api/v1/items)"]
     q["検索クエリ + 絞り込み条件"] --> parse["商品リンク・商品番号、アバター名・カテゴリ語句の抽出"]
     parse --> kw["Lindera (IPADIC, CC-CEDICT) + Tantivy<br/>+ 検索語を訳したタグ<br/>& Roaring ビットマップ絞り込み"]
     parse -. "セマンティック検索有効時" .-> embq["検索ベクトル取得<br/>(メモリ → DB キャッシュ → AI API、上限 2.5 秒)"]
@@ -243,7 +243,7 @@ cd web && bun test && bunx next typegen && bunx tsc --noEmit && bunx biome check
 
 ## API
 
-`/api/search` は VRCatalogue 互換のクエリパラメーターを受け付けます: `v q sort dir page pageSize adult avatars authors tags extags btags exbtags sc scp bc if free pmin pmax range from to asup gender fields`。その他のエンドポイントとして `/api/avatars`、`/api/authors`、`/api/tags`、`/api/booth-tags` (`?q=&offset=&limit=`)、`/api/categories`、`/api/items?ids=`、`/api/palette?q=`、`/api/related?<検索クエリ>`、および `/api/rss?<検索クエリ>` があります。VRCatalogue との違い、追加のパラメーター、レスポンスのフィールドは [API リファレンス](docs/API.md) (英語) にあります。
+API はバージョン 1 として `/api/v1` で提供されます。`GET /api/v1/items` が検索で、`q`、`avatar`、`shop`、`tag`、`content_rating` などのパラメーターで絞り込めます。その他のエンドポイントは、商品データ、ルックアップ、フィード、アカウント、ゲストブックを扱います。すべてのエンドポイント、パラメーター、レスポンスのフィールドは [API リファレンス](docs/API.md) (英語) に、仕様は [openapi.yaml](docs/openapi.yaml) にあります。
 
 ## 謝辞
 

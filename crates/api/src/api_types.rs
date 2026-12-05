@@ -4,7 +4,7 @@
 
 use ts_rs::{Config, TS};
 
-use crate::{db, error, guestbook, recommend, related, search};
+use crate::{account, db, error, guestbook, recommend, related, search, v1};
 
 const OUT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/src/lib/api-types.ts");
 
@@ -23,19 +23,21 @@ fn generate() -> String {
         db::ItemCategory::decl(&cfg),
         db::Translations::decl(&cfg),
         db::Translation::decl(&cfg),
-        search::SearchResponse::decl(&cfg),
         search::SemanticStatus::decl(&cfg),
         recommend::RecommendationStatus::decl(&cfg),
-        search::Recognized::decl(&cfg),
-        search::RecognizedKind::decl(&cfg),
         search::TraceStep::decl(&cfg),
-        search::Timing::decl(&cfg),
         related::RelatedResponse::decl(&cfg),
         related::RelatedSearch::decl(&cfg),
         guestbook::GuestbookPage::decl(&cfg),
         guestbook::GuestbookEntry::decl(&cfg),
         guestbook::GuestbookStatus::decl(&cfg),
         error::Refusal::decl(&cfg),
+        v1::ItemPage::decl(&cfg),
+        v1::Recognition::decl(&cfg),
+        v1::RecognitionKind::decl(&cfg),
+        v1::Facets::decl(&cfg),
+        account::owned::OwnedAvatars::decl(&cfg),
+        account::searches::SavedSearch::decl(&cfg),
     ];
     let mut out = String::from(
         "// Generated from the Rust response types (crates/api/src/api_types.rs). Do not edit:\n\

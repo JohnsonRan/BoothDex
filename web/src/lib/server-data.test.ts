@@ -8,6 +8,7 @@ import {
   relatedSearches,
   type SearchOutcome,
   searchFailure,
+  serverMs,
   tagLabels,
   visitorHeaders,
 } from "./server-data";
@@ -38,18 +39,19 @@ test("visitorHeaders leaves out the headers a request did not carry", () => {
 
 test("a read refused by the stricter limit carries the check it offers; other failures carry none", async () => {
   const failed = (status: number, body: unknown) =>
-    new Error(`/api/search: ${status}`, {
+    new Error(`/api/v1/items: ${status}`, {
       cause: Response.json(body, { status }),
     });
   const offered = {
-    ok: false,
+    type: "https://boothdex.dev/problems/verification_offered",
+    title: "Too many requests. Try again shortly.",
+    status: 429,
     code: "verification_offered",
-    error: "Too many requests. Try again shortly.",
     site_key: "0x-site",
   };
   expect(await passOffer(failed(429, offered))).toEqual({ siteKey: "0x-site" });
   expect(
-    await passOffer(failed(429, { ok: false, error: "Too many requests." })),
+    await passOffer(failed(429, { status: 429, code: "rate_limited" })),
   ).toBeUndefined();
   expect(await passOffer(failed(500, offered))).toBeUndefined();
   expect(await passOffer(new TypeError("fetch failed"))).toBeUndefined();
@@ -87,7 +89,7 @@ test("isPhoneHeaders detects Chromium mobile hints and phone user agents", () =>
 
 test("searchFailure maps 401 to unauthorized, 429 to limited error, and network failures to starting or error", async () => {
   const err = (status: number, body: unknown = {}) =>
-    new Error(`/api/search: ${status}`, {
+    new Error(`/api/v1/items: ${status}`, {
       cause: Response.json(body, { status }),
     });
   expect(await searchFailure(err(401), async () => true)).toEqual({
@@ -96,7 +98,7 @@ test("searchFailure maps 401 to unauthorized, 429 to limited error, and network 
   expect(
     await searchFailure(
       err(429, {
-        ok: false,
+        status: 429,
         code: "verification_offered",
         site_key: "0x-site",
       }),
@@ -169,7 +171,7 @@ test("related searches are asked once a search matched by meaning or found nothi
         Promise.resolve({
           state: "ok",
           ms: 1,
-          result: { semantic, count },
+          result: { semantic, total: count },
         } as unknown as SearchOutcome),
         filters,
         { "x-real-ip": "203.0.113.7" },
@@ -181,7 +183,9 @@ test("related searches are asked once a search matched by meaning or found nothi
     // the visitor's language labels the searches
     expect(asked).toEqual([
       {
-        url: expect.stringMatching(/\/api\/related\?q=skirt&free=1&hl=ja$/),
+        url: expect.stringMatching(
+          /\/api\/v1\/search\/related\?q=skirt&free=true&lang=ja$/,
+        ),
         headers: { "x-real-ip": "203.0.113.7" },
       },
     ]);
@@ -203,6 +207,20 @@ test("related searches are asked once a search matched by meaning or found nothi
         "en",
       ),
     ).toEqual([]);
+    // the personal views ask none: version 1's related searches read the whole catalogue
+    for (const view of ["favourites", "for-you"] as const)
+      expect(
+        await relatedSearches(
+          Promise.resolve({
+            state: "ok",
+            ms: 1,
+            result: { semantic: "used", total: 1 },
+          } as unknown as SearchOutcome),
+          { ...filters, view },
+          {},
+          "en",
+        ),
+      ).toEqual([]);
     expect(asked.length).toBe(1);
     // nothing found: asked, from this search's embedding or one an earlier search stored
     for (const semantic of ["used", "skipped", "unavailable"])
@@ -214,7 +232,7 @@ test("related searches are asked once a search matched by meaning or found nothi
     for (const refusal of [
       () =>
         Response.json(
-          { ok: false, code: "verification_offered", site_key: "0x-site" },
+          { status: 429, code: "verification_offered", site_key: "0x-site" },
           { status: 429 },
         ),
       () => new Response("", { status: 404 }),
@@ -259,7 +277,7 @@ test("related searches that do not answer in time give none, so the results do n
     const searched = Promise.resolve({
       state: "ok",
       ms: 1,
-      result: { semantic: "used", count: 1 },
+      result: { semantic: "used", total: 1 },
     } as unknown as SearchOutcome);
     expect(
       await relatedSearches(
@@ -272,4 +290,12 @@ test("related searches that do not answer in time give none, so the results do n
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test("the API's time for a page is its Server-Timing total", () => {
+  expect(serverMs("search;dur=3.5, total;dur=12.4")).toBe(12.4);
+  expect(serverMs("total;dur=7")).toBe(7);
+  // a search's own time is not the total
+  expect(serverMs("search;dur=3.5")).toBe(0);
+  expect(serverMs(null)).toBe(0);
 });

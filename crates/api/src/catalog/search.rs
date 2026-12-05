@@ -12,26 +12,35 @@ use crate::search_request::{Adult, Range, SearchRequest, Sort, Support, View};
 use crate::text::TextMatches;
 
 impl Catalog {
+    /// The avatar bodies of `support`, without re-uploaded listings.
+    fn bodies(&self, support: Support) -> RoaringBitmap {
+        &match support {
+            Support::All => self.avatar_items.clone(),
+            Support::Unsupported => &self.avatar_items - &self.supported,
+            Support::Supported => &self.avatar_items & &self.supported,
+        } - &self.relisted
+    }
+
     pub(super) fn constraints(&self, r: &SearchRequest, now: i64, text: Option<&TextHits>, scope: Option<Scope<'_>>) -> Vec<(Group, RoaringBitmap)> {
         let mut out = Vec::new();
         let mut view = match (r.view, scope) {
-            (View::Favourites, Some(Scope::Favourites(f))) => f.clone(), // favourites span both items and avatar bodies
+            (View::Favourites, Some(Scope::Favourites(f, _))) => f.clone(), // favourites span both items and avatar bodies
             (View::ForYou, Some(Scope::ForYou(rec))) => rec.docs.clone(),
             (View::ForYou, _) => RoaringBitmap::new(),
-            (View::Avatars(support), _) => &match support {
-                Support::All => self.avatar_items.clone(),
-                Support::Unsupported => &self.avatar_items - &self.supported,
-                Support::Supported => &self.avatar_items & &self.supported,
-            } - &self.relisted,
+            (View::Avatars(support), _) => self.bodies(support),
             _ => &(&self.all - &self.avatar_items) - &self.relisted,
         };
+        if let Some(support) = r.bodies {
+            view &= self.bodies(support);
+        }
         // the item the query names shows in every view, an avatar or a re-uploaded item too: the person asked for that
         // id, and a re-uploaded item's dialog links the new listing
         if let Some(d) = text.and_then(|t| t.pinned) {
             view.insert(d);
         }
         out.push((Group::View, view));
-        if let (View::Avatars(_), Some(g)) = (r.view, &r.gender) {
+        let bodies_only = r.bodies.is_some() || matches!(r.view, View::Avatars(_));
+        if let Some(g) = r.gender.as_ref().filter(|_| bodies_only) {
             out.push((Group::Gender, self.gender.any(std::slice::from_ref(g))));
         }
         match r.adult {
@@ -43,18 +52,19 @@ impl Catalog {
         if let Some(t) = text {
             out.push((Group::Text, t.matches.hits.clone()));
         }
-        let mut list = |g, ix: &Index, keys: &[String]| {
+        // a list keeps items with any of its keys, or with every one of them
+        let mut list = |g, ix: &Index, keys: &[String], every: bool| {
             if !keys.is_empty() {
-                out.push((g, ix.any(keys)));
+                out.push((g, if every { ix.every(keys, &self.all) } else { ix.any(keys) }));
             }
         };
-        list(Group::Avatars, &self.avatars, &r.avatars);
-        list(Group::Authors, &self.authors, &r.authors);
-        list(Group::Tags, &self.smart_tags, &r.tags);
-        list(Group::BoothTags, &self.booth_tags, &r.btags);
-        list(Group::BoothCat, &self.booth_cats, &r.bc);
+        list(Group::Avatars, &self.avatars, &r.avatars, false);
+        list(Group::Authors, &self.authors, &r.authors, false);
+        list(Group::Tags, &self.smart_tags, &r.tags, true);
+        list(Group::BoothTags, &self.booth_tags, &r.btags, true);
+        list(Group::BoothCat, &self.booth_cats, &r.bc, false);
         let cats = if r.scp { &self.cats_primary } else { &self.cats };
-        list(Group::SmartCat, cats, &r.sc);
+        list(Group::SmartCat, cats, &r.sc, false);
         // exclusions narrow the same group as their include list
         let exclude = |ix: &Index, keys: &[String]| (!keys.is_empty()).then(|| &self.all - &ix.any(keys));
         if let Some(b) = exclude(&self.smart_tags, &r.extags) {
@@ -171,7 +181,7 @@ impl Catalog {
 
     /// `semantic`: item ids nearest to the query by meaning (see search.rs); they join the text hits and, when
     /// sorting by relevance, the two rankings are merged. `expand`: the words whose translations are searched too
-    /// (expansion.rs), for `/api/search` only. Autocomplete and RSS skip facet counts.
+    /// (expansion.rs), for the searches only. Autocomplete and RSS skip facet counts.
     pub fn search(
         &self,
         r: &SearchRequest,
@@ -202,7 +212,12 @@ impl Catalog {
             Some(Scope::ForYou(rec)) => Some(&rec.scores),
             _ => None,
         };
+        let ranks = match scope {
+            Some(Scope::Favourites(_, ranks)) => ranks,
+            _ => None,
+        };
         let (sort, scores) = match (r.sort, &text, rec_scores) {
+            (Sort::Favourited, _, _) => ("favourited", ranks),
             (Sort::Relevant, Some(t), _) => ("relevant", Some(&t.matches.scores)),
             (Sort::Relevant, None, Some(s)) => ("recommended", Some(s)),
             (Sort::Newest, _, _) => ("newest", None),
@@ -214,7 +229,7 @@ impl Catalog {
         let key = |i: u32| -> f64 {
             let i = i as usize;
             match sort {
-                "relevant" | "recommended" => scores.and_then(|s| s.get(&(i as u32))).copied().unwrap_or(0.0) as f64,
+                "relevant" | "recommended" | "favourited" => scores.and_then(|s| s.get(&(i as u32))).copied().unwrap_or(0.0) as f64,
                 "newest" => self.published[i] as f64,
                 "price" => self.price[i].map_or(if asc { f64::INFINITY } else { f64::NEG_INFINITY }, f64::from),
                 "likes" => self.likes[i] as f64,

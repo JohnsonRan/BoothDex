@@ -126,13 +126,13 @@ test("catalogue titles use the active filters and interface language", () => {
   const title = (raw: string, ui: "en" | "zh" = "en") =>
     homeMetadata(true, catalogTitle(translator(ui), parseFilters(raw))).title;
   expect(title("?q=kimono", "zh")).toBe("搜索 kimono — BoothDex");
-  expect(title("?v=favourites")).toBe("My favourites — BoothDex");
-  expect(title("?v=for-you")).toBe("For you — BoothDex");
-  expect(title("?v=for-you", "zh")).toBe("猜你想看 — BoothDex");
-  expect(title("?v=recent&q=skirt", "zh")).toBe("最近已看 — BoothDex");
-  expect(title("?v=avatars")).toBe("Avatar bodies — BoothDex");
-  expect(title("?authors=Milk%2BShop&v=favourites")).toBe(
+  expect(title("?view=favorites")).toBe("My favourites — BoothDex");
+  expect(title("?view=recommendations")).toBe("For you — BoothDex");
+  expect(title("?view=recommendations", "zh")).toBe("猜你想看 — BoothDex");
+  expect(title("?view=recent&q=skirt", "zh")).toBe("最近已看 — BoothDex");
+  expect(title("?kind=avatar")).toBe("Avatar bodies — BoothDex");
+  expect(title("?shop=Milk%2BShop&view=favorites")).toBe(
     "Items by Milk+Shop — BoothDex",
   );
-  expect(title("?author=MilkShop")).toBe(homeMetadata(false).title);
+  expect(title("?authors=MilkShop")).toBe(homeMetadata(false).title);
 });

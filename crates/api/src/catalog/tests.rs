@@ -1,5 +1,5 @@
 use super::*;
-use crate::params::Params;
+use crate::v1::query::Query;
 use crate::tag_words::TagWords;
 
 pub(super) fn doc(id: i64) -> DocInput {
@@ -29,9 +29,7 @@ pub(super) fn doc(id: i64) -> DocInput {
     }
 }
 
-pub(super) fn request(query: &str) -> SearchRequest {
-    SearchRequest::from(&Params::parse(query))
-}
+pub(super) use crate::search_request::request;
 
 pub(super) fn dictionary(rows: &[(&str, &[&str])]) -> TagWords {
     TagWords::new(rows.iter().map(|(tag, words)| (tag.to_string(), words.iter().map(|w| w.to_string()).collect())))
@@ -39,12 +37,12 @@ pub(super) fn dictionary(rows: &[(&str, &[&str])]) -> TagWords {
 
 impl Catalog {
     pub(super) fn search_plain(&self, query: &str, now: i64, favourites: Option<&RoaringBitmap>) -> Result<SearchResult> {
-        self.search(&request(query), now, favourites.map(Scope::Favourites), None, None, true)
+        self.search(&request(query), now, favourites.map(|f| Scope::Favourites(f, None)), None, None, true)
     }
 }
 
 pub(super) fn ids(c: &Catalog, q: &str) -> Vec<i64> {
-    let mut v = c.search_plain(&format!("{q}&pageSize=100"), 0, None).unwrap().ids;
+    let mut v = c.search_plain(&format!("{q}&per_page=100"), 0, None).unwrap().ids;
     v.sort();
     v
 }
@@ -81,13 +79,13 @@ fn an_item_named_by_its_link_or_number_ranks_first_among_the_hits() {
     let found = |q: &str| c.search_plain(q, 0, None).unwrap().ids;
     assert_eq!(found("q=10001"), [10_001, 10_002]);
     assert_eq!(found("q=https://booth.pm/ja/items/10001"), [10_001]);
-    assert_eq!((found("q=10005"), found("q=10005&v=avatars")), (vec![10_005], vec![10_005]));
-    assert_eq!(c.search_plain("q=10001&v=favourites", 0, Some(&RoaringBitmap::new())).unwrap().ids, [10_001]);
+    assert_eq!((found("q=10005"), found("q=10005&kind=avatar")), (vec![10_005], vec![10_005]));
+    assert_eq!(c.search_plain("q=10001&view=favorites", 0, Some(&RoaringBitmap::new())).unwrap().ids, [10_001]);
     assert_eq!((c.referenced("booth.pm/ja/items/10009"), c.referenced("10009")), (Some(None), None));
     assert!(found("q=10004").is_empty());
-    assert_eq!(found("q=10004&adult=include"), [10_004]);
-    let q = "q=10001&free=1&without=free";
-    let (r, wider) = crate::search::search_and_wider(&c, q, &request(q), 0, None, None, None).unwrap();
+    assert_eq!(found("q=10004&content_rating=all"), [10_004]);
+    let q = "q=10001&free=true&without=free";
+    let (r, wider) = crate::search::search_and_wider(&c, &Query::parse(q), 0, None, None, None).unwrap();
     assert_eq!((r.count, wider), (0, vec![2]));
 }
 
@@ -95,21 +93,21 @@ fn an_item_named_by_its_link_or_number_ranks_first_among_the_hits() {
 fn adult_modes_match_vrcatalogue_rules() {
     let c = catalog();
     assert_eq!(ids(&c, ""), [1, 2, 4]);
-    assert_eq!(ids(&c, "adult=adult_only"), [3, 5]);
-    assert_eq!(ids(&c, "adult=suggestive"), [4]);
-    assert_eq!(ids(&c, "adult=include"), [1, 2, 3, 4, 5]);
+    assert_eq!(ids(&c, "content_rating=nsfw"), [3, 5]);
+    assert_eq!(ids(&c, "content_rating=suggestive"), [4]);
+    assert_eq!(ids(&c, "content_rating=all"), [1, 2, 3, 4, 5]);
 }
 
 #[test]
 fn group_semantics() {
     let c = catalog();
-    assert_eq!(ids(&c, "avatars=manuka+shinano"), [1, 2]);
-    assert_eq!(ids(&c, "if=ma+liltoon"), [1]);
-    assert_eq!(ids(&c, "sc=clothing--bikinis"), [1]);
-    assert_eq!(ids(&c, "sc=clothing&scp=1"), [1]);
-    assert_eq!(ids(&c, "free=1"), [2]);
-    assert_eq!(ids(&c, "v=avatars&gender=female"), [6]);
-    assert_eq!(ids(&c, "v=avatars&asup=unsupported"), Vec::<i64>::new());
+    assert_eq!(ids(&c, "avatar=manuka&avatar=shinano"), [1, 2]);
+    assert_eq!(ids(&c, "feature=ma&feature=liltoon"), [1]);
+    assert_eq!(ids(&c, "category=clothing--bikinis"), [1]);
+    assert_eq!(ids(&c, "category=clothing&primary_category=true"), [1]);
+    assert_eq!(ids(&c, "free=true"), [2]);
+    assert_eq!(ids(&c, "kind=avatar&gender=female"), [6]);
+    assert_eq!(ids(&c, "kind=avatar&avatar_support=unsupported"), Vec::<i64>::new());
 }
 
 #[test]
@@ -119,27 +117,27 @@ fn a_search_says_when_its_words_matched_only_with_a_typo() {
     let c = Catalog::build(vec![ribbon, doc(2)], 0, None).unwrap();
     let typo = |q: &str| c.search_plain(q, 0, None).unwrap().typo;
     assert!(typo("q=shinnano"));
-    assert!(!typo("q=shinano") && !typo("q=xyzzyq") && !typo("free=1"));
+    assert!(!typo("q=shinano") && !typo("q=xyzzyq") && !typo("free=true"));
 }
 
 #[test]
 fn an_empty_search_counts_what_each_without_group_finds() {
     let c = catalog();
     let wider = |q: &str| {
-        let (r, counts) = crate::search::search_and_wider(&c, q, &request(q), 0, None, None, None).unwrap();
+        let (r, counts) = crate::search::search_and_wider(&c, &Query::parse(q), 0, None, None, None).unwrap();
         (r.count, counts)
     };
-    assert_eq!(wider("avatars=manuka&free=1&if=liltoon&without=avatars+free+if+nonsense"), (0, vec![0, 1, 0, 0]));
-    assert_eq!(wider("avatars=manuka&pmin=1&pmax=500&without=pmin,pmax+avatars"), (0, vec![1, 0]));
-    assert_eq!(wider("q=item%201&free=1&without=free+q"), (0, vec![1, 0]));
-    assert_eq!(wider("avatars=manuka&without=avatars"), (1, vec![]));
-    assert_eq!(wider("avatars=manuka&free=1"), (0, vec![]));
+    assert_eq!(wider("avatar=manuka&free=true&feature=liltoon&without=avatar&without=free&without=feature&without=nonsense"), (0, vec![0, 1, 0, 0]));
+    assert_eq!(wider("avatar=manuka&price_min=1&price_max=500&without=price_min,price_max&without=avatar"), (0, vec![1, 0]));
+    assert_eq!(wider("q=item%201&free=true&without=free&without=q"), (0, vec![1, 0]));
+    assert_eq!(wider("avatar=manuka&without=avatar"), (1, vec![]));
+    assert_eq!(wider("avatar=manuka&free=true"), (0, vec![]));
 }
 
 #[test]
 fn facets_ignore_own_group_and_skipping_facets_preserves_results() {
     let c = catalog();
-    let r = c.search_plain("if=liltoon", 0, None).unwrap();
+    let r = c.search_plain("feature=liltoon", 0, None).unwrap();
     assert_eq!(r.count, 1);
     assert_eq!(r.facets.features["ma"], 2);
     assert_eq!(r.facets.smart["clothing"], 1);
@@ -149,13 +147,13 @@ fn facets_ignore_own_group_and_skipping_facets_preserves_results() {
     let categories = vec!["clothing".to_owned()];
     let semantic = Semantic { ids: &[4, 2], categories: &categories, models: &models, rest: "item" };
     for query in [
-        "", "q=item", "q=item&pageSize=2&page=2", "q=missing", "if=liltoon", "sc=clothing&scp=1",
-        "adult=include&sort=price&dir=asc", "v=avatars", "v=favourites", "free=1", "avatars=manuka",
+        "", "q=item", "q=item&per_page=2&page=2", "q=missing", "feature=liltoon", "category=clothing&primary_category=true",
+        "content_rating=all&sort=price&order=asc", "kind=avatar", "view=favorites", "free=true", "avatar=manuka",
     ] {
         let p = request(query);
         for sem in [None, Some(semantic)] {
-            let mut full = c.search(&p, 0, Some(Scope::Favourites(&favourites)), sem, None, true).unwrap();
-            let light = c.search(&p, 0, Some(Scope::Favourites(&favourites)), sem, None, false).unwrap();
+            let mut full = c.search(&p, 0, Some(Scope::Favourites(&favourites, None)), sem, None, true).unwrap();
+            let light = c.search(&p, 0, Some(Scope::Favourites(&favourites, None)), sem, None, false).unwrap();
             assert_eq!(light.facets, Facets::default());
             full.facets = Facets::default();
             assert_eq!(full, light, "query {query:?}");
@@ -166,13 +164,13 @@ fn facets_ignore_own_group_and_skipping_facets_preserves_results() {
 #[test]
 fn sort_and_paging_match_full_sort_and_favourites_span_all_kinds() {
     let c = catalog();
-    let r = c.search_plain("adult=include&sort=price&dir=asc&pageSize=2&page=1", 0, None).unwrap();
+    let r = c.search_plain("content_rating=all&sort=price&order=asc&per_page=2&page=1", 0, None).unwrap();
     assert_eq!(r.ids, [2, 1]);
     assert_eq!(r.total_pages, 3);
-    assert_eq!(c.search_plain("adult=include&page=99", 0, None).unwrap().page, 1);
+    assert_eq!(c.search_plain("content_rating=all&page=99", 0, None).unwrap().page, 1);
 
     let favs = c.docs_for(&[1, 6, 999]);
-    let mut fav_ids = c.search_plain("v=favourites&adult=include", 0, Some(&favs)).unwrap().ids;
+    let mut fav_ids = c.search_plain("view=favorites&content_rating=all", 0, Some(&favs)).unwrap().ids;
     fav_ids.sort();
     assert_eq!(fav_ids, [1, 6]);
 
@@ -187,15 +185,15 @@ fn sort_and_paging_match_full_sort_and_favourites_span_all_kinds() {
         })
         .collect();
     let c = Catalog::build(docs, 2_000_000, None).unwrap();
-    for query in ["", "q=item", "free=1", "q=missing"] {
-        for sort in ["trending", "newest", "price", "likes", "title", "relevant"] {
+    for query in ["", "q=item", "free=true", "q=missing"] {
+        for sort in ["trending", "newest", "price", "likes", "title", "relevance"] {
             for dir in ["asc", "desc"] {
-                let base = format!("{query}&sort={sort}&dir={dir}");
-                let full = c.search(&request(&format!("{base}&pageSize=100")), 0, None, None, None, false).unwrap();
+                let base = format!("{query}&sort={sort}&order={dir}");
+                let full = c.search(&request(&format!("{base}&per_page=100")), 0, None, None, None, false).unwrap();
                 for size in [1, 7, 20, 100] {
                     let pages = full.ids.len().div_ceil(size).max(1);
                     for page in [0, 1, 2, 5, pages, pages + 1, usize::MAX] {
-                        let params = request(&format!("{base}&pageSize={size}&page={page}"));
+                        let params = request(&format!("{base}&per_page={size}&page={page}"));
                         let r = c.search(&params, 0, None, None, None, false).unwrap();
                         let page = page.clamp(1, pages);
                         let expected: Vec<_> = full.ids.iter().skip((page - 1) * size).take(size).copied().collect();
@@ -205,5 +203,29 @@ fn sort_and_paging_match_full_sort_and_favourites_span_all_kinds() {
                 }
             }
         }
+    }
+}
+
+/// `bodies` narrows either personal view to avatar bodies of its support, and lets `gender` apply there.
+#[test]
+fn avatar_bodies_narrow_a_personal_view() {
+    use crate::search_request::Support;
+    let c = catalog();
+    let picked = c.docs_for(&[1, 2, 6]);
+    let rec = Recommendations { docs: picked.clone(), scores: Default::default() };
+    for (view, scope) in [("view=favorites", Scope::Favourites(&picked, None)), ("view=recommendations", Scope::ForYou(&rec))] {
+        let found = |query: &str, bodies: Option<Support>| {
+            let mut r = request(&format!("{view}&per_page=100&{query}"));
+            r.bodies = bodies;
+            let mut ids = c.search(&r, 0, Some(scope), None, None, false).unwrap().ids;
+            ids.sort();
+            ids
+        };
+        assert_eq!(found("", None), [1, 2, 6], "{view}");
+        assert_eq!(found("", Some(Support::Supported)), [6], "{view}");
+        assert_eq!(found("", Some(Support::Unsupported)), Vec::<i64>::new(), "{view}");
+        assert_eq!(found("gender=female", Some(Support::All)), [6], "{view}");
+        assert_eq!(found("gender=male", Some(Support::All)), Vec::<i64>::new(), "{view}");
+        assert_eq!(found("gender=male", None), [1, 2, 6], "{view}");
     }
 }

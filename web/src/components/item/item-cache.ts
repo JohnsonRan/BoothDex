@@ -1,13 +1,13 @@
 // The item dialog's records, kept apart from the card itself (item-dialog.tsx drops the rendered card once it
 // closes): an item opened again, or brought back by Back and Forward, shows at once. A record is fetched when the
 // visitor opens the item, already as they press its tile (item-host.tsx), and kept for a few minutes;
-// the last 50 are kept. Only the record (`/api/items`, a plain read): the gallery request counts a view and may
-// ask Booth, so it is sent by the dialog, once per open, and only its answer is kept.
+// the last 50 are kept. Only the record (`/api/v1/items/{id}`, a plain read): the gallery request counts a view
+// and may ask Booth, so it is sent by the dialog, once per open, and only its answer is kept.
 // Before any record, the card draws what the item's tile showed (keepTiles): the shop, the cover, the title and
 // the price are on screen with the click.
 
 import type { Tile } from "@/components/catalog/results/item-tile";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import type { ItemResponse } from "@/lib/api-types";
 
 const TILES = 500;
@@ -53,19 +53,15 @@ export function loadItem(id: number): Promise<ItemResponse | null> {
     // an old record shows until the new one arrives
     item: kept?.item,
     gallery: kept?.gallery,
-    load: api<{ items: ItemResponse[] }>(`/api/items?ids=${id}`).then(
-      (r) => {
-        const item = r.items[0];
-        if (!item) {
-          drop();
-          return null;
-        }
+    load: api<ItemResponse>(`/api/v1/items/${id}`).then(
+      (item) => {
         entry.item = withGallery(item, entry.gallery);
         return entry.item;
       },
       (e) => {
-        // a failed fetch is tried again next time
+        // an unknown item, or a failed fetch, which is tried again next time
         drop();
+        if (e instanceof ApiError && e.status === 404) return null;
         throw e;
       },
     ),

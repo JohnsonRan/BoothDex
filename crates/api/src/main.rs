@@ -20,9 +20,7 @@ mod items;
 mod limit;
 mod lookups;
 mod palette;
-mod params;
 mod pass;
-mod raw_query;
 mod recommend;
 mod related;
 mod rss;
@@ -33,6 +31,7 @@ mod state;
 mod tag_words;
 mod text;
 mod turnstile;
+mod v1;
 
 #[cfg(test)]
 mod cross_site_tests;
@@ -45,18 +44,14 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use axum::http::StatusCode;
+use axum::response::IntoResponse as _;
 use axum::routing::get;
 use axum::{Json, Router};
 use tower_http::compression::Predicate as _;
 use serde_json::json;
 use sqlx::PgPool;
 
-use account::account_write_rate_limit;
 use error::ApiError;
-use items::items_by_id;
-use lookups::{categories, lookup, lookup_rate_limit};
-use palette::palette;
-use rss::rss_feed;
 #[cfg(test)]
 use snapshot::{Lookup, Snapshot};
 use snapshot::{build_snapshot, catalog_version, index_dir, reloader};
@@ -80,34 +75,17 @@ async fn build_state(pool: PgPool, admin_names: Option<Vec<String>>) -> Result<A
 /// Every route of the API. A route is added to `routes`, and the layers below wrap all of `routes`, so no route can
 /// end up outside the cross-site check.
 fn app(state: Arc<AppState>) -> Router {
-    // public: catalogue lookups
-    let lookups = Router::new()
-        .route("/api/avatars", get(lookup(|s| &s.avatars)))
-        .route("/api/authors", get(lookup(|s| &s.authors)))
-        .route("/api/tags", get(lookup(|s| &s.tags)))
-        .route("/api/booth-tags", get(lookup(|s| &s.booth_tags)))
-        .route("/api/categories", get(categories))
-        .route_layer(axum::middleware::from_fn_with_state(state.clone(), lookup_rate_limit));
-
     let routes = Router::new()
-        // public: health, search, related searches, the feed, the palette and item records
+        // public: the readiness probe, outside version 1
         .route("/api/health", get(|| async { Json(json!({ "ok": true })) }))
-        .route("/api/search", get(search::search))
-        .route("/api/related", get(related::related))
-        .route("/api/rss", get(rss_feed))
-        .route("/api/palette", get(palette))
-        .route("/api/items", get(items_by_id))
-        .route("/api/items/{id}/gallery", get(gallery::gallery))
-        // public: a Turnstile check that lifts the stricter limits for a while
-        .route("/api/verify", axum::routing::post(pass::verify))
-        .merge(lookups)
-        .merge(guestbook::routes())
-        .merge(account::routes().route_layer(axum::middleware::from_fn_with_state(state.clone(), account_write_rate_limit)))
-        .merge(admin::routes());
+        .merge(admin::routes())
+        .merge(v1::routes(state.clone()));
     routes
         .layer(axum::middleware::from_fn_with_state(state.clone(), limit::warn_unforwarded))
         // outside the routes' rate limits: a refused write costs nothing and draws no token from the visitor's buckets
         .layer(axum::middleware::from_fn(account::refuse_cross_site_writes))
+        // version 1 answers its errors as problems, the refusals above included
+        .layer(axum::middleware::from_fn(v1::problem::answer))
         // gzip would buffer the admin SSE stream
         .layer(tower_http::compression::CompressionLayer::new().compress_when(
             tower_http::compression::predicate::DefaultPredicate::new()
@@ -115,8 +93,6 @@ fn app(state: Arc<AppState>) -> Router {
         ))
         // no credentials cross-origin: the frontend is served same-origin (Next.js rewrites /api)
         .layer(tower_http::cors::CorsLayer::new().allow_origin(tower_http::cors::Any).allow_methods([axum::http::Method::GET]))
-        // the query as the browser sent it, before any handler reads one
-        .layer(axum::middleware::from_fn(raw_query::restore))
         .with_state(state)
 }
 
@@ -124,12 +100,22 @@ fn app(state: Arc<AppState>) -> Router {
 /// failing to connect. Stops when `ready` fires; the real server then binds the same address.
 async fn serve_starting(bind: &str, ready: tokio::sync::oneshot::Receiver<()>) -> Result<tokio::task::JoinHandle<()>> {
     let listener = tokio::net::TcpListener::bind(bind).await?;
-    let app = Router::new().fallback(|| async {
-        (StatusCode::SERVICE_UNAVAILABLE, [(axum::http::header::RETRY_AFTER, "5")], Json(json!({ "ok": false, "starting": true, "error": "Starting up" })))
-    });
+    let app = starting_app();
     Ok(tokio::spawn(async move {
         let _ = axum::serve(listener, app).with_graceful_shutdown(async { ready.await.ok(); }).await;
     }))
+}
+
+/// The placeholder's answer to every request: 503 with `Retry-After`, a problem under `/api/v1`.
+fn starting_app() -> Router {
+    Router::new()
+        .fallback(|| async {
+            let body = Json(json!({ "ok": false, "starting": true, "error": "Starting up" }));
+            let mut response = (StatusCode::SERVICE_UNAVAILABLE, [(axum::http::header::RETRY_AFTER, "5")], body).into_response();
+            response.extensions_mut().insert(v1::problem::Problem::new(StatusCode::SERVICE_UNAVAILABLE, "starting", "The service is starting."));
+            response
+        })
+        .layer(axum::middleware::from_fn(v1::problem::answer))
 }
 
 /// Ctrl+C, or the SIGTERM of `docker stop`: as PID 1 the API would otherwise ignore it until it is killed.

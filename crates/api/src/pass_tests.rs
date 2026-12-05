@@ -4,8 +4,12 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use axum::Json;
+use axum::extract::State;
+use axum::http::header;
+use axum::response::IntoResponse;
 use reqwest::StatusCode;
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use super::*;
@@ -49,17 +53,17 @@ fn limits() -> Limits {
 
 /// Each tiered route, with the burst of its strict and of its base bucket in `limits`.
 const TIERED: [(&str, usize, usize); 7] = [
-    ("/api/search", 2, 4),
-    ("/api/palette?q=x", 3, 5),
-    ("/api/items?ids=1", 2, 6),
-    ("/api/items?ids=1+2", 3, 7),
-    ("/api/items/1/gallery", 1, 3),
-    ("/api/tags", 2, 4),
-    ("/api/guestbook", 2, 4),
+    ("/api/v1/items", 2, 4),
+    ("/api/v1/search/suggestions?q=x", 3, 5),
+    ("/api/v1/items/1", 2, 6),
+    ("/api/v1/items/batch?id=1&id=2", 3, 7),
+    ("/api/v1/items/1/images", 1, 3),
+    ("/api/v1/tags", 2, 4),
+    ("/api/v1/guestbook/entries", 2, 4),
 ];
 
 /// Routes that keep one bucket whatever the switch: the feed and the related searches, burst 3 each.
-const UNTIERED: [&str; 2] = ["/api/rss", "/api/related?q=x"];
+const UNTIERED: [&str; 2] = ["/api/v1/items/feed", "/api/v1/search/related?q=x"];
 
 /// A stand-in for siteverify that counts the tokens it is asked about. "pass" passes for this form, "guestbook" for
 /// another and "in" for sign-in; "failing" is answered HTTP 500, "no-secret" as a wrong secret key is and "broken" as
@@ -138,6 +142,12 @@ fn offered() -> Refused {
     Refused { code: Some("verification_offered".into()), site_key: Some("0x-site".into()), retry_after: true }
 }
 
+/// A 429's problem: `rate_limited` is the plain refusal.
+fn refused(body: Value, retry_after: bool) -> Refused {
+    let text = |field: &str| body[field].as_str().map(str::to_owned);
+    Refused { code: text("code").filter(|c| c != "rate_limited"), site_key: text("site_key"), retry_after }
+}
+
 impl Site {
     /// How many requests to `path` from the visitor at `ip` (the address the front proxy appends), with `cookie` if
     /// any, pass before the first 429, and that refusal.
@@ -161,9 +171,7 @@ impl Site {
         let r = self.send(path, headers).await;
         assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS, "{path}");
         let wait = r.headers()["retry-after"].to_str().unwrap().parse().unwrap();
-        let body: Value = r.json().await.unwrap();
-        let text = |field: &str| body[field].as_str().map(str::to_owned);
-        (Refused { code: text("code"), site_key: text("site_key"), retry_after: true }, wait)
+        (refused(r.json().await.unwrap(), true), wait)
     }
 
     /// `count` with the request's headers as given.
@@ -176,29 +184,29 @@ impl Site {
             }
             let retry_after = r.headers().contains_key("retry-after");
             let body: Value = r.json().await.unwrap();
-            let text = |field: &str| body[field].as_str().map(str::to_owned);
-            assert_eq!(text("error").as_deref(), Some("Too many requests. Try again shortly."), "{path}");
-            return (passed, Refused { code: text("code"), site_key: text("site_key"), retry_after });
+            let message = body["title"].as_str();
+            assert_eq!(message, Some("Too many requests. Try again shortly."), "{path}");
+            return (passed, refused(body, retry_after));
         }
         panic!("{path} never refused");
     }
 
     /// The answer to a check with `token` from `ip`: status, code and the Set-Cookie header.
     async fn verify(&self, token: &str, ip: &str, site: Option<&str>) -> (StatusCode, Option<String>, Option<String>) {
-        let mut request = self.http.post(format!("{}/api/verify", self.base)).header("x-forwarded-for", ip).json(&json!({ "token": token }));
+        let mut request = self.http.post(format!("{}/api/v1/auth/verification", self.base)).header("x-forwarded-for", ip).json(&json!({ "token": token }));
         if let Some(site) = site {
             request = request.header("sec-fetch-site", site);
         }
         let r = request.send().await.unwrap();
         let (status, cookie) = (r.status(), r.headers().get("set-cookie").map(|v| v.to_str().unwrap().to_owned()));
-        let body: Value = r.json().await.unwrap();
+        let body: Value = r.json().await.unwrap_or(Value::Null);
         (status, body["code"].as_str().map(str::to_owned), cookie)
     }
 
     /// The session cookie that signing in as `a` from `ip` sets, with `token` as the widget's.
     async fn sign_in(&self, token: &str, ip: &str) -> String {
         let form = json!({ "login": "a", "password": PASSWORD, "token": token });
-        let r = self.http.post(format!("{}/api/account/login", self.base)).header("x-forwarded-for", ip).json(&form).send().await.unwrap();
+        let r = self.http.post(format!("{}/api/v1/auth/login", self.base)).header("x-forwarded-for", ip).json(&form).send().await.unwrap();
         assert_eq!(r.status(), StatusCode::OK, "{token}");
         r.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned()
     }
@@ -206,7 +214,7 @@ impl Site {
     /// A pass for `ip`, earned through the endpoint.
     async fn pass(&self, ip: &str) -> String {
         let (status, _, cookie) = self.verify("pass", ip, None).await;
-        assert_eq!(status, StatusCode::OK);
+        assert_eq!(status, StatusCode::NO_CONTENT);
         cookie.unwrap().split(';').next().unwrap().to_owned()
     }
 }
@@ -245,22 +253,29 @@ async fn without_a_pass_the_strict_bucket_refuses_and_offers_the_check(pool: PgP
         for (i, (path, strict, _)) in TIERED.into_iter().enumerate() {
             assert_eq!(site.count(path, &format!("203.0.113.{i}"), None).await, (strict, offered()), "{path}");
         }
-        for path in UNTIERED {
-            assert_eq!(site.count(path, "203.0.113.1", None).await, (3, PLAIN), "{path}");
+        for (i, path) in UNTIERED.into_iter().enumerate() {
+            assert_eq!(site.count(path, &format!("203.0.113.{}", 100 + i), None).await, (3, PLAIN), "{path}");
         }
     });
 }
 
-/// No shape of `/api/items` reaches an untiered bucket: exactly one id (ids that do not parse are dropped) is the item
-/// record's, strict burst 2 here; none, several, duplicates and more than 100 are the list's, strict burst 3. A
-/// refusal carries no Cache-Control, so neither a browser nor the CDN keeps it.
+/// No shape of an item read reaches an untiered bucket: exactly one id (ids that do not parse are dropped) is the item
+/// record's, strict burst 2 here; several, duplicates and more than 100 are the list's, strict burst 3. A refusal
+/// carries no Cache-Control, so neither a browser nor the CDN keeps it.
 #[sqlx::test(migrations = "../core/migrations")]
 #[ignore = "requires PostgreSQL with pgvector"]
 async fn every_shape_of_the_item_read_is_tiered(pool: PgPool) {
     multi_thread(pool, |pool| async move {
         let site = site(&pool, strict()).await;
-        let many = format!("/api/items?ids={}", (1..=101).map(|i| i.to_string()).collect::<Vec<_>>().join(","));
-        let shapes = [("/api/items?ids=", 3), ("/api/items?ids=1", 2), ("/api/items?ids=1,x", 2), ("/api/items?ids=1,1", 3), ("/api/items?ids=1+2", 3), (&*many, 3)];
+        let many = format!("/api/v1/items/batch?{}", (1..=101).map(|i| format!("id={i}")).collect::<Vec<_>>().join("&"));
+        let shapes = [
+            ("/api/v1/items/1", 2),
+            ("/api/v1/items/batch?id=1", 2),
+            ("/api/v1/items/batch?id=1&id=x", 2),
+            ("/api/v1/items/batch?id=1&id=1", 3),
+            ("/api/v1/items/batch?id=1&id=2", 3),
+            (&*many, 3),
+        ];
         for (i, (path, burst)) in shapes.into_iter().enumerate() {
             let ip = format!("192.0.2.{i}");
             assert_eq!(site.count(path, &ip, None).await, (burst, offered()), "{path}");
@@ -291,30 +306,29 @@ fn record_limits() -> Limits {
 async fn without_a_pass_requests_pay_their_records(pool: PgPool) {
     multi_thread(pool, |pool| async move {
         let site = site_with(&pool, strict(), record_limits()).await;
-        let ids = |n: usize| format!("/api/items?ids={}", (1..=n).map(|i| i.to_string()).collect::<Vec<_>>().join(","));
+        let ids = |n: usize| format!("/api/v1/items/batch?{}", (1..=n).map(|i| format!("id={i}")).collect::<Vec<_>>().join("&"));
         // pages of 100 records: two fit in 250, the third is refused at the records, and waits until 100 are back
         // (the 50 left refill at 0.001 a second here); pages of 50: five
-        assert_eq!(site.count("/api/search?pageSize=100", "198.51.100.1", None).await, (2, offered()));
-        assert_eq!(site.refusal("/api/search?pageSize=100", &[("x-forwarded-for", "198.51.100.1")]).await, (offered(), 50_000));
-        // no ids pay no records: the request still passes with the records spent
-        assert_eq!(site.send("/api/items?ids=", &[("x-forwarded-for", "198.51.100.1")]).await.status(), StatusCode::OK);
-        assert_eq!(site.count("/api/search?pageSize=50", "198.51.100.2", None).await, (5, offered()));
-        // a page of one record: the strict request bucket refuses first, after its 8
-        assert_eq!(site.count("/api/search?pageSize=1", "198.51.100.3", None).await, (8, offered()));
+        assert_eq!(site.count("/api/v1/items?per_page=100", "198.51.100.1", None).await, (2, offered()));
+        assert_eq!(site.refusal("/api/v1/items?per_page=100", &[("x-forwarded-for", "198.51.100.1")]).await, (offered(), 50_000));
+        assert_eq!(site.count("/api/v1/items?per_page=50", "198.51.100.2", None).await, (5, offered()));
+        // a page of one record, or a head of 10 out of a page of 100: the strict request bucket refuses first, after
+        // its 8
+        assert_eq!(site.count("/api/v1/items?per_page=1", "198.51.100.3", None).await, (8, offered()));
+        assert_eq!(site.count("/api/v1/items?per_page=100&head=10", "198.51.100.11", None).await, (8, offered()));
         // one budget for both routes: after a search of 100 and a read of 100 ids, the next 100 ids are refused
         let at = |ip: &'static str| [("x-forwarded-for", ip)];
-        assert_eq!(site.send("/api/search?pageSize=100", &at("198.51.100.4")).await.status(), StatusCode::OK);
+        assert_eq!(site.send("/api/v1/items?per_page=100", &at("198.51.100.4")).await.status(), StatusCode::OK);
         assert_eq!(site.send(&ids(100), &at("198.51.100.4")).await.status(), StatusCode::OK);
         assert_eq!(site.refusal(&ids(100), &at("198.51.100.4")).await.0, offered());
-        // each id counts as asked, duplicates included; no ids pay a request token and no records
-        assert_eq!(site.count(&format!("/api/items?ids={}", vec!["1"; 100].join(",")), "198.51.100.5", None).await, (2, offered()));
-        assert_eq!(site.count("/api/items?ids=", "198.51.100.6", None).await, (8, offered()));
+        // each id counts as asked, duplicates included
+        assert_eq!(site.count(&format!("/api/v1/items/batch?{}", vec!["id=1"; 100].join("&")), "198.51.100.5", None).await, (2, offered()));
         // a pass pays no records: today's 12 requests of 100 each
         let pass = site.pass("198.51.100.7").await;
-        assert_eq!(site.count("/api/search?pageSize=100", "198.51.100.7", Some(&pass)).await, (12, PLAIN));
+        assert_eq!(site.count("/api/v1/items?per_page=100", "198.51.100.7", Some(&pass)).await, (12, PLAIN));
         // nor does anyone with the switch off
         let off = site_with(&pool, json!({}), record_limits()).await;
-        assert_eq!(off.count("/api/search?pageSize=100", "198.51.100.8", None).await, (12, PLAIN));
+        assert_eq!(off.count("/api/v1/items?per_page=100", "198.51.100.8", None).await, (12, PLAIN));
         assert_eq!(off.count(&ids(100), "198.51.100.9", None).await, (12, PLAIN));
     });
 }
@@ -328,16 +342,16 @@ async fn a_feed_shares_the_record_budget_and_offers_no_check(pool: PgPool) {
     multi_thread(pool, |pool| async move {
         let site = site_with(&pool, strict(), record_limits()).await;
         // five feeds of 50 fill the 250; the sixth is refused, plain
-        assert_eq!(site.count("/api/rss", "198.51.100.20", None).await, (5, PLAIN));
+        assert_eq!(site.count("/api/v1/items/feed", "198.51.100.20", None).await, (5, PLAIN));
         // a search of 100 from the same address leaves room for three feeds
         let at = [("x-forwarded-for", "198.51.100.21")];
-        assert_eq!(site.send("/api/search?pageSize=100", &at).await.status(), StatusCode::OK);
-        assert_eq!(site.count("/api/rss", "198.51.100.21", None).await, (3, PLAIN));
+        assert_eq!(site.send("/api/v1/items?per_page=100", &at).await.status(), StatusCode::OK);
+        assert_eq!(site.count("/api/v1/items/feed", "198.51.100.21", None).await, (3, PLAIN));
         // a pass, or the switch off: the feed's own 8
         let pass = site.pass("198.51.100.22").await;
-        assert_eq!(site.count("/api/rss", "198.51.100.22", Some(&pass)).await, (8, PLAIN));
+        assert_eq!(site.count("/api/v1/items/feed", "198.51.100.22", Some(&pass)).await, (8, PLAIN));
         let off = site_with(&pool, json!({}), record_limits()).await;
-        assert_eq!(off.count("/api/rss", "198.51.100.23", None).await, (8, PLAIN));
+        assert_eq!(off.count("/api/v1/items/feed", "198.51.100.23", None).await, (8, PLAIN));
     });
 }
 
@@ -354,7 +368,7 @@ async fn a_feed_reads_no_session(pool: PgPool) {
             .unwrap();
         let site = site_with(&pool, checked_sign_in(), record_limits()).await;
         let session = site.sign_in("in", "198.51.100.30").await;
-        assert_eq!(site.count("/api/rss", "198.51.100.31", Some(&session)).await, (5, PLAIN));
+        assert_eq!(site.count("/api/v1/items/feed", "198.51.100.31", Some(&session)).await, (5, PLAIN));
     });
 }
 
@@ -366,7 +380,7 @@ async fn a_pass_gives_todays_numbers_and_never_more(pool: PgPool) {
     multi_thread(pool, |pool| async move {
         let site = site(&pool, strict()).await;
         let (status, code, cookie) = site.verify("pass", "203.0.113.5", None).await;
-        assert_eq!((status, code), (StatusCode::OK, None));
+        assert_eq!((status, code), (StatusCode::NO_CONTENT, None));
         let cookie = cookie.unwrap();
         for attribute in ["; Path=/;", "; HttpOnly", "; SameSite=Lax", "; Max-Age=600"] {
             assert!(cookie.contains(attribute), "{cookie}");
@@ -379,16 +393,17 @@ async fn a_pass_gives_todays_numbers_and_never_more(pool: PgPool) {
 
         // another address of the same /24, with other cookies around the pass
         let around = format!("session=x; {pass}; settings=y");
-        assert_eq!(site.count("/api/search", "203.0.113.200", Some(&around)).await, (4, PLAIN));
+        assert_eq!(site.count("/api/v1/items", "203.0.113.200", Some(&around)).await, (4, PLAIN));
         // an IPv6 pass covers its /64
         let v6 = site.pass("2001:db8:1:2::5").await;
-        assert_eq!(site.count("/api/tags", "2001:db8:1:2:ffff::1", Some(&v6)).await, (4, PLAIN));
+        assert_eq!(site.count("/api/v1/tags", "2001:db8:1:2:ffff::1", Some(&v6)).await, (4, PLAIN));
 
         // without a pass first: the strict bucket's two count against the four of today's
         let ip = "198.51.100.7";
-        assert_eq!(site.count("/api/search", ip, None).await, (2, offered()));
+        assert_eq!(site.count("/api/v1/items", ip, None).await, (2, offered()));
         let pass = site.pass(ip).await;
-        assert_eq!(site.count("/api/search", ip, Some(&pass)).await, (2, PLAIN));
+        assert_eq!(site.count("/api/v1/items", ip, Some(&pass)).await, (2, PLAIN));
+
     });
 }
 
@@ -438,16 +453,16 @@ async fn a_session_counts_only_if_its_sign_in_passed_the_check(pool: PgPool) {
             assert_eq!(site.count(path, &format!("203.0.113.{i}"), Some(live)).await, (base, offered()), "{path}");
         }
         let passed = site.sign_in("in", "198.51.100.30").await;
-        assert_eq!(site.count("/api/search", "203.0.113.19", Some(&passed)).await, (4, offered()));
+        assert_eq!(site.count("/api/v1/items", "203.0.113.19", Some(&passed)).await, (4, offered()));
         let unjudged = site.sign_in("failing", "198.51.100.31").await;
         for (n, cookie) in [&*unjudged, "session=tok-before", "session=tok-old", "session=tok-none"].into_iter().enumerate() {
-            assert_eq!(site.count("/api/search", &format!("203.0.113.{}", 20 + n), Some(cookie)).await, (2, offered()), "{cookie}");
+            assert_eq!(site.count("/api/v1/items", &format!("203.0.113.{}", 20 + n), Some(cookie)).await, (2, offered()), "{cookie}");
         }
 
         let site = self::site(&pool, strict()).await;
-        assert_eq!(site.count("/api/search", "198.51.100.1", Some(live)).await, (2, offered()));
+        assert_eq!(site.count("/api/v1/items", "198.51.100.1", Some(live)).await, (2, offered()));
         let pass = site.pass("198.51.100.2").await;
-        assert_eq!(site.count("/api/search", "198.51.100.2", Some(&format!("{live}; {pass}"))).await, (4, PLAIN));
+        assert_eq!(site.count("/api/v1/items", "198.51.100.2", Some(&format!("{live}; {pass}"))).await, (4, PLAIN));
     });
 }
 
@@ -464,15 +479,15 @@ async fn a_session_cookie_costs_reads_only_within_todays_numbers(pool: PgPool) {
         let made_up = [("x-forwarded-for", "203.0.113.40"), ("cookie", "session=tok-none")];
         // today's bucket (4) counts the 2 the strict bucket admits and the next 2 strict refusals; each of these reads
         // the session, finds none, and gets the strict bucket's wait
-        assert_eq!(site.count_with("/api/search", &made_up).await, (2, offered()));
-        let (refused, wait) = site.refusal("/api/search", &made_up).await;
+        assert_eq!(site.count_with("/api/v1/items", &made_up).await, (2, offered()));
+        let (refused, wait) = site.refusal("/api/v1/items", &made_up).await;
         assert!(refused == offered() && wait < 2_000, "{refused:?} {wait}");
         // without a cookie the strict refusal draws from nothing, however often it is asked
         for _ in 0..6 {
-            assert_eq!(site.count("/api/search", "203.0.113.41", None).await.1, offered());
+            assert_eq!(site.count("/api/v1/items", "203.0.113.41", None).await.1, offered());
         }
         // today's bucket now refuses before any read, still offering the check, with its own longer wait
-        let (refused, wait) = site.refusal("/api/search", &made_up).await;
+        let (refused, wait) = site.refusal("/api/v1/items", &made_up).await;
         assert!(refused == offered() && wait > 5_000, "{refused:?} {wait}");
     });
 }
@@ -483,10 +498,10 @@ async fn a_session_cookie_costs_reads_only_within_todays_numbers(pool: PgPool) {
 async fn a_session_that_cannot_be_read_counts_as_none(pool: PgPool) {
     multi_thread(pool, |pool| async move {
         let site = site(&pool, checked_sign_in()).await;
-        assert_eq!(site.count("/api/search", "203.0.113.1", None).await, (2, offered()));
+        assert_eq!(site.count("/api/v1/items", "203.0.113.1", None).await, (2, offered()));
         // the settings are already read, so the session lookup is the first read after this
         site.state.pool.close().await;
-        assert_eq!(site.count("/api/search", "203.0.113.1", Some("session=tok-any")).await, (0, offered()));
+        assert_eq!(site.count("/api/v1/items", "203.0.113.1", Some("session=tok-any")).await, (0, offered()));
     });
 }
 
@@ -502,7 +517,7 @@ async fn the_sites_own_server_is_never_limited(pool: PgPool) {
             let site = site(&pool, settings.clone()).await;
             // web's own reads carry no visitor's headers; a hop list of internal addresses is still web's
             for headers in [&[][..], &[("x-forwarded-for", "10.0.0.5, 172.18.0.3")][..]] {
-                for path in ["/api/tags", "/api/search", "/api/rss", "/api/items?ids=1+2"] {
+                for path in ["/api/v1/tags", "/api/v1/items", "/api/v1/items/feed", "/api/v1/items/batch?id=1&id=2"] {
                     for _ in 0..20 {
                         let r = site.send(path, headers).await;
                         assert_ne!(r.status(), StatusCode::TOO_MANY_REQUESTS, "{settings} {path} {headers:?}");
@@ -519,12 +534,12 @@ async fn the_sites_own_server_is_never_limited(pool: PgPool) {
         let as_refs = |h: &[(&'static str, String); 3]| h.iter().map(|(k, v)| (*k, v.clone())).collect::<Vec<_>>();
         let headers = as_refs(&spoofed("203.0.113.9"));
         let headers: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        assert_eq!(site.count_with("/api/palette?q=x", &headers).await, (3, offered()));
-        assert_eq!(site.count_with("/api/rss", &headers).await, (3, PLAIN));
+        assert_eq!(site.count_with("/api/v1/search/suggestions?q=x", &headers).await, (3, offered()));
+        assert_eq!(site.count_with("/api/v1/items/feed", &headers).await, (3, PLAIN));
         // a public address in its IPv4-mapped IPv6 form is that public address
         let mapped = as_refs(&spoofed("::ffff:198.51.100.9"));
         let mapped: Vec<(&str, &str)> = mapped.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        assert_eq!(site.count_with("/api/tags", &mapped).await, (2, offered()));
+        assert_eq!(site.count_with("/api/v1/tags", &mapped).await, (2, offered()));
     });
 }
 
@@ -536,13 +551,13 @@ async fn a_visitor_cannot_pass_as_the_server(pool: PgPool) {
     multi_thread(pool, |pool| async move {
         let site = site(&pool, strict()).await;
         let behind_nginx = [("x-forwarded-for", "é, 203.0.113.9"), ("x-real-ip", "8.8.4.4")];
-        assert_eq!(site.count_with("/api/search", &behind_nginx).await, (2, offered()));
-        assert_eq!(site.count_with("/api/rss", &behind_nginx).await, (3, PLAIN));
+        assert_eq!(site.count_with("/api/v1/items", &behind_nginx).await, (2, offered()));
+        assert_eq!(site.count_with("/api/v1/items/feed", &behind_nginx).await, (3, PLAIN));
         // the same visitor, its address written with a port
-        assert_eq!(site.count_with("/api/search", &[("x-forwarded-for", "203.0.113.9:1234")]).await, (0, offered()));
+        assert_eq!(site.count_with("/api/v1/items", &[("x-forwarded-for", "203.0.113.9:1234")]).await, (0, offered()));
         // nothing usable: the one shared bucket
-        assert_eq!(site.count_with("/api/tags", &[("x-forwarded-for", "é")]).await, (2, offered()));
-        assert_eq!(site.count_with("/api/guestbook", &[("x-forwarded-for", "garbage, 10.0.0.1")]).await, (0, offered()));
+        assert_eq!(site.count_with("/api/v1/tags", &[("x-forwarded-for", "é")]).await, (2, offered()));
+        assert_eq!(site.count_with("/api/v1/guestbook/entries", &[("x-forwarded-for", "garbage, 10.0.0.1")]).await, (0, offered()));
         // the check's own limit holds too, and siteverify is asked no more than it allows
         for _ in 0..3 {
             assert_eq!(site.verify("nope", "é, 198.51.100.50", None).await.0, StatusCode::FORBIDDEN);
@@ -600,15 +615,15 @@ async fn a_bad_pass_counts_as_none(pool: PgPool) {
         ];
         for (n, value) in bad.iter().enumerate() {
             let cookie = format!("pass={value}");
-            assert_eq!(site.count("/api/search", &format!("203.0.113.{}", 10 + n), Some(&cookie)).await, (2, offered()), "{value}");
+            assert_eq!(site.count("/api/v1/items", &format!("203.0.113.{}", 10 + n), Some(&cookie)).await, (2, offered()), "{value}");
         }
         // a good pass, from an address outside its range
-        assert_eq!(site.count("/api/search", "203.0.114.5", Some(&format!("pass={good}"))).await, (2, offered()));
-        assert_eq!(site.count("/api/search", "203.0.113.5", Some(&format!("pass={good}"))).await, (4, PLAIN));
+        assert_eq!(site.count("/api/v1/items", "203.0.114.5", Some(&format!("pass={good}"))).await, (2, offered()));
+        assert_eq!(site.count("/api/v1/items", "203.0.113.5", Some(&format!("pass={good}"))).await, (4, PLAIN));
     });
 }
 
-/// What `/api/verify` gives for each answer siteverify can make, its own limit, and the cross-site guard.
+/// What `POST /api/v1/auth/verification` gives for each answer siteverify can make, its own limit, and the cross-site guard.
 #[sqlx::test(migrations = "../core/migrations")]
 #[ignore = "requires PostgreSQL with pgvector"]
 async fn only_a_passed_check_earns_a_pass(pool: PgPool) {
@@ -624,7 +639,7 @@ async fn only_a_passed_check_earns_a_pass(pool: PgPool) {
             let ip = format!("198.51.100.{n}");
             assert_eq!(&site.verify(token, &ip, None).await, answer, "{token}");
             // no pass: still the strict bucket
-            assert_eq!(site.count("/api/search", &ip, None).await, (2, offered()), "{token}");
+            assert_eq!(site.count("/api/v1/items", &ip, None).await, (2, offered()), "{token}");
         }
         assert_eq!(site.asked.load(Ordering::SeqCst), 6);
 
@@ -639,7 +654,7 @@ async fn only_a_passed_check_earns_a_pass(pool: PgPool) {
             assert_eq!(site.verify("nope", "198.51.100.30", None).await, refused);
         }
         let (status, code, cookie) = site.verify("pass", "198.51.100.30", None).await;
-        assert_eq!((status, code, cookie), (StatusCode::TOO_MANY_REQUESTS, None, None));
+        assert_eq!((status, code, cookie), (StatusCode::TOO_MANY_REQUESTS, Some("rate_limited".into()), None));
         assert_eq!(site.asked.load(Ordering::SeqCst), 9);
 
         // siteverify not reached at all
@@ -648,7 +663,7 @@ async fn only_a_passed_check_earns_a_pass(pool: PgPool) {
         drop(closed);
         let s = Arc::try_unwrap(account::test_state(pool.clone())).ok().unwrap();
         let s = Arc::new(AppState { siteverify_url: unreachable, ..s });
-        let r = verify(State(s), ClientIp("198.51.100.40".parse().unwrap()), Json(Verify { token: "pass".into() })).await;
+        let r = crate::v1::account::verify(State(s), ClientIp("198.51.100.40".parse().unwrap()), Json(Verify { token: "pass".into() })).await;
         let r = r.into_response();
         assert_eq!(r.status(), axum::http::StatusCode::SERVICE_UNAVAILABLE);
         assert!(!r.headers().contains_key(header::SET_COOKIE));

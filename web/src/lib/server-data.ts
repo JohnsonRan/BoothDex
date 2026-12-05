@@ -5,10 +5,11 @@ import { cacheLife } from "next/cache";
 import { cookies, headers } from "next/headers";
 import type { PassOffer } from "./api";
 import type {
+  Facets,
+  ItemPage,
   ItemResponse,
   RelatedResponse,
   RelatedSearch,
-  SearchResponse,
 } from "./api-types";
 import { ASTRYX_GAPS } from "./astryx-gaps";
 import {
@@ -17,6 +18,7 @@ import {
   type Filters,
   filtersToQuery,
   imgUrl,
+  searchPath,
   searchQuery,
   tagName,
 } from "./catalog";
@@ -33,15 +35,23 @@ const API_ORIGIN = process.env.API_ORIGIN ?? "http://127.0.0.1:3000";
 export const PAGE_SIZE = 24;
 /** How long the rate service may take before prices fall back to yen (the results wait for the rates). */
 const RATES_TIMEOUT_MS = 2000;
-/** How long the related searches may take before the results show without them: /api/related answers within 20 ms
+/** How long the related searches may take before the results show without them: /search/related answers within 20 ms
  *  at p99 under load, but waits up to 2 s for a search permit while the API is busy. */
 const RELATED_TIMEOUT_MS = 300;
 
-async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
+async function getResponse(path: string, init?: RequestInit) {
   const res = await fetch(`${API_ORIGIN}${path}`, init);
   if (!res.ok) throw new Error(`${path}: ${res.status}`, { cause: res });
-  return res.json() as Promise<T>;
+  return res;
 }
+
+async function getJson<T>(path: string, init?: RequestInit): Promise<T> {
+  return (await getResponse(path, init)).json() as Promise<T>;
+}
+
+/** The API's own time for a search, from its `Server-Timing` total; 0 when it names none. */
+export const serverMs = (timing: string | null) =>
+  Number(timing?.match(/(?:^|,)\s*total;dur=([\d.]+)/)?.[1] ?? 0);
 
 /** The visitor's settings (cookie, else Accept-Language), so the first HTML is already in their language. */
 export async function readSettings(): Promise<Settings> {
@@ -72,12 +82,19 @@ export async function readRailWidth(): Promise<number> {
   return parseRailWidth((await cookies()).get(RAIL_COOKIE)?.value);
 }
 
-/** "unauthorized": /api/search?v=favourites asked for a session (401); "starting": the API is still loading after a
+/** "unauthorized": a personal view asked for a session (401); "starting": the API is still loading after a
  *  restart (503) or unreachable; "error": it is up but failed, or, with `limited`, refused the visitor by a rate
  *  limit; with `offer` too, the stricter one, which a passed check lifts. */
 export type SearchOutcome =
-  /** `ms`: this server's request, the API's time included (the search trace's total) */
-  | { state: "ok"; result: SearchResponse; ms: number }
+  /** `ms`: this server's requests, the API's time included; `serverMs`: the API's time for the page (the search
+   *  trace's total) */
+  | {
+      state: "ok";
+      result: ItemPage;
+      facets: Facets;
+      ms: number;
+      serverMs: number;
+    }
   | { state: "unauthorized" }
   | { state: "starting" | "error"; offer?: PassOffer; limited?: boolean };
 
@@ -117,7 +134,7 @@ export function visitorHeaders(from: Headers): Record<string, string> {
   );
 }
 
-/** Maps an API error from /api/search into a SearchOutcome (`401` asks to sign in, `429` offers a pass). */
+/** Maps an API error from a search into a SearchOutcome (`401` asks to sign in, `429` offers a pass). */
 export async function searchFailure(
   e: unknown,
   ready: () => Promise<boolean> = apiReady,
@@ -132,10 +149,10 @@ export async function searchFailure(
 }
 
 /**
- * One page of card-sized results. Sent with the visitor's headers: the favourites view belongs to the session.
- * `noSemantic` keeps later pages of a search that went without meaning-based matches on the same result set.
- * `without`: groups of filter parameter names; a search that finds nothing also counts what it finds without each
- * (`widerCounts`), in the same request.
+ * One page of card-sized results and the search's facet counts, two requests side by side. Sent with the visitor's
+ * headers: the personal views belong to the session. `noSemantic` keeps later pages of a search that went without
+ * meaning-based matches on the same result set. `without`: groups of filter parameter names; a search that finds
+ * nothing also counts what it finds without each (`wider_counts`).
  */
 export async function searchItems(
   filters: Filters,
@@ -145,19 +162,33 @@ export async function searchItems(
 ): Promise<SearchOutcome> {
   const forwarded = visitorHeaders(await headers());
   const start = performance.now();
+  const query = `${searchQuery(filters, page, PAGE_SIZE)}${noSemantic ? "&semantic=false" : ""}`;
+  const wider = without.map(
+    (g) => `&without=${encodeURIComponent(g.join(","))}`,
+  );
+  const init = { cache: "no-store", headers: forwarded } as const;
   try {
-    const result = await getJson<SearchResponse>(
-      `/api/search?${searchQuery(filters, page, PAGE_SIZE)}&fields=card${noSemantic ? "&sem=0" : ""}${without.length ? `&without=${without.map((g) => g.join(",")).join("+")}` : ""}`,
-      { cache: "no-store", headers: forwarded },
-    );
-    return { state: "ok", result, ms: performance.now() - start };
+    const [res, facets] = await Promise.all([
+      getResponse(`${searchPath(filters)}?${query}`, init),
+      getJson<Facets>(
+        `${searchPath(filters)}/facets?${query}${wider.join("")}`,
+        init,
+      ),
+    ]);
+    return {
+      state: "ok",
+      result: (await res.json()) as ItemPage,
+      facets,
+      ms: performance.now() - start,
+      serverMs: serverMs(res.headers.get("server-timing")),
+    };
   } catch (e) {
     return searchFailure(e);
   }
 }
 
 /**
- * Related searches for the search `filters` describe (`/api/related`), which reads only an embedding a search already
+ * Related searches for the search `filters` describe (`/search/related`), which reads only an embedding a search already
  * stored for the query. Asked when the search matched by meaning (`semantic: "used"`), which stored it, and when it
  * found nothing, where other words help most and an earlier search may have stored it; not when the search had no
  * query or no embedding provider (`semantic: "off"`). Any failure, a rate limit or a late answer included, gives none:
@@ -169,18 +200,20 @@ export async function relatedSearches(
   forwarded: Record<string, string>,
   ui: string,
 ): Promise<RelatedSearch[]> {
-  if (filters.view === "for-you") return [];
+  // version 1's related searches read the catalogue only: in a personal view they would offer searches that find
+  // none of its items
+  if (filters.view === "for-you" || filters.view === "favourites") return [];
   const o = await outcome;
   if (o.state !== "ok") return [];
-  const { count, semantic } = o.result;
+  const { total, semantic } = o.result;
   if (
     semantic !== "used" &&
-    (count > 0 || semantic === "off" || semantic === "pending")
+    (total > 0 || semantic === "off" || semantic === "pending")
   )
     return [];
   try {
     const { searches } = await getJson<RelatedResponse>(
-      `/api/related?${filtersToQuery(filters)}&hl=${ui}`,
+      `/api/v1/search/related?${filtersToQuery(filters)}&lang=${ui}`,
       {
         cache: "no-store",
         headers: forwarded,
@@ -200,11 +233,11 @@ export async function relatedSearches(
  */
 export async function itemHero(id: number): Promise<string | null> {
   try {
-    const { items } = await getJson<{ items: ItemResponse[] }>(
-      `/api/items?ids=${id}`,
-      { cache: "no-store", headers: visitorHeaders(await headers()) },
-    );
-    return (items[0] && imgUrl(items[0], 0, "orig")) || null;
+    const item = await getJson<ItemResponse>(`/api/v1/items/${id}`, {
+      cache: "no-store",
+      headers: visitorHeaders(await headers()),
+    });
+    return imgUrl(item, 0, "orig") || null;
   } catch {
     return null;
   }
@@ -214,14 +247,14 @@ export async function itemHero(id: number): Promise<string | null> {
 export async function listAvatars(): Promise<Avatar[]> {
   "use cache";
   cacheLife("minutes");
-  return (await getJson<{ items: Avatar[] }>("/api/avatars?limit=60")).items;
+  return (await getJson<{ items: Avatar[] }>("/api/v1/avatars?per_page=60"))
+    .items;
 }
 
 export async function listCategories(): Promise<Category[]> {
   "use cache";
   cacheLife("hours");
-  return (await getJson<{ categories: Category[] }>("/api/categories"))
-    .categories;
+  return (await getJson<{ items: Category[] }>("/api/v1/categories")).items;
 }
 
 type SmartTag = { name: string; display: string; display_zh?: string | null };
@@ -231,7 +264,7 @@ async function smartTag(name: string): Promise<SmartTag | null> {
   "use cache";
   cacheLife("hours");
   const { items } = await getJson<{ items: SmartTag[] }>(
-    `/api/tags?q=${encodeURIComponent(name)}&limit=100`,
+    `/api/v1/tags?q=${encodeURIComponent(name)}&per_page=100`,
   );
   return items.find((x) => x.name === name) ?? null;
 }

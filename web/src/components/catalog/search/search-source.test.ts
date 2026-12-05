@@ -34,7 +34,7 @@ test("an empty field offers the recent searches, then a row that clears them", a
   ]);
 });
 
-test("typed text asks /api/palette with the adult setting and groups its answer", async () => {
+test("typed text asks for suggestions with the adult setting and groups its answer", async () => {
   let asked = "";
   globalThis.fetch = (async (url: string) => {
     asked = url;
@@ -42,14 +42,16 @@ test("typed text asks /api/palette with the adult setting and groups its answer"
       items: [
         { id: 7, title: "Coat", price_jpy: 0, smart_price: null, image: null },
       ],
-      itemCount: 1234,
+      item_count: 1234,
       avatars: [{ slug: "manuka", en: "Manuka", ja: "マヌカ", item_count: 5 }],
-      authors: [{ name: "Shop", image_url: null, item_count: 2 }],
+      shops: [{ name: "Shop", image_url: null, item_count: 2 }],
       tags: [{ name: "dress", display: "ドレス", item_count: 9 }],
     });
   }) as unknown as typeof fetch;
   const rows = await source().search(" dress ");
-  expect(asked).toEndWith("/api/palette?q=dress&adult=safe");
+  expect(asked).toEndWith(
+    "/api/v1/search/suggestions?q=dress&content_rating=safe",
+  );
   expect(
     rows.map((r) => [
       r.auxiliaryData?.group,

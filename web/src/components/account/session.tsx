@@ -1,6 +1,6 @@
 "use client";
-// The visitor's session on every route, as master's use-account.ts: who is signed in, their favourites and the
-// items they opened (in the account when signed in, else in this browser). The frame provides it
+// The visitor's session on every route, as master's use-account.ts: who is signed in, their favourites, and the
+// items they opened and the avatars they own (in the account when signed in, else in this browser). The frame provides it
 // (site-frame.tsx); the account button, the favourite buttons, the viewed marks and the recent view read it.
 // Notices are the site's toasts (components/toasts.tsx), whose code loads with the first one.
 
@@ -18,8 +18,16 @@ import {
 import { useUi } from "@/components/providers";
 import { useToast } from "@/components/toasts";
 import { ApiError, api, fetchAccount } from "@/lib/api";
+import { parseFilters } from "@/lib/catalog";
 import { Lazy, lazySurface } from "@/lib/lazy";
 import type { MessageKey } from "@/lib/messages";
+import {
+  accountOwned,
+  clearOwned,
+  ownedNow,
+  picksOwned,
+  setOwnedAccount,
+} from "@/lib/owned-avatars";
 import { accountPatch, setPreferenceSync } from "@/lib/preferences";
 import { keepSessionHint, SIGNED_IN } from "@/lib/session-hint";
 import {
@@ -116,6 +124,7 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
     setPreferenceSync(false);
     if (!user) {
       openedDuringLoad.current = null;
+      setOwnedAccount(null);
       return;
     }
     // the account's settings replace this browser's; changes from now on are sent back
@@ -125,19 +134,23 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
     // what this browser opened while signed out moves into the account
     const local = loadViewed();
     if (local.length)
-      await api("/api/account/views", {
+      await api("/api/v1/me/views", {
         method: "POST",
         json: { views: local.map(([id, at]) => ({ id, at })) },
         priority: "low",
       })
         .then(() => saveViewed([]))
         .catch(() => {});
-    const [views, favourites] = await Promise.all(
-      ["/api/account/views", "/api/account/favourites"].map((path) =>
-        api<{ ids: number[] }>(path).catch(() => ({ ids: [] as number[] })),
-      ),
-    );
+    const ids = (path: string) =>
+      api<{ ids: number[] }>(path).catch(() => ({ ids: [] as number[] }));
+    const [views, favourites, owned] = await Promise.all([
+      ids("/api/v1/me/views"),
+      ids("/api/v1/me/favorites/ids"),
+      // an account that cannot be read stays unread (undefined), so no change overwrites it
+      accountOwned().catch(() => undefined),
+    ]);
     if (gen !== loads.current) return;
+    setOwnedAccount(owned);
     const opened = openedDuringLoad.current ?? [];
     openedDuringLoad.current = null;
     startTransition(() => {
@@ -159,7 +172,7 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
         return next;
       };
       setFavs((s) => set(s, on));
-      api(`/api/account/favourites/${id}`, {
+      api(`/api/v1/me/favorites/${id}`, {
         method: on ? "PUT" : "DELETE",
       }).catch((e) => {
         setFavs((s) => set(s, !on));
@@ -210,11 +223,18 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
       reload,
       openSignIn,
       signOut: async () => {
-        await api("/api/account/logout", { method: "POST" }).catch(() => {});
+        const owned = ownedNow() ?? [];
+        await api("/api/v1/auth/logout", { method: "POST" }).catch(() => {});
+        clearOwned(owned);
         await load();
-        // the favourites and for-you views belong to the account
-        const v = new URLSearchParams(location.search).get("v");
-        if (v === "favourites" || v === "for-you") router.replace("/");
+        // the favourites and for-you views belong to the account, and so does a filter by all its avatars
+        const { view, avatar } = parseFilters(location.search);
+        if (
+          view === "favourites" ||
+          view === "for-you" ||
+          picksOwned(avatar, owned)
+        )
+          router.replace("/");
         else router.refresh();
       },
       toggleFav: (id) => {
@@ -231,7 +251,7 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
           const now = Date.now();
           if (sendView(lastSent.current, id, now)) {
             lastSent.current = { id, at: now };
-            api("/api/account/views", {
+            api("/api/v1/me/views", {
               method: "POST",
               json: { views: [{ id }] },
               priority: "low",
@@ -243,7 +263,7 @@ export function AccountProvider({ children }: { children: React.ReactNode }) {
       },
       clearViewed: async () => {
         try {
-          if (me) await api("/api/account/views", { method: "DELETE" });
+          if (me) await api("/api/v1/me/views", { method: "DELETE" });
           else saveViewed([]);
           setViewed([]);
         } catch {

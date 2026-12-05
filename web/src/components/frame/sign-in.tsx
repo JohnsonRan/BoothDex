@@ -145,7 +145,7 @@ export function SignInDialog({
   const ask = () => {
     const open = opens.current;
     const p = askRegistration(() =>
-      api<Registration>("/api/account/registration"),
+      api<Registration>("/api/v1/auth/registration"),
     );
     answer.current = p;
     p.then((a) => opens.current === open && apply(a));
@@ -205,7 +205,7 @@ export function SignInDialog({
       if (!attempt.enterPost()) return;
       try {
         await api(
-          mode === "login" ? "/api/account/login" : "/api/account/register",
+          mode === "login" ? "/api/v1/auth/login" : "/api/v1/auth/register",
           {
             method: "POST",
             json: {

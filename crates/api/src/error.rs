@@ -9,6 +9,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
 use crate::limit::RateLimited;
+use crate::v1::problem::Problem;
 
 /// Every refusal the API answers with. Its name in snake_case is the `code` of the error body, which the site
 /// words in the visitor's language (web/src/lib/messages.ts, web/src/components/admin/messages.ts): the generated
@@ -37,8 +38,13 @@ pub(crate) enum Refusal {
     /// answered with the reason `account::profile::validate_preferences` gives
     BadPreferences,
     UnknownItem,
+    /// an avatar the catalogue does not list
+    UnknownAvatar,
+    /// a request the API reads but refuses as a whole; the message says why
+    BadRequest,
     BadSavedSearch,
     SavedSearchLimit,
+    UnknownSavedSearch,
     NoSuchUser,
     AdminCannotBeDisabled,
     NoSuchJob,
@@ -91,8 +97,11 @@ impl Refusal {
             Self::AdminCannotDelete => (S::CONFLICT, "Admins can't delete their account."),
             Self::BadPreferences => (S::BAD_REQUEST, "Invalid preferences."),
             Self::UnknownItem => (S::NOT_FOUND, "Unknown item."),
+            Self::UnknownAvatar => (S::BAD_REQUEST, "Unknown avatar."),
+            Self::BadRequest => (S::BAD_REQUEST, "Invalid request."),
             Self::BadSavedSearch => (S::BAD_REQUEST, "Invalid name or query."),
             Self::SavedSearchLimit => (S::CONFLICT, "Saved search limit reached."),
+            Self::UnknownSavedSearch => (S::NOT_FOUND, "Unknown saved search."),
             Self::NoSuchUser => (S::NOT_FOUND, "No such user"),
             Self::AdminCannotBeDisabled => (S::CONFLICT, "Admins can't be disabled."),
             Self::NoSuchJob => (S::NOT_FOUND, "No such job"),
@@ -138,16 +147,22 @@ pub(crate) enum ApiError {
     Internal(anyhow::Error),
 }
 
+/// The JSON body of the admin routes (`/api/admin`), with the `Problem` that version 1 answers instead (v1/problem.rs).
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        match self {
-            Self::Refused(refusal, message) => (refusal.parts().0, Json(json!({ "ok": false, "code": refusal, "error": message }))).into_response(),
-            Self::Limited(limited) => limited.into_response(),
+        let (mut response, problem) = match self {
+            Self::Refused(refusal, message) => {
+                let body = Json(json!({ "ok": false, "code": refusal, "error": message }));
+                ((refusal.parts().0, body).into_response(), Problem::refused(refusal, message))
+            }
+            Self::Limited(limited) => return limited.into_response(),
             Self::Internal(cause) => {
                 eprintln!("error: {cause:#}");
-                (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "ok": false, "error": "internal error" }))).into_response()
+                ((StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "ok": false, "error": "internal error" }))).into_response(), Problem::internal())
             }
-        }
+        };
+        response.extensions_mut().insert(problem);
+        response
     }
 }
 

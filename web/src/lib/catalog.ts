@@ -1,8 +1,8 @@
-// Types and helpers for the public catalogue. Filter state lives in the URL and uses the API's own
-// query format (VRCatalogue-compatible): list values are joined with a literal "+".
+// Types and helpers for the public catalogue. Filter state lives in the URL, in the names of the API's version 1
+// (docs/openapi.yaml): a list repeats its name.
 
 // Item and search types come from the Rust API (generated, see api-types.ts).
-import type { ItemResponse, Recognized } from "./api-types";
+import type { ItemResponse, Recognition } from "./api-types";
 
 export type Avatar = {
   slug: string;
@@ -121,12 +121,12 @@ export const RANGES = ["7d", "30d", "90d", "1y"] as const;
 type Range = (typeof RANGES)[number] | "";
 
 export type Filters = {
-  /** items, avatar bodies (API v=avatars), the signed-in user's favourites, personalized recommendations, or recently viewed (site only) */
+  /** items, avatar bodies (API kind=avatar), the signed-in user's favourites, personalized recommendations, or recently viewed (site only) */
   view: "items" | "avatars" | "favourites" | "recent" | "for-you";
   q: string;
-  /** the query's words as typed (API typo=0): none is read as the model it misspells */
+  /** the query's words as typed (API typo=false): none is read as the model it misspells */
   noTypo: boolean;
-  /** the query's words alone (API xl=0): not also searched as the BOOTH tags that translate them */
+  /** the query's words alone (API expand=false): not also searched as the BOOTH tags that translate them */
   noExpand: boolean;
   /** the avatars the items fit, slugs joined by `+` (avatarSlugs): one picked, or the visitor's own as one pick */
   avatar: string;
@@ -170,86 +170,89 @@ export const DEFAULT_FILTERS: Filters = {
   dir: "desc",
 };
 
-/** Request header carrying the home page's raw query string (proxy.ts), the only form `parseFilters` can read. */
+/** localStorage key of the avatar filter this browser picked last (filter-url.tsx), which a bare visit restores. */
+export const MY_AVATAR = "myAvatar";
+
+/** Request header carrying the home page's raw query string (proxy.ts): a link in the old format (old-link.ts) can
+ *  only be read from it. */
 export const RAW_QUERY_HEADER = "x-raw-query";
 
-function decodePart(part: string): string {
-  try {
-    return decodeURIComponent(part);
-  } catch {
-    return part;
-  }
-}
+/** The views the address names with `view`; avatar bodies are `kind=avatar`, as in the API. */
+const VIEW_NAMES = {
+  favourites: "favorites",
+  "for-you": "recommendations",
+  recent: "recent",
+} as const;
 
-/** Reads filters from a query string, splitting list values on a literal "+" like the API does. */
+/** Reads filters from a page address's query, in the API's version 1 names (docs/openapi.yaml): a list repeats its
+ *  name, and a name read once takes its first value. */
 export function parseFilters(search: string): Filters {
-  const raw = new Map<string, string[]>();
-  for (const pair of search.replace(/^\?/, "").split("&").filter(Boolean)) {
-    const [k, v = ""] = pair.split("=");
-    const key = decodePart(k);
-    if (raw.has(key)) continue;
-    raw.set(key, v.split("+").map(decodePart).filter(Boolean));
-  }
-  const one = (k: string) => raw.get(k)?.join(" ") ?? "";
+  const p = new URLSearchParams(search);
+  const one = (k: string) => p.get(k) ?? "";
+  const list = (k: string, max = 10) =>
+    p
+      .getAll(k)
+      .map((v) => v.trim())
+      .filter(Boolean)
+      .slice(0, max);
   const num = (k: string) => Math.max(0, Number.parseInt(one(k), 10) || 0);
+  const view = (Object.keys(VIEW_NAMES) as (keyof typeof VIEW_NAMES)[]).find(
+    (v) => VIEW_NAMES[v] === one("view"),
+  );
   const sort = one("sort");
-  const v = one("v");
   const gender = one("gender");
   return {
-    view:
-      v === "favourites" || v === "avatars" || v === "recent" || v === "for-you"
-        ? v
-        : "items",
-    tags: (raw.get("tags") ?? []).slice(0, 10),
-    extags: (raw.get("extags") ?? []).slice(0, 10),
-    free: one("free") === "1",
-    pmin: num("pmin"),
-    pmax: num("pmax"),
-    range: RANGES.find((r) => r === one("range")) ?? "",
+    view: view ?? (one("kind") === "avatar" ? "avatars" : "items"),
+    tags: list("tag"),
+    extags: list("exclude_tag"),
+    free: one("free") === "true",
+    pmin: num("price_min"),
+    pmax: num("price_max"),
+    range: RANGES.find((r) => r === one("published_within")) ?? "",
     gender: gender === "female" || gender === "male" ? gender : "",
-    asup: one("asup") === "all" ? "all" : "supported",
+    asup: one("avatar_support") === "all" ? "all" : "supported",
     q: one("q"),
-    noTypo: one("typo") === "0",
-    noExpand: one("xl") === "0",
-    avatar: joinAvatars(raw.get("avatars") ?? []),
-    sc: raw.get("sc")?.[0] ?? "",
-    features: (raw.get("if") ?? []).filter((f): f is Feature => f in FEATURES),
-    author: one("authors"),
-    adult: one("adult") === "include" ? "include" : "safe",
+    noTypo: one("typo") === "false",
+    noExpand: one("expand") === "false",
+    avatar: joinAvatars(list("avatar", 50)),
+    sc: list("category")[0] ?? "",
+    features: list("feature").filter((f): f is Feature => f in FEATURES),
+    author: one("shop"),
+    adult: one("content_rating") === "all" ? "include" : "safe",
     sort:
       (["trending", "newest", "likes", "price"] as const).find(
         (s) => s === sort,
       ) ?? "trending",
-    dir: one("dir") === "asc" ? "asc" : "desc",
+    dir: one("order") === "asc" ? "asc" : "desc",
   };
 }
 
-/** Query string for both the page URL and /api/search (defaults omitted). */
+/** The page address's query (defaults omitted), which is also the query of `GET /api/v1/items` that a saved search
+ *  keeps: the API ignores `view`. */
 export function filtersToQuery(f: Filters): string {
-  const parts: string[] = [];
-  const enc = encodeURIComponent;
-  if (f.view !== "items") parts.push(`v=${f.view}`);
-  if (f.q) parts.push(`q=${enc(f.q)}`);
-  if (f.q && f.noTypo) parts.push("typo=0");
-  if (f.q && f.noExpand) parts.push("xl=0");
-  if (f.avatar)
-    parts.push(`avatars=${avatarSlugs(f.avatar).map(enc).join("+")}`);
-  if (f.sc) parts.push(`sc=${enc(f.sc)}`);
-  if (f.features.length) parts.push(`if=${f.features.map(enc).join("+")}`);
-  if (f.author) parts.push(`authors=${enc(f.author)}`);
-  if (f.tags.length) parts.push(`tags=${f.tags.map(enc).join("+")}`);
-  if (f.extags.length) parts.push(`extags=${f.extags.map(enc).join("+")}`);
-  if (f.adult !== "safe") parts.push(`adult=${f.adult}`);
-  if (f.free) parts.push("free=1");
-  if (!f.free && f.pmin > 0) parts.push(`pmin=${f.pmin}`);
-  if (!f.free && f.pmax > 0) parts.push(`pmax=${f.pmax}`);
-  if (f.range) parts.push(`range=${f.range}`);
-  if (f.view === "avatars" && f.gender) parts.push(`gender=${f.gender}`);
+  const p = new URLSearchParams();
+  if (f.view === "avatars") p.append("kind", "avatar");
+  else if (f.view !== "items") p.append("view", VIEW_NAMES[f.view]);
+  if (f.q) p.append("q", f.q);
+  if (f.q && f.noTypo) p.append("typo", "false");
+  if (f.q && f.noExpand) p.append("expand", "false");
+  for (const slug of avatarSlugs(f.avatar)) p.append("avatar", slug);
+  if (f.sc) p.append("category", f.sc);
+  for (const x of f.features) p.append("feature", x);
+  if (f.author) p.append("shop", f.author);
+  for (const x of f.tags) p.append("tag", x);
+  for (const x of f.extags) p.append("exclude_tag", x);
+  if (f.adult !== "safe") p.append("content_rating", "all");
+  if (f.free) p.append("free", "true");
+  if (!f.free && f.pmin > 0) p.append("price_min", String(f.pmin));
+  if (!f.free && f.pmax > 0) p.append("price_max", String(f.pmax));
+  if (f.range) p.append("published_within", f.range);
+  if (f.view === "avatars" && f.gender) p.append("gender", f.gender);
   if (f.view === "avatars" && f.asup !== "supported")
-    parts.push(`asup=${f.asup}`);
-  if (f.sort !== "trending") parts.push(`sort=${f.sort}`);
-  if (f.dir !== "desc") parts.push(`dir=${f.dir}`);
-  return parts.join("&");
+    p.append("avatar_support", f.asup);
+  if (f.sort !== "trending") p.append("sort", f.sort);
+  if (f.dir !== "desc") p.append("order", f.dir);
+  return p.toString();
 }
 
 /** The filters after a change: a search, shop or avatar picked in the recent view leaves it, as on master; words
@@ -263,13 +266,23 @@ export function patched(f: Filters, patch: Partial<Filters>): Filters {
   return { ...f, ...view, ...fresh, ...patch };
 }
 
-export function searchQuery(f: Filters, page: number, pageSize = 30) {
-  // a text query without an explicit sort ranks by relevance
-  const sort = f.q && f.sort === "trending" ? "&sort=relevant" : "";
-  return `${filtersToQuery(f)}${sort}&page=${page}&pageSize=${pageSize}`.replace(
-    /^&/,
-    "",
-  );
+/** The API route that searches `f`'s view (the recent view searches nothing). */
+export function searchPath(f: Filters) {
+  return f.view === "favourites"
+    ? "/api/v1/me/favorites"
+    : f.view === "for-you"
+      ? "/api/v1/me/recommendations"
+      : "/api/v1/items";
+}
+
+/** The API query for one page of `f`, for `searchPath` and its facets. The default order is the route's own: a text
+ *  search by relevance, the rest by trending, the favourites newest favourite first, the recommendations
+ *  recommended first. */
+export function searchQuery(f: Filters, page: number, perPage = 30) {
+  const view = f.view === "avatars" ? f.view : "items";
+  return [filtersToQuery({ ...f, view }), `page=${page}`, `per_page=${perPage}`]
+    .filter(Boolean)
+    .join("&");
 }
 
 /** The query's words, each a token in the search field: a quoted phrase stays one word. */
@@ -314,19 +327,19 @@ export const avatarSlugs = (avatar: string) =>
 export const joinAvatars = (slugs: string[]) => slugs.join("+");
 
 /** Explicit and query-recognized models are both active constraints, so the strip shows both. */
-export function selectedAvatars(avatar: string, marks: Recognized[]) {
+export function selectedAvatars(avatar: string, marks: Recognition[]) {
   return new Set(
     [
       ...avatarSlugs(avatar),
-      ...marks.filter((m) => m.kind === "model").map((m) => m.slug),
+      ...marks.filter((m) => m.kind === "avatar").map((m) => m.slug),
     ].filter(Boolean),
   );
 }
 
 /** A picker replaces query models with one explicit filter, keeping all non-model search terms. */
-export function selectAvatar(q: string, avatar: string, marks: Recognized[]) {
+export function selectAvatar(q: string, avatar: string, marks: Recognition[]) {
   const models = marks
-    .filter((m) => m.kind === "model" && m.words.length)
+    .filter((m) => m.kind === "avatar" && m.words.length)
     .map((m) => m.words.map((w) => w.toLowerCase()));
   if (!models.length) return { avatar, q };
   const words = queryWords(q);

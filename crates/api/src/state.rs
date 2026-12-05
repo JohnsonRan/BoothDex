@@ -139,7 +139,7 @@ pub(crate) fn test_state() -> std::sync::Arc<super::AppState> {
     test_state_with(super::Lookup::new(Vec::new()))
 }
 
-/// `test_state` whose avatar lookup (`/api/avatars`) holds `avatars`.
+/// `test_state` whose avatar lookup (`/api/v1/avatars`) holds `avatars`.
 #[cfg(test)]
 pub(crate) fn test_state_with(avatars: super::Lookup) -> std::sync::Arc<super::AppState> {
     let catalog = super::catalog::Catalog::build(Vec::new(), 0, None).unwrap();
@@ -159,7 +159,8 @@ pub(crate) fn test_state_with(avatars: super::Lookup) -> std::sync::Arc<super::A
     super::install_tls();
     std::sync::Arc::new(
         super::AppState::new(
-            sqlx::postgres::PgPoolOptions::new().connect_lazy("postgres://localhost/unused").unwrap(),
+            // no database: a read fails at once instead of waiting for a connection
+            sqlx::postgres::PgPoolOptions::new().acquire_timeout(std::time::Duration::from_millis(100)).connect_lazy("postgres://localhost/unused").unwrap(),
             snap,
             super::limit::Limits {
                 search: super::limit::Tiered::new((1.0, 1.0), (2.0, 3.0)),

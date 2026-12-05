@@ -155,26 +155,83 @@ test("a failed call's message key: the refusal's code, else its status, else the
   expect(key(new TypeError("Failed to fetch"))).toBe("error.failed");
 });
 
-test("a refused call throws the API's status, code and message", async () => {
+test("a refused call throws the problem's status, code and detail, else its title; an admin refusal its error", async () => {
   const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async () =>
-    Response.json(
-      {
-        ok: false,
-        code: "name_taken",
-        error: "Username or email is already taken.",
-      },
-      { status: 409 },
-    )) as unknown as typeof fetch;
-  try {
-    const e: unknown = await api("/api/account/register").catch((e) => e);
+  let answer: Response = new Response();
+  globalThis.fetch = (async () => answer) as unknown as typeof fetch;
+  const problem = (body: object, status: number) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "content-type": "application/problem+json" },
+    });
+  const refusal = async (path: string) => {
+    const e: unknown = await api(path).catch((e) => e);
     expect(e).toBeInstanceOf(ApiError);
     const { status, code, message } = e as ApiError;
-    expect([status, code, message]).toEqual([
+    return [status, code, message];
+  };
+  try {
+    answer = problem(
+      {
+        type: "https://boothdex.dev/problems/name_taken",
+        title: "Username or email is already taken.",
+        status: 409,
+        code: "name_taken",
+      },
+      409,
+    );
+    expect(await refusal("/api/v1/auth/register")).toEqual([
       409,
       "name_taken",
       "Username or email is already taken.",
     ]);
+    answer = problem(
+      {
+        type: "https://boothdex.dev/problems/bad_request",
+        title: "Bad request.",
+        status: 400,
+        code: "bad_request",
+        detail: "At most 50 avatars, each once.",
+      },
+      400,
+    );
+    expect(await refusal("/api/v1/me/avatars")).toEqual([
+      400,
+      "bad_request",
+      "At most 50 avatars, each once.",
+    ]);
+    answer = Response.json(
+      { ok: false, code: "no_such_job", error: "No such job." },
+      { status: 404 },
+    );
+    expect(await refusal("/api/admin/jobs/9")).toEqual([
+      404,
+      "no_such_job",
+      "No such job.",
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("fetchAccount reads a signed-out visitor's 401 as no account, and throws other failures", async () => {
+  const originalFetch = globalThis.fetch;
+  let asked = "";
+  let status = 401;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    asked = String(input);
+    return new Response(
+      JSON.stringify({ status, code: "sign_in_required", title: "Sign in." }),
+      { status, headers: { "content-type": "application/problem+json" } },
+    );
+  }) as unknown as typeof fetch;
+  try {
+    expect(await fetchAccount({ fresh: true })).toBeNull();
+    expect(asked).toBe("/api/v1/me");
+    status = 500;
+    const e = await fetchAccount({ fresh: true }).catch((e) => e);
+    expect(e).toBeInstanceOf(ApiError);
+    expect((e as ApiError).status).toBe(500);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -186,16 +243,20 @@ test("a 429 that offers the check opens it, and a passed check sends the request
   const offered = () =>
     Response.json(
       {
-        ok: false,
+        status: 429,
         code: "verification_offered",
-        error: "Too many requests. Try again shortly.",
+        title: "Too many requests. Try again shortly.",
         site_key: "0x-site",
       },
       { status: 429, headers: { "retry-after": "1" } },
     );
   const plain = () =>
     Response.json(
-      { ok: false, error: "Too many requests. Try again shortly." },
+      {
+        status: 429,
+        code: "rate_limited",
+        title: "Too many requests. Try again shortly.",
+      },
       { status: 429 },
     );
   let answers: (() => Response)[] = [];
@@ -211,7 +272,7 @@ test("a 429 that offers the check opens it, and a passed check sends the request
     return passes;
   };
   const refusal = async () => {
-    const e = (await api("/api/search").catch((e) => e)) as ApiError;
+    const e = (await api("/api/v1/items").catch((e) => e)) as ApiError;
     return [e.status, e.code];
   };
   const reset = (next: (() => Response)[], pass: boolean) => {
@@ -220,7 +281,7 @@ test("a 429 that offers the check opens it, and a passed check sends the request
   try {
     // passed: the request goes again and its answer is the call's
     reset([offered], true);
-    expect(await api("/api/search")).toEqual({ items: [] });
+    expect(await api("/api/v1/items")).toEqual({ items: [] });
     expect([sent, asked]).toEqual([2, ["0x-site"]]);
 
     // refused again after a pass: no second check, the refusal is thrown
@@ -235,7 +296,7 @@ test("a 429 that offers the check opens it, and a passed check sends the request
 
     // a plain 429 never offers the check
     reset([plain], true);
-    expect(await refusal()).toEqual([429, undefined]);
+    expect(await refusal()).toEqual([429, "rate_limited"]);
     expect([sent, asked.length]).toEqual([1, 0]);
   } finally {
     globalThis.fetch = originalFetch;
@@ -251,7 +312,7 @@ test("fetch priority is forwarded when supplied", async () => {
     return Response.json({});
   }) as unknown as typeof fetch;
   try {
-    await api("/api/account/views", {
+    await api("/api/v1/me/views", {
       method: "POST",
       json: { views: [] },
       priority: "low",

@@ -12,7 +12,6 @@ use sqlx::PgPool;
 use crate::AppState;
 use crate::catalog::Catalog;
 use crate::db;
-use crate::params::Params;
 use crate::related::{AvatarNames, Related, TagCentroids, TagLabels};
 use crate::tag_words::{TagRow, TagWords};
 use crate::text::{TYPO_MIN, fold, fold_width, one_typo};
@@ -88,10 +87,14 @@ impl Lookup {
         Self(entries)
     }
 
-    pub(crate) fn find(&self, p: &Params) -> Value {
-        let q = fold_width(&p.get("q").unwrap_or_default());
-        let offset = p.num("offset").unwrap_or(0);
-        let limit = p.num("limit").unwrap_or(20).clamp(1, 100);
+    /// The entry whose `slug` is `slug`.
+    pub(crate) fn by_slug(&self, slug: &str) -> Option<&Value> {
+        self.0.iter().map(|(_, v, _)| v).find(|v| v["slug"] == slug)
+    }
+
+    /// The entries one of whose names contains `q`, most items first, from `offset` on.
+    pub(crate) fn find(&self, q: &str, offset: usize, limit: usize) -> Value {
+        let q = fold_width(q);
         let items: Vec<Value> = self
             .0
             .iter()
@@ -338,7 +341,7 @@ mod name_tests {
         assert_eq!(split("ＳＨＩＮＡＮＯ bob"), ("bob".into(), vec!["shinano".into()]));
         assert_eq!(split("lime doll coat"), ("coat".into(), vec!["lime".into()]));
         // the pickers filter the same way: "ＳＨＩ" finds Shinano
-        let found = l.find(&Params::parse("q=%EF%BC%B3%EF%BC%A8%EF%BC%A9"));
+        let found = l.find("ＳＨＩ", 0, 20);
         assert_eq!(found["items"][0]["slug"], "shinano");
         // too short to be taken as a name
         assert_eq!(split("io hair"), ("io hair".into(), vec![]));
@@ -445,7 +448,7 @@ mod name_tests {
     }
 
     /// Fixed samples of what a typo reading turns into, so a change to it shows up here (owner, 2026-11-15). The
-    /// site offers the words as typed (`typo=0`) when a model was read from a typo.
+    /// site offers the words as typed (`typo=false`) when a model was read from a typo.
     #[test]
     fn typo_reading_samples() {
         let entry = |slug: &str, name: &str| (vec![name.to_string(), slug.to_string()], json!({ "slug": slug }), 10u64);

@@ -116,12 +116,13 @@ pub fn dummy_hash() -> String {
 mod tests {
     use axum::extract::State;
     use axum::http::StatusCode;
-    use axum::response::{IntoResponse, Response};
+    use axum::response::IntoResponse;
     use axum::Json;
     use sqlx::PgPool;
 
     use super::*;
-    use crate::account::profile::{ChangePassword, DeleteAccount, change_password, delete_account};
+    use crate::account::profile::{ChangePassword, DeleteAccount};
+    use crate::v1::account::{change_password, delete_me};
     use crate::account::test_state;
     use crate::account::tests::{headers, signed_in};
 
@@ -237,13 +238,15 @@ mod tests {
                 new: "0123456789".into(),
             }))
         };
-        let status = |r: Result<Response, ApiError>| r.into_response().status();
+        fn status<T: IntoResponse>(r: Result<T, ApiError>) -> StatusCode {
+            r.into_response().status()
+        }
 
         // an IP out of sign-in attempts can't check passwords either
         let busy = [203, 0, 113, 1];
         while state.limits.auth.check(busy.into()).is_ok() {}
         assert_eq!(status(change(busy).await), StatusCode::TOO_MANY_REQUESTS);
-        let delete = delete_account(State(state.clone()), crate::limit::ClientIp(busy.into()), headers(), Json(DeleteAccount { password: "x".into() }));
+        let delete = delete_me(State(state.clone()), crate::limit::ClientIp(busy.into()), headers(), Json(DeleteAccount { password: "x".into() }));
         assert_eq!(status(delete.await), StatusCode::TOO_MANY_REQUESTS);
 
         // wrong guesses from many IPs lock the account's name, as failed sign-ins do
