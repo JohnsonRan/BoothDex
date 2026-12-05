@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
 
 use crate::account::sign_in::{Login, Register};
-use crate::account::{favourites, owned, profile, require_user, session, sign_in, views};
+use crate::account::{favourites, owned, profile, require_user, searches, session, sign_in, views};
 use crate::limit::ClientIp;
 use crate::{ApiError, AppState, pass};
 
@@ -88,5 +88,27 @@ pub(crate) async fn sessions(State(s): State<Arc<AppState>>, headers: HeaderMap)
 
 pub(crate) async fn remove_session(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(id): Path<i64>) -> Result<StatusCode, ApiError> {
     session::sign_out_session(&s, &headers, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn saved_searches(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    Ok(Json(json!({ "items": searches::list(&s, &headers).await? })))
+}
+
+pub(crate) async fn add_saved_search(State(s): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<searches::NewSearch>) -> Result<Response, ApiError> {
+    Ok((StatusCode::CREATED, Json(searches::add(&s, &headers, b).await?)).into_response())
+}
+
+pub(crate) async fn rename_saved_search(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(b): Json<searches::SearchName>,
+) -> Result<Json<searches::SavedSearch>, ApiError> {
+    Ok(Json(searches::rename(&s, &headers, id, b).await?))
+}
+
+pub(crate) async fn remove_saved_search(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(id): Path<i64>) -> Result<StatusCode, ApiError> {
+    searches::remove(&s, &headers, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }

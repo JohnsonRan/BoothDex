@@ -2,7 +2,7 @@
 
 The public HTTP API of `api`, reached through `web` under `/api/`. What a search does with its words is in [Search behaviour](SEARCH.md).
 
-Version 1, which replaces this API without a compatibility layer, is specified in [openapi.yaml](openapi.yaml) (OpenAPI 3.1). The server serves it under `/api/v1` beside this API, except the saved-search routes, until the site moves to it.
+Version 1, which replaces this API without a compatibility layer, is specified in [openapi.yaml](openapi.yaml) (OpenAPI 3.2). The server serves it under `/api/v1` beside this API, and the site uses only version 1.
 
 ## Endpoints
 

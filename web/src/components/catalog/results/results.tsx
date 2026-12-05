@@ -48,7 +48,7 @@ export async function ResultCount({
   if (o.state !== "ok") return <ClearAll afterCount={false} />;
   const t = translator(settings.ui);
   const count = t("title.count", {
-    n: o.result.count.toLocaleString(LOCALES[settings.ui]),
+    n: o.result.total.toLocaleString(LOCALES[settings.ui]),
   });
   return (
     <Swap>
@@ -59,7 +59,7 @@ export async function ResultCount({
             count={count}
             semantic={o.result.semantic}
             steps={o.result.trace}
-            serverMs={o.result.timing.totalMs}
+            serverMs={o.serverMs}
             totalMs={o.ms}
           />
         ) : (
@@ -102,7 +102,7 @@ export async function Results({
   }
   if (o.state !== "ok")
     return <KeepResults failure={o.state} offer={o.offer} />;
-  const { result } = o;
+  const { result, facets } = o;
   // this page's search went without meaning-based matches, asked to or not: the rest of the page and the later
   // pages are read the same way, so the result set stays the one the first tiles came from
   const lexical = noSemantic || (!!filters.q && result.semantic !== "used");
@@ -136,7 +136,7 @@ export async function Results({
         <Swap>
           <VStack gap={6}>
             {/* a model misread from a typo can be what left nothing: the way back to the words as typed */}
-            {result.nameTypo && (
+            {result.name_typo && (
               <TypoNote
                 result={result}
                 avatars={names.avatars}
@@ -145,8 +145,7 @@ export async function Results({
               />
             )}
             <EmptyResults
-              // an API from before `widerCounts` leaves it out
-              wider={widerSearches(filters, names, t, result.widerCounts ?? [])}
+              wider={widerSearches(filters, names, t, facets.wider_counts)}
               related={
                 searches.length > 0 && (
                   <RelatedSearches searches={searches} t={t} />
@@ -164,14 +163,14 @@ export async function Results({
   const tiles = result.items.map((item) => tileOf(item, settings, known, t));
   // fit marks show only while no avatar is picked (the strip's "all"): with one picked, every result fits it
   const avatarPicked =
-    !!filters.avatar || result.recognized.some((m) => m.kind === "model");
+    !!filters.avatar || result.recognized.some((m) => m.kind === "avatar");
   const href = (n: number) =>
     `?${pageQuery(filtersToQuery(filters), n, lexical)}`;
   return (
     <KeepResults>
       <Swap>
         <VStack gap={6} data-avatar-picked={avatarPicked ? "" : undefined}>
-          {result.typoTolerant && (
+          {result.typo_tolerant && (
             <TypoNote
               result={result}
               avatars={names.avatars}
@@ -179,23 +178,22 @@ export async function Results({
               t={t}
             />
           )}
-          {/* an API from before `expandedWith` leaves it out */}
-          {(result.expandedWith ?? []).length > 0 && (
-            <ExpansionNote words={result.expandedWith} t={t} />
+          {result.expanded_with.length > 0 && (
+            <ExpansionNote words={result.expanded_with} t={t} />
           )}
           {searches.length > 0 && <RelatedSearches searches={searches} t={t} />}
           <ResultPages
             // a new search starts over, and so do new tile texts or prices (a language, item text or currency
             // change), at the place the history entry keeps; the same search read again (a retry) keeps the pages
-            key={`${filtersToQuery(filters)}${lexical ? "&sem=0" : ""} ${drawnWith(settings)}`}
+            key={`${filtersToQuery(filters)}${lexical ? "&semantic=false" : ""} ${drawnWith(settings)}`}
             page={result.page}
-            total={result.totalPages}
-            count={result.count}
-            pageSize={result.pageSize}
+            total={result.total_pages}
+            count={result.total}
+            pageSize={result.per_page}
             tiles={tiles}
             filters={filters}
             lexical={lexical}
-            recVer={result.recommendationVersion}
+            recVer={result.recommendation_version}
             settings={settings}
             rates={known}
           />
@@ -208,7 +206,7 @@ export async function Results({
                 {t("page.prev")}
               </a>
             )}
-            {result.page < result.totalPages && (
+            {result.page < result.total_pages && (
               <a href={href(result.page + 1)} tabIndex={-1}>
                 {t("page.next")}
               </a>

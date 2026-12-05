@@ -1,5 +1,5 @@
 // Async recommendation pool rebase loaded on demand when the server pool changes mid-browse.
-import type { ItemResponse, SearchResponse } from "@/lib/api-types";
+import type { ItemPage, ItemResponse } from "@/lib/api-types";
 import type { Page as ResultPage } from "@/lib/result-pages";
 
 const MAX_FULL_REBASE_PAGES = 6;
@@ -27,20 +27,20 @@ const emptyRebase = (): RebaseResult => ({
 export async function fetchRebased<T>(
   drawn: ResultPage<T>[],
   requestedPage: number,
-  firstRes: SearchResponse,
-  fetchPage: (n: number) => Promise<SearchResponse>,
+  firstRes: ItemPage,
+  fetchPage: (n: number) => Promise<ItemPage>,
 ): Promise<RebaseResult> {
-  if (firstRes.count === 0) return emptyRebase();
-  let targetVer = firstRes.recommendationVersion;
-  let totalPages = firstRes.totalPages;
-  let count = firstRes.count;
+  if (firstRes.total === 0) return emptyRebase();
+  let targetVer = firstRes.recommendation_version;
+  let totalPages = firstRes.total_pages;
+  let count = firstRes.total;
   const loaded = new Map<
     number,
     { ver: number | undefined; items: ItemResponse[] }
   >();
   if (requestedPage <= Math.max(1, totalPages)) {
     loaded.set(requestedPage, {
-      ver: firstRes.recommendationVersion,
+      ver: firstRes.recommendation_version,
       items: firstRes.items,
     });
   }
@@ -62,16 +62,16 @@ export async function fetchRebased<T>(
       stale.map(async (n) => [n, await fetchPage(n)] as const),
     );
     for (const [n, res] of fetched) {
-      if (res.count === 0) return emptyRebase();
-      loaded.set(n, { ver: res.recommendationVersion, items: res.items });
-      const v = res.recommendationVersion;
+      if (res.total === 0) return emptyRebase();
+      loaded.set(n, { ver: res.recommendation_version, items: res.items });
+      const v = res.recommendation_version;
       if (v !== undefined && (targetVer === undefined || v > targetVer)) {
         targetVer = v;
-        totalPages = res.totalPages;
-        count = res.count;
+        totalPages = res.total_pages;
+        count = res.total;
       } else if (v === targetVer) {
-        totalPages = res.totalPages;
-        count = res.count;
+        totalPages = res.total_pages;
+        count = res.total;
       }
     }
   }

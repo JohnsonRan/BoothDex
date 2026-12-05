@@ -12,7 +12,7 @@ pub(crate) mod favourites;
 pub(crate) mod owned;
 mod password;
 pub(crate) mod profile;
-mod searches;
+pub(crate) mod searches;
 pub(crate) mod session;
 pub(crate) mod sign_in;
 pub(crate) mod views;
@@ -35,7 +35,6 @@ pub(crate) use favourites::{FavouriteCache, favourite_ids};
 use favourites::{add_favourite, list_favourites, remove_favourite};
 pub(crate) use password::{LoginThrottle, dummy_hash, hash_password};
 use profile::{change_password, delete_account, get_preferences, me, put_preferences, update_profile};
-use searches::{add_search, list_searches, remove_search, rename_search};
 pub(crate) use session::{secure_flag, sessions_json};
 use session::{list_sessions, logout, remove_session};
 #[cfg(test)]
@@ -99,8 +98,6 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/account/favourites", get(list_favourites))
         .route("/api/account/favourites/{id}", put(add_favourite).delete(remove_favourite))
         .route("/api/account/views", get(list_views).post(add_views).delete(clear_views))
-        .route("/api/account/searches", get(list_searches).post(add_search))
-        .route("/api/account/searches/{id}", axum::routing::patch(rename_search).delete(remove_search))
 }
 
 /// Account changes are database writes; reading the account is not limited.
@@ -169,7 +166,7 @@ pub(crate) mod tests {
     use super::*;
     use super::password::MAX_FAILURES;
     use super::profile::DeleteAccount;
-    use super::searches::{MAX_SAVED_SEARCHES, NewSearch};
+    use super::searches::{self, MAX_SAVED_SEARCHES, NewSearch};
 
     #[test]
     fn cookie_parsing() {
@@ -264,7 +261,7 @@ pub(crate) mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        let one_more = add_search(State(state.clone()), headers(), Json(NewSearch { name: "n".into(), query: "q=x".into() }));
+        let one_more = async { searches::add(&state, &headers(), NewSearch { name: "n".into(), query: "q=x".into() }).await.map(|s| Json(s).into_response()) };
         assert_eq!(answer(one_more.await).await, refused(StatusCode::CONFLICT, "saved_search_limit", "Saved search limit reached."));
 
         assert_eq!(answer(list_favourites(State(state.clone()), HeaderMap::new()).await).await, refused(StatusCode::UNAUTHORIZED, "sign_in_required", "Sign in required"));
@@ -300,7 +297,7 @@ pub(crate) mod tests {
         assert_eq!(status(sign_up.await), StatusCode::BAD_REQUEST);
         let profile = serde_json::from_value(json!({ "display_name": "A\0" })).unwrap();
         assert_eq!(status(update_profile(State(state.clone()), headers(), Json(profile)).await), StatusCode::BAD_REQUEST);
-        let add = |name: &str, query: &str| add_search(State(state.clone()), headers(), Json(NewSearch { name: name.into(), query: query.into() }));
+        let add = |name: &str, query: &str| { let state = state.clone(); let b = NewSearch { name: name.into(), query: query.into() }; async move { searches::add(&state, &headers(), b).await.map(|s| Json(s).into_response()) } };
         assert_eq!(status(add("n\0", "q=x").await), StatusCode::BAD_REQUEST);
         assert_eq!(status(add("n", "q=\0").await), StatusCode::BAD_REQUEST);
         assert_eq!(sqlx::query_scalar::<_, i64>("select count(*) from users").fetch_one(&pool).await.unwrap(), 1);

@@ -133,7 +133,7 @@ export function PostForm({
       return;
     }
     try {
-      const entry = await api<GuestbookEntry>("/api/guestbook", {
+      const entry = await api<GuestbookEntry>("/api/v1/guestbook/entries", {
         method: "POST",
         json: { nickname, body, token },
       });

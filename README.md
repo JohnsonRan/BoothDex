@@ -70,9 +70,10 @@ Browsing and accounts:
 
 - Pick an avatar body from the carousel to list the items that fit it; the avatar-body view lists the bodies,
   filterable by gender.
-- Register the avatars you own in Settings or on an avatar body's page, kept in this browser. One pick lists the
-  items that fit any of them, and while no avatar is picked each result that fits them is marked, with how many it
-  fits when more than one; the mark's accessible name lists them.
+- Register the avatars you own in Settings or on an avatar body's page, kept in your account when signed in and in
+  this browser otherwise, up to 50. Signing in moves this browser's list into the account; signing out clears it from
+  the browser. One pick lists the items that fit any of them, and while no avatar is picked each result that fits them
+  is marked, with how many it fits when more than one; the mark's accessible name lists them.
 - A "Back to top" button after one screen of scrolling, which keeps the filters and results.
 - An item opens in a dialog with the full BOOTH gallery, variations, title translations and image download.
 - Personalized recommendations (for signed-in accounts, based on favourites and viewing history), favourites, recently viewed items, a remembered avatar, and saved searches you can rename and follow by RSS.

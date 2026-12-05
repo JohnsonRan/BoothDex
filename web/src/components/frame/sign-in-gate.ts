@@ -1,8 +1,8 @@
-// What the sign-in dialog (sign-in.tsx) waits for before it sends a form: the answer of `/api/account/registration`,
+// What the sign-in dialog (sign-in.tsx) waits for before it sends a form: the answer of `/api/v1/auth/registration`,
 // which names the Turnstile site key while sign-in and registration are checked. A form sent before that answer, or
 // after its request failed, carried no token, so the API refused it and the address spent one of its attempts.
 
-/** `/api/account/registration` */
+/** `/api/v1/auth/registration` */
 export type Registration = { open: boolean; site_key: string | null };
 
 /** The widget as the dialog reads it when it sends. */
@@ -70,8 +70,8 @@ export function tokenFor(
 
 /**
  * Single-flight controller across the sign-in dialog's two submit phases:
- * - waiting on `/api/account/registration`: closing, reopening or switching tabs cancels the wait so the form is never stuck;
- * - posting to `/api/account/login` or `/api/account/register`: stays single-flight until the request settles so reopening cannot overlap two account POSTs.
+ * - waiting on `/api/v1/auth/registration`: closing, reopening or switching tabs cancels the wait so the form is never stuck;
+ * - posting to `/api/v1/auth/login` or `/api/v1/auth/register`: stays single-flight until the request settles so reopening cannot overlap two account POSTs.
  */
 export function createSubmitFlight() {
   let form = 0;

@@ -120,7 +120,7 @@ export function SiteNav() {
       <span data-account-slot="in">
         <TopNavItem
           label={t("title.forYou")}
-          href="/?v=for-you"
+          href="/?view=recommendations"
           icon={<Icon icon="site:forYou" size="sm" />}
           isSelected={active === "for-you"}
           onClick={(e) => {
@@ -133,7 +133,7 @@ export function SiteNav() {
       </span>
       <TopNavItem
         label={t("title.favourites")}
-        href="/?v=favourites"
+        href="/?view=favorites"
         icon={<Icon icon="site:favourite" size="sm" />}
         isSelected={active === "favourites"}
         onClick={(e) => {
@@ -160,7 +160,7 @@ export function SiteNav() {
       </TopNavItem>
       <TopNavItem
         label={t("title.recent")}
-        href="/?v=recent"
+        href="/?view=recent"
         icon={<Icon icon="site:recent" size="sm" />}
         isSelected={active === "recent"}
         onClick={(e) => {

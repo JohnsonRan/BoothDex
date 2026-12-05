@@ -31,6 +31,7 @@ export const ko: Dict = {
   "sort.trending": "인기",
   "sort.relevant": "관련도",
   "sort.recommended": "추천순",
+  "sort.favourited": "최근 즐겨찾기순",
   "sort.newest": "최신",
   "sort.likes": "좋아요 많은 순",
   "sort.priceAsc": "낮은 가격순",
@@ -262,6 +263,8 @@ export const ko: Dict = {
   "saved.copyFailed": "RSS 주소를 복사하지 못했습니다",
   "saved.loadFailed": "저장한 검색을 불러오지 못했습니다",
   "saved.limit": "저장할 수 있는 검색 수의 한도에 도달했습니다",
+  "saved.legacy":
+    "이전 형식으로 저장된 검색이라 열 수 없습니다. 이름 변경과 삭제는 할 수 있습니다.",
   "settings.sections": "설정 섹션",
   "settings.preferences": "환경 설정",
   "settings.site": "BoothDex",
@@ -285,7 +288,9 @@ export const ko: Dict = {
   "settings.avatarsDesc":
     "보유한 아바타입니다. 한 번에 모두 골라 필터링할 수 있고, 맞는 상품은 결과에 표시됩니다.",
   "settings.owned": "보유한 아바타",
-  "settings.ownedDesc": "이 브라우저에 최대 {count}개까지 저장됩니다.",
+  "settings.ownedDesc":
+    "최대 {count}개. 로그인하면 계정에, 그렇지 않으면 이 브라우저에 저장됩니다.",
+  "owned.saveFailed": "보유한 아바타를 저장하지 못했습니다",
   "settings.ownedSearch": "아바타 이름 검색",
   "settings.ownedNone": "아바타를 찾을 수 없습니다",
   "settings.uiDesc": "메뉴, 버튼, 메시지에 쓰는 언어입니다.",

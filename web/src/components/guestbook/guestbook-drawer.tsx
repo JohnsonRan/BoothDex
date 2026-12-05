@@ -89,7 +89,7 @@ export function GuestbookDrawer({
 
   const load = useCallback(
     () =>
-      api<GuestbookPage>("/api/guestbook").then(
+      api<GuestbookPage>("/api/v1/guestbook/entries").then(
         (p) => {
           setPage(p);
           setFailed(false);
@@ -107,7 +107,9 @@ export function GuestbookDrawer({
     if (!last) return;
     setMoreBusy(true);
     try {
-      const next = await api<GuestbookPage>(`/api/guestbook?before=${last.id}`);
+      const next = await api<GuestbookPage>(
+        `/api/v1/guestbook/entries?before=${last.id}`,
+      );
       setPage(
         (p) =>
           p && {

@@ -10,8 +10,8 @@ import {
 } from "react";
 import { useUi } from "@/components/providers";
 import { api } from "@/lib/api";
-import type { SearchResponse } from "@/lib/api-types";
-import { type Filters, searchQuery } from "@/lib/catalog";
+import type { ItemPage } from "@/lib/api-types";
+import { type Filters, searchPath, searchQuery } from "@/lib/catalog";
 import type { Rates, Settings } from "@/lib/settings-core";
 import { type Tile, tileOf } from "./item-tile";
 import { type LoaderAction, reducer } from "./loader-state";
@@ -72,7 +72,7 @@ export function usePageLoader({
 
   const path = useCallback(
     (n: number) =>
-      `/api/search?${searchQuery(filters, n, pageSize)}&fields=card&facets=0${lexical ? "&sem=0" : ""}`,
+      `${searchPath(filters)}?${searchQuery(filters, n, pageSize)}${lexical ? "&semantic=false" : ""}`,
     [filters, pageSize, lexical],
   );
 
@@ -86,21 +86,21 @@ export function usePageLoader({
       n: number,
       controller: AbortController,
       keep: KeepFn,
-      step: (fresh: Tile[], res: SearchResponse) => LoaderAction,
+      step: (fresh: Tile[], res: ItemPage) => LoaderAction,
     ) => {
       const { signal } = controller;
-      const toTiles = (xs: SearchResponse["items"]) =>
+      const toTiles = (xs: ItemPage["items"]) =>
         xs.map((i) => tileOf(i, settings, rates, t));
-      const res = await api<SearchResponse>(path(n), { signal });
+      const res = await api<ItemPage>(path(n), { signal });
       if (signal.aborted) return false;
       if (
-        res.count === 0 ||
+        res.total === 0 ||
         (verRef.current !== undefined &&
-          res.recommendationVersion !== verRef.current)
+          res.recommendation_version !== verRef.current)
       ) {
         const { fetchRebased } = await import("./page-pool");
         const next = await fetchRebased(stateRef.current.pages, n, res, (p) =>
-          api<SearchResponse>(path(p), { signal }),
+          api<ItemPage>(path(p), { signal }),
         );
         if (signal.aborted) return false;
         if (next.count === 0) {
@@ -129,7 +129,7 @@ export function usePageLoader({
         return true;
       }
       const fresh = toTiles(res.items);
-      verRef.current = res.recommendationVersion;
+      verRef.current = res.recommendation_version;
       keep(() => dispatch(step(fresh, res)));
       return true;
     },
@@ -153,8 +153,8 @@ export function usePageLoader({
         type: "append",
         nextPage,
         fresh,
-        totalPages: res.totalPages,
-        count: res.count,
+        totalPages: res.total_pages,
+        count: res.total,
       }))
         .catch((err) => {
           if (
@@ -184,8 +184,8 @@ export function usePageLoader({
         type: "fill",
         n,
         fresh,
-        totalPages: res.totalPages,
-        count: res.count,
+        totalPages: res.total_pages,
+        count: res.total,
       }))
         .catch(() => {
           if (!controller.signal.aborted)

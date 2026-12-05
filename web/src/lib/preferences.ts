@@ -1,4 +1,4 @@
-// A signed-in visitor's settings and "my avatar" also live in the account (/api/account/preferences), as on
+// A signed-in visitor's settings and "my avatar" also live in the account (/api/v1/me/preferences), as on
 // master (settings.tsx, browse.tsx): the account's values replace this browser's when the session is found, and
 // every later change is sent back. Signed out nothing is sent.
 
@@ -26,8 +26,8 @@ export function setPreferenceSync(on: boolean) {
 /** Sends preferences to the account; a failure keeps them in this browser only, as on master. */
 function send(json: Record<string, string>) {
   if (!signedIn) return;
-  api("/api/account/preferences", {
-    method: "PUT",
+  api("/api/v1/me/preferences", {
+    method: "PATCH",
     json,
     priority: "low",
   }).catch(() => {});

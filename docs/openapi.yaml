@@ -748,12 +748,19 @@ paths:
         - $ref: "#/components/parameters/free"
         - $ref: "#/components/parameters/price_min"
         - $ref: "#/components/parameters/price_max"
+        - $ref: "#/components/parameters/published_within"
+        - $ref: "#/components/parameters/published_after"
+        - $ref: "#/components/parameters/published_before"
         - $ref: "#/components/parameters/kind"
         - $ref: "#/components/parameters/avatar_support"
+        - $ref: "#/components/parameters/semantic"
+        - $ref: "#/components/parameters/expand"
+        - $ref: "#/components/parameters/typo"
         - $ref: "#/components/parameters/sort"
         - $ref: "#/components/parameters/order"
         - $ref: "#/components/parameters/page"
         - $ref: "#/components/parameters/per_page"
+        - $ref: "#/components/parameters/head"
       responses:
         "200":
           description: One page of favourite items
@@ -862,6 +869,7 @@ paths:
       description: Takes the filters, order and paging of `GET /items`; the default order is recommended first.
       security: [{ session: [] }]
       parameters:
+        - $ref: "#/components/parameters/q"
         - $ref: "#/components/parameters/avatar"
         - $ref: "#/components/parameters/shop"
         - $ref: "#/components/parameters/tag"
@@ -877,8 +885,14 @@ paths:
         - $ref: "#/components/parameters/free"
         - $ref: "#/components/parameters/price_min"
         - $ref: "#/components/parameters/price_max"
+        - $ref: "#/components/parameters/published_within"
+        - $ref: "#/components/parameters/published_after"
+        - $ref: "#/components/parameters/published_before"
         - $ref: "#/components/parameters/kind"
         - $ref: "#/components/parameters/avatar_support"
+        - $ref: "#/components/parameters/semantic"
+        - $ref: "#/components/parameters/expand"
+        - $ref: "#/components/parameters/typo"
         - $ref: "#/components/parameters/sort"
         - $ref: "#/components/parameters/order"
         - $ref: "#/components/parameters/page"
@@ -1471,6 +1485,7 @@ components:
         - unknown_avatar
         - bad_saved_search
         - saved_search_limit
+        - unknown_saved_search
         - verification_unavailable
         - verification_failed
         - verification_required
@@ -1957,9 +1972,14 @@ components:
         name: { type: string }
         query: { $ref: "#/components/schemas/SearchQuery" }
         feed_url:
-          description: The search's RSS feed (`GET /items/feed`).
-          type: string
+          description: The search's RSS feed (`GET /items/feed`); null for a search with `legacy_query`.
+          type: [string, "null"]
           format: uri
+        legacy_query:
+          description: |
+            A search saved before version 1 whose query could not be read: its old query string. Its `query` is
+            empty, and only renaming and deleting apply to it.
+          type: string
 
     Session:
       type: object

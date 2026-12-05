@@ -5,7 +5,7 @@ import { Center } from "@astryxdesign/core/Center";
 import { HStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import type { ClauseNames } from "@/components/catalog/filter/clause-text";
-import type { RelatedSearch, SearchResponse } from "@/lib/api-types";
+import type { ItemPage, RelatedSearch } from "@/lib/api-types";
 import type { Filters } from "@/lib/catalog";
 import type { Translate } from "@/lib/settings-core";
 import {
@@ -18,19 +18,18 @@ import {
  *  saying the words matched nothing as typed, which the other words may have; the link searches the words as typed,
  *  as Google's "Search instead for". */
 export function TypoNote({
-  result: { nameTypo, recognized },
+  result: { name_typo, recognized },
   avatars,
   filters,
   t,
 }: {
-  result: Pick<SearchResponse, "nameTypo" | "recognized">;
+  result: Pick<ItemPage, "name_typo" | "recognized">;
   avatars: ClauseNames["avatars"];
   filters: Filters;
   t: Translate;
 }) {
-  if (!nameTypo) return <SemanticNote text={t("list.typoTolerant")} />;
-  // an API from before `typo` leaves it out, and one from before `recognized` leaves that out
-  const misread = (recognized ?? []).filter((r) => r.typo);
+  if (!name_typo) return <SemanticNote text={t("list.typoTolerant")} />;
+  const misread = recognized.filter((r) => r.typo);
   const text =
     misread.length === 0
       ? t("list.typoTolerant")
@@ -72,7 +71,7 @@ export function ExpansionNote({ words, t }: { words: string[]; t: Translate }) {
   );
 }
 
-/** Related searches (`/api/related`), drawn with the results, so the grid does not move for them. */
+/** Related searches (`/search/related`), drawn with the results, so the grid does not move for them. */
 export function RelatedSearches({
   searches,
   t,

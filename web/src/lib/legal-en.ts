@@ -34,7 +34,7 @@ const texts: LegalTexts = {
             list: [
               "Your username, display name and email address.",
               "Your password, stored only as an Argon2 hash that can't be turned back into the password.",
-              "Your settings (such as language, currency, appearance and avatar), favourites, saved searches and recently viewed items (the latest 500).",
+              "Your settings (such as language, currency, appearance and avatar), favourites, saved searches, the avatars you own and recently viewed items (the latest 500).",
               "For each device you sign in on: when you signed in, the browser (user agent), the IP address, and whether that sign-in or registration passed a Cloudflare Turnstile check. The first three let you tell your devices apart in Settings; while the site asks for the check, a device that passed keeps the usual limits. The time of your last sign-in is also recorded.",
             ],
           },
@@ -88,8 +88,8 @@ const texts: LegalTexts = {
                 [
                   "ownedAvatars",
                   "Local storage",
-                  "The avatars you registered as yours in Settings.",
-                  "Until you clear it",
+                  "The avatars you registered as yours in Settings while signed out. When you sign in, they move to your account; signing out clears them from this browser.",
+                  "Until you clear it, sign in or sign out",
                 ],
                 [
                   "account",
@@ -155,7 +155,7 @@ const texts: LegalTexts = {
         heading: "Your choices and rights",
         body: [
           "You can change your settings at any time, and sign out other devices in Settings.",
-          "You can delete your account at any time in Settings > Your data. This immediately removes its devices, favourites, saved searches and viewing history.",
+          "You can delete your account at any time in Settings > Your data. This immediately removes its devices, favourites, saved searches, owned avatars and viewing history.",
           "To have a guestbook message of yours deleted, contact {contact}.",
           "To get a copy of your data or correct it, or if you can't sign in to your account, contact {contact}.",
           "Depending on where you live (for example under the GDPR in the EU and UK, the APPI in Japan, PIPA in Korea or PIPL in China), you may have further rights, such as objecting to processing or complaining to a data protection authority.",

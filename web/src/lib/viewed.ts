@@ -1,5 +1,5 @@
 // Items opened, newest first with their view timestamp. Signed out they stay in this browser; at sign-in
-// they move into the account (/api/account/views), which then keeps them.
+// they move into the account (/api/v1/me/views), which then keeps them.
 
 const KEY = "viewedItems";
 /** same cap as the API keeps per account */

@@ -66,7 +66,7 @@ function DeleteDialog({ onClose }: { onClose: () => void }) {
     }
     setBusy(true);
     try {
-      await api("/api/account", { method: "DELETE", json: { password } });
+      await api("/api/v1/me", { method: "DELETE", json: { password } });
     } catch (e) {
       setBusy(false);
       const key = errorKey(e, API_ERRORS, "error.failed");

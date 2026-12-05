@@ -41,6 +41,7 @@ fn generate() -> String {
         v1::RecognitionKind::decl(&cfg),
         v1::Facets::decl(&cfg),
         account::owned::OwnedAvatars::decl(&cfg),
+        account::searches::SavedSearch::decl(&cfg),
     ];
     let mut out = String::from(
         "// Generated from the Rust response types (crates/api/src/api_types.rs). Do not edit:\n\

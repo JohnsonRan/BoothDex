@@ -364,9 +364,9 @@ function DevicesPanel() {
 
   const load = useCallback(
     () =>
-      api<{ sessions: AccountSession[] }>("/api/account/sessions").then(
+      api<{ items: AccountSession[] }>("/api/v1/me/sessions").then(
         (r) => {
-          setSessions(r.sessions);
+          setSessions(r.items);
           setFailed(false);
         },
         () => setFailed(true),
@@ -380,7 +380,7 @@ function DevicesPanel() {
   const signOut = async (id: number) => {
     setBusy(id);
     try {
-      await api(`/api/account/sessions/${id}`, { method: "DELETE" });
+      await api(`/api/v1/me/sessions/${id}`, { method: "DELETE" });
       toast({ body: t("settings.signedOutDevice"), uniqueID: "devices" });
       await load();
     } catch (e) {

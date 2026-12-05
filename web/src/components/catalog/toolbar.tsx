@@ -28,6 +28,7 @@ import {
 } from "@/components/catalog/filter/filter-style";
 import { useFilterUrl } from "@/components/catalog/filter/filter-url";
 import {
+  activeSaved,
   isSavable,
   type Saved,
   savedQuery,
@@ -108,9 +109,7 @@ export function Toolbar({
   }
   const hasSaved = filters.view !== "favourites" && filters.view !== "for-you";
   const query = savedQuery(filters);
-  const active = isBarOpen
-    ? store.items?.find((s) => savedQuery(parseFilters(s.query)) === query)
-    : undefined;
+  const active = isBarOpen ? activeSaved(store.items, filters) : undefined;
   useEffect(() => {
     if (me) preloadWhenIdle(loadBar, loadForms);
   }, [me]);

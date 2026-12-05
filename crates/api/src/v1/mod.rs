@@ -9,6 +9,8 @@ pub(crate) mod query;
 #[cfg(test)]
 mod filter_tests;
 #[cfg(test)]
+mod saved_tests;
+#[cfg(test)]
 mod shape_tests;
 #[cfg(test)]
 mod tests;
@@ -18,7 +20,7 @@ use std::sync::Arc;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 
 use crate::limit::ClientIp;
@@ -29,7 +31,7 @@ pub(crate) use catalogue::related;
 #[cfg(test)]
 pub(crate) use items::{Facets, ItemPage, Recognition, RecognitionKind};
 
-/// Every version 1 route but the saved searches, which move with the site's switch to version 1.
+/// Every version 1 route.
 pub(crate) fn routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
     // public: catalogue lookups
     let lookups = Router::new()
@@ -56,6 +58,8 @@ pub(crate) fn routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/me/recommendations", get(items::recommendations))
         .route("/me/recommendations/facets", get(items::recommendation_facets))
         .route("/me/views", get(crate::account::views::list_views).post(account::add_views).delete(account::clear_views))
+        .route("/me/saved-searches", get(account::saved_searches).post(account::add_saved_search))
+        .route("/me/saved-searches/{id}", patch(account::rename_saved_search).delete(account::remove_saved_search))
         .route("/me/sessions", get(account::sessions))
         .route("/me/sessions/{id}", delete(account::remove_session))
         .route_layer(axum::middleware::from_fn_with_state(state, crate::account::account_write_rate_limit));

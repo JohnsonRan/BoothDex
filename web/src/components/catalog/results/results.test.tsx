@@ -10,7 +10,7 @@ import { AccountProvider } from "@/components/account/session";
 import { FilterUrlProvider } from "@/components/catalog/filter/filter-url";
 import { KeepResults } from "@/components/catalog/refresh";
 import { Providers } from "@/components/providers";
-import type { Recognized } from "@/lib/api-types";
+import type { Recognition } from "@/lib/api-types";
 import { DEFAULT_FILTERS, type Filters, filtersToQuery } from "@/lib/catalog";
 import { browserMessages, MESSAGES, translator } from "@/lib/dictionaries";
 import type { SearchOutcome } from "@/lib/server-data";
@@ -39,7 +39,7 @@ const wrap = (filters: Filters, node: ReactNode) =>
   );
 
 const results = (
-  result: Record<string, unknown>,
+  { wider_counts: wider = [], ...result }: Record<string, unknown>,
   opts: {
     filters?: Filters;
     related?: { label: string; q: string }[];
@@ -50,8 +50,10 @@ const results = (
     outcome: Promise.resolve({
       state: "ok",
       ms: 1,
-      // the API always sends what it read the query as
-      result: { recognized: [], ...result },
+      serverMs: 1,
+      // the API always sends what it read the query as and what it expanded it with
+      result: { recognized: [], expanded_with: [], ...result },
+      facets: { wider_counts: wider },
     } as unknown as SearchOutcome),
     rates: Promise.resolve({}),
     settings: { ...DEFAULT_SETTINGS, ui: "en" },
@@ -80,31 +82,33 @@ const collect = (tree: unknown, type: unknown) => {
 
 test("a model read from a misspelt word is named, and the words as typed are offered, keeping the other filters", () => {
   const filters = { ...DEFAULT_FILTERS, q: "chifon dress", free: true };
-  const chiffon: Recognized = {
-    kind: "model",
+  const chiffon: Recognition = {
+    kind: "avatar",
     slug: "chiffon",
     words: ["chifon"],
     typo: true,
   };
-  const note = (nameTypo: boolean, recognized: Recognized[] = []) =>
+  const note = (nameTypo: boolean, recognized: Recognition[] = []) =>
     wrap(
       filters,
       <TypoNote
-        result={{ nameTypo, recognized }}
+        result={{ name_typo: nameTypo, recognized }}
         avatars={[["chiffon", "Chiffon"]]}
         filters={filters}
         t={translator("en")}
       />,
     );
   const named = note(true, [chiffon]);
-  expect(named).toContain('href="?q=chifon%20dress&amp;typo=0&amp;free=1"');
+  expect(named).toContain(
+    'href="?q=chifon+dress&amp;typo=false&amp;free=true"',
+  );
   expect(named).toContain("Search instead for &quot;chifon dress&quot;");
   expect(named).toContain(
     "No item has the word &quot;chifon&quot;, so it was read as the avatar Chiffon.",
   );
   expect(named).not.toContain("matched nothing as typed");
   const { typo: _, ...before } = chiffon;
-  expect(note(true, [before as Recognized])).toContain(
+  expect(note(true, [before as Recognition])).toContain(
     "matched nothing as typed",
   );
   expect(note(false)).toContain("matched nothing as typed");
@@ -118,28 +122,30 @@ test("a search that also matched its translations names them and offers the word
   expect(note(filters)).toContain(
     "Also showing matches for &quot;尻尾 · しっぽ&quot;",
   );
-  expect(note(filters)).toContain('href="?q=tail&amp;xl=0&amp;free=1"');
+  expect(note(filters)).toContain(
+    'href="?q=tail&amp;expand=false&amp;free=true"',
+  );
   expect(note({ ...filters, noTypo: true })).toContain(
-    'href="?q=tail&amp;typo=0&amp;xl=0&amp;free=1"',
+    'href="?q=tail&amp;typo=false&amp;expand=false&amp;free=true"',
   );
 });
 
 test("the results carry the translation note and related searches only when present", async () => {
   const base = {
     items: [item],
-    count: 1,
+    total: 1,
     page: 1,
-    totalPages: 1,
-    pageSize: 30,
+    total_pages: 1,
+    per_page: 30,
   };
   expect(
     collect(
-      await results({ ...base, expandedWith: ["スカート"] }),
+      await results({ ...base, expanded_with: ["スカート"] }),
       ExpansionNote,
     ).map((e) => e.props.words),
   ).toEqual([["スカート"]]);
   expect(
-    collect(await results({ ...base, expandedWith: [] }), ExpansionNote),
+    collect(await results({ ...base, expanded_with: [] }), ExpansionNote),
   ).toEqual([]);
   expect(collect(await results(base), ExpansionNote)).toEqual([]);
 
@@ -173,9 +179,9 @@ test("a related search replaces the words, keeps the filters and the model names
     />,
   );
   expect(html).toContain("Related searches");
-  expect(html).toContain('href="?q=Shinano%20long%20skirt&amp;free=1"');
+  expect(html).toContain('href="?q=Shinano+long+skirt&amp;free=true"');
   expect(html).toContain(
-    `href="?q=Shinano%20${encodeURIComponent("ミニスカート")}&amp;free=1"`,
+    `href="?q=Shinano+${encodeURIComponent("ミニスカート")}&amp;free=true"`,
   );
   expect(html.match(/<a /g)?.length).toBe(2);
 });
@@ -186,19 +192,21 @@ test("an empty search offers typo escape and related searches inside the empty s
     wrap(
       typoFilters,
       await results(
-        { items: [], count: 0, nameTypo, typoTolerant: nameTypo },
+        { items: [], total: 0, name_typo: nameTypo, typo_tolerant: nameTypo },
         { filters: typoFilters },
       ),
     );
-  expect(await typoPage(true)).toContain('href="?q=chifon%20dress&amp;typo=0');
-  expect(await typoPage(false)).not.toContain("typo=0");
+  expect(await typoPage(true)).toContain(
+    'href="?q=chifon+dress&amp;typo=false',
+  );
+  expect(await typoPage(false)).not.toContain("typo=false");
 
   const filters = { ...DEFAULT_FILTERS, q: "skirt", free: true };
   const emptyPage = async (searches: { label: string; q: string }[]) =>
     wrap(
       filters,
       await results(
-        { items: [], count: 0, semantic: "used" },
+        { items: [], total: 0, semantic: "used" },
         { filters, related: searches },
       ),
     );
@@ -206,13 +214,13 @@ test("an empty search offers typo escape and related searches inside the empty s
   const title = html.indexOf("No items found");
   expect(title).toBeGreaterThan(-1);
   expect(html.indexOf("Related searches")).toBeGreaterThan(title);
-  expect(html).toContain('href="?q=long%20skirt&amp;free=1"');
+  expect(html).toContain('href="?q=long+skirt&amp;free=true"');
   expect(await emptyPage([])).not.toContain("Related searches");
 });
 
 test("Results passes the full 24-item batch to ResultPages, and stricter-limit refusal offers the check", async () => {
   const items = Array.from({ length: 24 }, (_, i) => ({ ...item, id: i + 1 }));
-  const base = { items, count: 48, page: 2, totalPages: 2, pageSize: 24 };
+  const base = { items, total: 48, page: 2, total_pages: 2, per_page: 24 };
   const rendered = collect(
     await results(base, { filters: DEFAULT_FILTERS }),
     ResultPages,
@@ -241,11 +249,11 @@ test("pending and unavailable semantic notes render both with results and when e
     results(
       {
         items: count ? [item] : [],
-        count,
+        total: count,
         semantic,
         page: 1,
-        totalPages: 1,
-        pageSize: 20,
+        total_pages: 1,
+        per_page: 20,
       },
       { filters },
     );
@@ -320,7 +328,7 @@ test("signed-out and cold-start For you views render their own states, while fil
   ).toBeNull();
 
   const coldTree = await results(
-    { items: [], count: 0, recommendation: "empty" },
+    { items: [], total: 0, recommendation: "empty" },
     { filters },
   );
   expect(collect(coldTree, ForYouEmpty)).toHaveLength(1);
@@ -332,21 +340,25 @@ test("signed-out and cold-start For you views render their own states, while fil
 
   const filtered = { ...filters, free: true };
   const filteredTree = await results(
-    { items: [], count: 0, recommendation: "hybrid", widerCounts: [5] },
+    { items: [], total: 0, recommendation: "hybrid", wider_counts: [5] },
     { filters: filtered },
   );
   expect(collect(filteredTree, ForYouEmpty)).toHaveLength(0);
   expect(collect(filteredTree, EmptyResults)).toHaveLength(1);
+  // the facets' counts without each clause become the wider searches offered
+  expect(collect(filteredTree, EmptyResults)[0].props.wider).toEqual([
+    { key: "price", label: "Price is Free", count: 5 },
+  ]);
   expect(wrap(filtered, filteredTree)).toContain(MESSAGES.en["list.empty"]);
 });
 
 test("the fit marks are hidden while an avatar is picked or typed", async () => {
   const base = {
     items: [item],
-    count: 1,
+    total: 1,
     page: 1,
-    totalPages: 1,
-    pageSize: 30,
+    total_pages: 1,
+    per_page: 30,
   };
   const hidden = async (result: Record<string, unknown>, filters: Filters) =>
     collect(await results(result, { filters }), VStack).some(
@@ -356,8 +368,8 @@ test("the fit marks are hidden while an avatar is picked or typed", async () => 
   expect(await hidden(base, { ...DEFAULT_FILTERS, avatar: "shinano" })).toBe(
     true,
   );
-  const typed: Recognized = {
-    kind: "model",
+  const typed: Recognition = {
+    kind: "avatar",
     slug: "shinano",
     words: ["shinano"],
     typo: false,

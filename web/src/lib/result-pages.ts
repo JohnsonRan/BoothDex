@@ -18,14 +18,14 @@ const KEPT_MS = 5 * 60_000;
 export const drawnWith = (s: Settings) => `${s.ui} ${s.content} ${s.currency}`;
 
 /**
- * `base` (a query without `page`, `sem` or `item`) for results page `page`: page 1 has no `page`, and later pages
- * carry `sem=0` when the first page went without meaning-based matches, so they come from the same result set.
+ * `base` (a query without `page`, `semantic` or `item`) for results page `page`: page 1 has no `page`, and later pages
+ * carry `semantic=false` when the first page went without meaning-based matches, so they come from the same result set.
  */
 export function pageQuery(base: string, page: number, noSemantic: boolean) {
   return [
     base,
     page > 1 ? `page=${page}` : "",
-    page > 1 && noSemantic ? "sem=0" : "",
+    page > 1 && noSemantic ? "semantic=false" : "",
   ]
     .filter(Boolean)
     .join("&");
@@ -33,15 +33,15 @@ export function pageQuery(base: string, page: number, noSemantic: boolean) {
 
 const pairs = (search: string) => search.slice(1).split("&").filter(Boolean);
 
-/** The pairs of a search that choose the results, byte for byte: all but `page`, `sem` and `item`. */
+/** The pairs of a search that choose the results, byte for byte: all but `page`, `semantic` and `item`. */
 export const resultsQuery = (search: string) =>
   pairs(search)
-    .filter((p) => !/^(page|sem|item)=/.test(p))
+    .filter((p) => !/^(page|semantic|item)=/.test(p))
     .join("&");
 
 /**
- * The address bar's search for results page `page`. The other pairs are kept byte for byte (the catalogue's
- * lists use a literal "+"), and an open item's `item` stays last (components/item/item-data.ts).
+ * The address bar's search for results page `page`. The other pairs are kept byte for byte, and an open item's
+ * `item` stays last (components/item/item-data.ts).
  */
 export function withPage(search: string, page: number, noSemantic: boolean) {
   const query = [

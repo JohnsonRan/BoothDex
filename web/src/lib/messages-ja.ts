@@ -31,6 +31,7 @@ export const ja: Dict = {
   "sort.trending": "人気",
   "sort.relevant": "関連度",
   "sort.recommended": "おすすめ順",
+  "sort.favourited": "お気に入りの新しい順",
   "sort.newest": "新着",
   "sort.likes": "スキ!が多い順",
   "sort.priceAsc": "価格の安い順",
@@ -265,6 +266,8 @@ export const ja: Dict = {
   "saved.copyFailed": "RSS の URL をコピーできませんでした",
   "saved.loadFailed": "保存した検索を読み込めませんでした",
   "saved.limit": "保存できる検索の上限に達しました",
+  "saved.legacy":
+    "古い形式で保存された検索のため開けません。名前の変更と削除はできます。",
   "settings.sections": "設定のセクション",
   "settings.preferences": "環境設定",
   "settings.site": "BoothDex",
@@ -288,7 +291,9 @@ export const ja: Dict = {
   "settings.avatarsDesc":
     "持っているアバターです。まとめて絞り込みに使え、対応する商品には結果で印が付きます。",
   "settings.owned": "持っているアバター",
-  "settings.ownedDesc": "このブラウザーに最大 {count} 体まで保存されます。",
+  "settings.ownedDesc":
+    "最大 {count} 体。ログイン中はアカウントに、それ以外はこのブラウザーに保存されます。",
+  "owned.saveFailed": "持っているアバターを保存できませんでした",
   "settings.ownedSearch": "アバター名で検索",
   "settings.ownedNone": "アバターが見つかりません",
   "settings.uiDesc": "メニュー、ボタン、メッセージの言語です。",

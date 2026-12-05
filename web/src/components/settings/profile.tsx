@@ -108,7 +108,7 @@ function NameDialog({ onClose }: { onClose: () => void }) {
       return;
     }
     if (
-      !(await save("/api/account/profile", "PATCH", {
+      !(await save("/api/v1/me", "PATCH", {
         display_name: name.trim(),
       }))
     )
@@ -210,7 +210,7 @@ function PasswordDialog({ onClose }: { onClose: () => void }) {
       return;
     }
     const body = { current: values.current, new: values.next };
-    if (!(await save("/api/account/password", "POST", body))) return;
+    if (!(await save("/api/v1/me/password", "PUT", body))) return;
     toast({ body: t("profile.passwordSaved"), uniqueID: "profile" });
     onClose();
   };

@@ -31,6 +31,7 @@ export const en: Dict = {
   "sort.trending": "Trending",
   "sort.relevant": "Relevance",
   "sort.recommended": "Recommended",
+  "sort.favourited": "Recently favourited",
   "sort.newest": "Newest",
   "sort.likes": "Most likes",
   "sort.priceAsc": "Price: low to high",
@@ -263,6 +264,8 @@ export const en: Dict = {
   "saved.copyFailed": "Couldn't copy the RSS link",
   "saved.loadFailed": "Couldn't load saved searches",
   "saved.limit": "You've reached the saved-search limit",
+  "saved.legacy":
+    "Saved in an older format that can't be opened. You can rename or delete it.",
   "settings.sections": "Settings sections",
   "settings.preferences": "Preferences",
   "settings.site": "BoothDex",
@@ -287,7 +290,9 @@ export const en: Dict = {
   "settings.avatarsDesc":
     "The avatars you own. Filter by all of them at once, and see the items that fit them marked in the results.",
   "settings.owned": "Avatars you own",
-  "settings.ownedDesc": "Kept in this browser, up to {count}.",
+  "settings.ownedDesc":
+    "Up to {count}. Kept in your account when you're signed in, otherwise in this browser.",
+  "owned.saveFailed": "Couldn't save your avatars",
   "settings.ownedSearch": "Search avatar names",
   "settings.ownedNone": "No avatar found",
   "settings.uiDesc": "Used in menus, buttons and messages.",

@@ -17,6 +17,10 @@ function chrome() {
 /** Requests the guard refused: a page under test reaches only the lab's own origin (counted for the final report). */
 const refused = [];
 
+/** The searches that take `q`: the items, the personal views, and the facets of each. */
+const SEARCH =
+  /^\/api\/v1\/(items|me\/favorites|me\/recommendations)(\/facets)?$/;
+
 /**
  * Lets a request through only when it goes to a loopback host and cannot write or spend anything: no other host
  * (a check never sends test traffic to a real upstream), no item gallery (it counts a view and may read Booth), no
@@ -27,9 +31,9 @@ const allowed = (raw) => {
   const u = new URL(raw);
   if (u.protocol === "data:" || u.protocol === "blob:") return true;
   if (!["127.0.0.1", "localhost"].includes(u.hostname)) return false;
-  if (/^\/api\/items\/\d+\/gallery$/.test(u.pathname)) return false;
+  if (/^\/api\/v1\/items\/\d+\/images$/.test(u.pathname)) return false;
   if (process.env.LAB_AI_OFF === "1") return true;
-  return !(u.pathname === "/api/search" && u.searchParams.has("q"));
+  return !(SEARCH.test(u.pathname) && u.searchParams.has("q"));
 };
 
 process.on("exit", () =>

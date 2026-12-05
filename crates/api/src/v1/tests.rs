@@ -9,9 +9,6 @@ use sqlx::PgPool;
 
 use crate::AppState;
 
-/// Operations of the spec that are served with the site's switch to version 1.
-const NOT_YET: [&str; 2] = ["/me/saved-searches", "/me/saved-searches/{id}"];
-
 /// Each operation of docs/openapi.yaml: method, path, and whether it reads the session.
 fn operations() -> Vec<(Method, String, bool)> {
     let spec = include_str!("../../../../docs/openapi.yaml");
@@ -27,7 +24,6 @@ fn operations() -> Vec<(Method, String, bool)> {
         }
     }
     assert!(found.len() > 40, "read {} operations", found.len());
-    found.retain(|(_, path, _)| !NOT_YET.contains(&path.as_str()));
     found
 }
 
@@ -38,6 +34,8 @@ fn body(method: &Method, path: &str) -> Value {
         ("PUT", "/me/password") => json!({ "current": "x", "new": "0123456789" }),
         ("PUT", "/me/avatars") => json!({ "slugs": [] }),
         ("POST", "/me/views") => json!({ "views": [] }),
+        ("POST", "/me/saved-searches") => json!({ "name": "n", "query": "" }),
+        ("PATCH", "/me/saved-searches/{id}") => json!({ "name": "n" }),
         _ => json!({}),
     }
 }
@@ -75,7 +73,7 @@ async fn every_operation_of_the_spec_is_routed(pool: PgPool) {
             assert!(!["not_found", "method_not_allowed"].contains(&answer["code"].as_str().unwrap_or_default()), "{method} {path}: {status} {answer}");
         }
         // a route missing from the spec's list is not served
-        let (status, answer) = send(&base, Method::GET, "/me/saved-searches", &[], None).await;
+        let (status, answer) = send(&base, Method::GET, "/me/searches", &[], None).await;
         assert_eq!((status, answer["code"].as_str()), (StatusCode::NOT_FOUND, Some("not_found")));
     })
     .await;

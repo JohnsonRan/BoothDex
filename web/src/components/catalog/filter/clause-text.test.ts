@@ -35,7 +35,7 @@ describe("clauseTexts", () => {
   });
   test("set clauses read as the template's triggers, with display names", () => {
     const f = parseFilters(
-      "sc=avatar&avatars=manuka&adult=include&pmin=500&range=7d&if=quest+ma&tags=hair--short&extags=nsfw",
+      "category=avatar&avatar=manuka&content_rating=all&price_min=500&published_within=7d&feature=quest&feature=ma&tag=hair--short&exclude_tag=nsfw",
     );
     expect(clauseTexts(f, names, t)).toEqual({
       sc: "Categories is Avatars",
@@ -48,14 +48,14 @@ describe("clauseTexts", () => {
     });
   });
   test("the avatar view has gender instead of category", () => {
-    const f = parseFilters("v=avatars&gender=female&sc=avatar");
+    const f = parseFilters("kind=avatar&gender=female&category=avatar");
     expect(clauseTexts(f, names, t)).toEqual({ gender: "Gender is Female" });
   });
 });
 
 describe("wider searches", () => {
   const f = parseFilters(
-    "q=cat&authors=shop&sc=avatar&avatars=manuka&adult=include&free=1&range=7d&if=quest&tags=hair--short&extags=nsfw",
+    "q=cat&shop=shop&category=avatar&avatar=manuka&content_rating=all&free=true&published_within=7d&feature=quest&tag=hair--short&exclude_tag=nsfw",
   );
   test("clearing a clause sets defaults the search query leaves out", () => {
     for (const patch of Object.values(CLAUSE_CLEAR))
@@ -66,14 +66,14 @@ describe("wider searches", () => {
     const params = clauseParams(f);
     expect(params.map(([key]): string => key)).toEqual(Object.keys(all));
     expect(Object.fromEntries(params)).toEqual({
-      author: ["authors"],
-      sc: ["sc"],
-      avatar: ["avatars"],
-      adult: ["adult"],
+      author: ["shop"],
+      sc: ["category"],
+      avatar: ["avatar"],
+      adult: ["content_rating"],
       price: ["free"],
-      range: ["range"],
-      features: ["if"],
-      tags: ["tags", "extags"],
+      range: ["published_within"],
+      features: ["feature"],
+      tags: ["tag", "exclude_tag"],
     });
     for (const [key] of params) {
       const { [key]: _, ...rest } = all;
@@ -81,14 +81,14 @@ describe("wider searches", () => {
         rest,
       );
     }
-    expect(clauseParams(parseFilters("pmin=500&pmax=900"))).toEqual([
-      ["price", ["pmin", "pmax"]],
+    expect(clauseParams(parseFilters("price_min=500&price_max=900"))).toEqual([
+      ["price", ["price_min", "price_max"]],
     ]);
     expect(clauseParams(parseFilters("q=cat"))).toEqual([]);
     // a clause the row hides for this view takes no group: the API answers at most 8
     for (const query of [
-      "v=avatars&avatars=manuka&sc=hair&gender=female&authors=a&adult=include&free=1&range=7d&if=quest&tags=t",
-      "sc=hair&gender=female&authors=a",
+      "kind=avatar&avatar=manuka&category=hair&gender=female&shop=a&content_rating=all&free=true&published_within=7d&feature=quest&tag=t",
+      "category=hair&gender=female&shop=a",
     ]) {
       const g = parseFilters(query);
       expect(clauseParams(g).map(([key]): string => key)).toEqual(
@@ -97,7 +97,9 @@ describe("wider searches", () => {
     }
   });
   test("counts pair with the clauses; none found is left out, the most first", () => {
-    const g = parseFilters("sc=avatar&pmin=500&range=7d&if=quest");
+    const g = parseFilters(
+      "category=avatar&price_min=500&published_within=7d&feature=quest",
+    );
     const w = (key: ClauseKey, label: string, count: number) => ({
       key,
       label,
@@ -114,7 +116,7 @@ describe("wider searches", () => {
 
 describe("summaryTokens", () => {
   test("query, presets and clauses in row order", () => {
-    const f = parseFilters("v=avatars&q=cat&free=1");
+    const f = parseFilters("kind=avatar&q=cat&free=true");
     expect(summaryTokens(f, names, t)).toEqual([
       "Search cat",
       "Avatar bodies",
@@ -123,7 +125,7 @@ describe("summaryTokens", () => {
     ]);
   });
   test("multi-value clauses name their field; an upper bound reads as its comparison", () => {
-    const f = parseFilters("pmax=500&if=quest&tags=hair--short");
+    const f = parseFilters("price_max=500&feature=quest&tag=hair--short");
     expect(summaryTokens(f, names, t)).toEqual([
       "Price ≤ ¥500",
       "Features include Quest",
@@ -135,10 +137,26 @@ describe("summaryTokens", () => {
 describe("sortLabel", () => {
   test("a text search's default order is relevance and For you's is recommended", () => {
     expect(sortLabel(parseFilters("q=cat"), t)).toBe("Relevance");
-    expect(sortLabel(parseFilters("v=for-you"), t)).toBe("Recommended");
-    expect(sortLabel(parseFilters("v=for-you&q=hair"), t)).toBe("Relevance");
-    expect(sortLabel(parseFilters("v=for-you&sort=newest"), t)).toBe("Newest");
-    expect(sortLabel(parseFilters("sort=price&dir=asc"), t)).toBe(
+    expect(sortLabel(parseFilters("view=recommendations"), t)).toBe(
+      "Recommended",
+    );
+    expect(sortLabel(parseFilters("view=recommendations&q=hair"), t)).toBe(
+      "Relevance",
+    );
+    expect(sortLabel(parseFilters("view=recommendations&sort=newest"), t)).toBe(
+      "Newest",
+    );
+    // the favourites come newest favourite first, a text search among them too
+    expect(sortLabel(parseFilters("view=favorites"), t)).toBe(
+      "Recently favourited",
+    );
+    expect(sortLabel(parseFilters("view=favorites&q=hair"), t)).toBe(
+      "Recently favourited",
+    );
+    expect(sortLabel(parseFilters("view=favorites&sort=likes"), t)).toBe(
+      "Most likes",
+    );
+    expect(sortLabel(parseFilters("sort=price&order=asc"), t)).toBe(
       "Price: low to high",
     );
   });

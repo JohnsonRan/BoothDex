@@ -56,9 +56,9 @@ The keys are those of a Cloudflare Turnstile widget in managed mode. They come f
 ## Caching
 
 - `/img/*` responses carry `Cache-Control: public, max-age=31536000, immutable`.
-- `/api/items` (item records, the item card's first request) carries `Cache-Control: public, max-age=43200` (12 hours).
-- The catalogue lookups (`/api/avatars`, `/api/authors`, `/api/tags`, `/api/booth-tags`, `/api/categories`) carry `Cache-Control: public, max-age=300`.
-- `/api/items/{id}/gallery` counts a view on every request, and the account endpoints answer per visitor: cache neither.
+- The item records (`/api/v1/items/{id}`, the item card's first request, and `/api/v1/items/batch` when it found every id asked for) carry `Cache-Control: public, max-age=43200` (12 hours).
+- The catalogue lookups (`/api/v1/avatars`, `/api/v1/shops`, `/api/v1/tags`, `/api/v1/booth-tags`, `/api/v1/categories`) carry `Cache-Control: public, max-age=300`.
+- `/api/v1/items/{id}/images` counts a view on every request, and the account endpoints answer per visitor: cache neither.
 - SSE responses carry `Cache-Control: no-transform`.
 
 ## Cleanup

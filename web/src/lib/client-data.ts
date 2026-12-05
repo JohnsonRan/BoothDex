@@ -36,7 +36,7 @@ export function useTagSearch(q: string, ui: UiLang) {
     const ctl = new AbortController();
     const timer = setTimeout(() => {
       api<{ items: Tag[] }>(
-        `/api/tags?q=${encodeURIComponent(q)}&limit=${q ? 8 : 6}`,
+        `/api/v1/tags?q=${encodeURIComponent(q)}&per_page=${q ? 8 : 6}`,
         { signal: ctl.signal },
       )
         .then((r) => {

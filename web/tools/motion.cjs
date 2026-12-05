@@ -172,9 +172,9 @@ const settings = (p) => () =>
       ]);
     const p = await ctx.newPage();
     await p.addInitScript(RECORDER);
-    // the page's /api/search reads in flight, and when the last one started or ended
+    // the page's /api/v1/items reads in flight, and when the last one started or ended
     const searches = { open: 0, at: Date.now() };
-    const isSearch = (r) => new URL(r.url()).pathname === "/api/search";
+    const isSearch = (r) => new URL(r.url()).pathname === "/api/v1/items";
     p.on("request", (r) => {
       if (!isSearch(r)) return;
       searches.open++;

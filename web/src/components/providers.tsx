@@ -87,8 +87,8 @@ function showChrome() {
 }
 
 /** Disables automatic prefetching on Next.js links: with cacheComponents enabled, concurrent prefetches of
- *  `/`, `/?v=favourites` and `/?v=recent` overwrite the same `/` segment entry in the client router cache,
- *  and prefetching `/?v=favourites` while signed out issues a 401 request before any click. */
+ *  `/`, `/?view=favorites` and `/?view=recent` overwrite the same `/` segment entry in the client router cache,
+ *  and prefetching `/?view=favorites` while signed out issues a 401 request before any click. */
 export function AppLink({
   prefetch = false,
   ...props

@@ -28,6 +28,7 @@ export const zh = {
   "sort.trending": "热门",
   "sort.relevant": "相关度",
   "sort.recommended": "为你推荐",
+  "sort.favourited": "最近收藏",
   "sort.newest": "最新",
   "sort.likes": "点赞最多",
   "sort.priceAsc": "价格从低到高",
@@ -254,6 +255,7 @@ export const zh = {
   "saved.copyFailed": "无法复制 RSS 地址",
   "saved.loadFailed": "无法加载保存的搜索",
   "saved.limit": "已达到保存搜索的数量上限",
+  "saved.legacy": "此搜索以旧格式保存，无法打开，可以重命名或删除。",
   "settings.sections": "设置分类",
   "settings.preferences": "偏好",
   "settings.site": "BoothDex",
@@ -274,7 +276,9 @@ export const zh = {
   "settings.avatarsDesc":
     "你拥有的虚拟形象。筛选时可以一次选中它们，结果里适配它们的商品会标出来。",
   "settings.owned": "拥有的虚拟形象",
-  "settings.ownedDesc": "保存在此浏览器中，最多 {count} 个。",
+  "settings.ownedDesc":
+    "最多 {count} 个。登录后保存在账号中，否则保存在此浏览器中。",
+  "owned.saveFailed": "无法保存拥有的虚拟形象",
   "settings.ownedSearch": "搜索虚拟形象名称",
   "settings.ownedNone": "没有找到这个虚拟形象",
   "settings.uiDesc": "菜单、按钮和提示使用的语言。",

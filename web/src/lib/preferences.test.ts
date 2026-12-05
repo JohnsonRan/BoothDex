@@ -55,14 +55,14 @@ test("item text that follows the interface language is sent to the account as su
   expect(
     sentWhileSignedIn(() => savePreferences({ content: "ui", ui: "ja" })),
   ).toEqual([
-    ["/api/account/preferences", "PUT", '{"language":"ui","ui":"ja"}'],
+    ["/api/v1/me/preferences", "PATCH", '{"language":"ui","ui":"ja"}'],
   ]);
 });
 
 test("reduce motion follows the account both ways", () => {
   expect(
     sentWhileSignedIn(() => savePreferences({ motion: "reduce" })),
-  ).toEqual([["/api/account/preferences", "PUT", '{"motion":"reduce"}']]);
+  ).toEqual([["/api/v1/me/preferences", "PATCH", '{"motion":"reduce"}']]);
   expect(accountPatch({ motion: "reduce" }, DEFAULT_SETTINGS)).toEqual({
     motion: "reduce",
   });
@@ -89,7 +89,7 @@ test("my avatar goes to the account only while signed in", () => {
     globalThis.fetch = realFetch;
   }
   expect(sent).toEqual([
-    ["/api/account/preferences", "PUT", '{"avatar":"manuka"}'],
+    ["/api/v1/me/preferences", "PATCH", '{"avatar":"manuka"}'],
   ]);
 });
 
