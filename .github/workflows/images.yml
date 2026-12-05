@@ -10,6 +10,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "crates/**"
+      - "docs/openapi.yaml"
       - "web/**"
       - "deploy/Dockerfile"
       - "deploy/web.Dockerfile"

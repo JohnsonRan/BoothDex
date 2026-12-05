@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Query, State};
+use axum::extract::{RawQuery, State};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::{Deserialize, Serialize};
@@ -135,18 +135,15 @@ fn validate(nickname: &str, body: &str) -> Result<(String, String), Refusal> {
     Ok((nickname.to_owned(), body))
 }
 
-#[derive(Deserialize)]
-pub(crate) struct ListQuery {
-    before: Option<i64>,
-}
-
-pub(crate) async fn list(State(s): State<Arc<AppState>>, ClientIp(ip): ClientIp, tier: Tier, Query(q): Query<ListQuery>) -> Result<Response, ApiError> {
+/// The newest page, or with `before` the page older than that id.
+pub(crate) async fn list(State(s): State<Arc<AppState>>, ClientIp(ip): ClientIp, tier: Tier, RawQuery(q): RawQuery) -> Result<Response, ApiError> {
+    let before: Option<i64> = crate::v1::query::Query::parse(q.as_deref().unwrap_or_default()).num("before");
     s.limits.lookup.check(ip, &tier).await?;
     let mut entries: Vec<GuestbookEntry> = sqlx::query_as(
         "select id, nickname, body, status, created_at from guestbook
          where hidden_at is null and ($1::bigint is null or id < $1) order by id desc limit $2",
     )
-    .bind(q.before)
+    .bind(before)
     .bind(PAGE + 1)
     .fetch_all(&s.pool)
     .await?;

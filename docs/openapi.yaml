@@ -18,6 +18,7 @@ info:
       A parameter that takes one value reads its first one. A value outside a parameter's schema reads as the
       parameter's default.
     - A request is refused with `429` and `Retry-After` when it exceeds a rate limit.
+    - While the catalogue loads after a start, every operation answers `503` with `Retry-After` and the code `starting`.
     - Readiness is outside version 1: `GET /api/health` answers 200 once the catalogue is loaded and 503 while it
       loads.
     - Account endpoints read the `session` cookie that `POST /auth/login` sets. A browser request that is not
@@ -46,6 +47,9 @@ tags:
   - name: guestbook
     summary: Guestbook
     description: Public messages to the site's maintainer
+  - name: specification
+    summary: Specification
+    description: This document
 
 paths:
   /items:
@@ -430,7 +434,12 @@ paths:
         - $ref: "#/components/parameters/free"
         - $ref: "#/components/parameters/price_min"
         - $ref: "#/components/parameters/price_max"
+        - $ref: "#/components/parameters/published_within"
+        - $ref: "#/components/parameters/published_after"
+        - $ref: "#/components/parameters/published_before"
         - $ref: "#/components/parameters/kind"
+        - $ref: "#/components/parameters/avatar_support"
+        - $ref: "#/components/parameters/typo"
         - name: lang
           in: query
           description: Label each tag in this language when the tag dictionary has it.
@@ -1187,6 +1196,21 @@ paths:
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Problem" }
 
+  /openapi.yaml:
+    get:
+      tags: [specification]
+      operationId: getSpecification
+      summary: Get this specification
+      security: []
+      description: Returns this document as the answering server was built with it.
+      responses:
+        "200":
+          description: This document
+          content:
+            application/yaml:
+              schema: { type: string }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
 components:
   securitySchemes:
     session:
@@ -1545,6 +1569,9 @@ components:
         - avatar_slug
         - supported
         - gender
+        - needs_enrichment
+        - last_listed_at
+        - enrich_failures
         - media
         - booth_tags
         - variations
@@ -1594,6 +1621,18 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Gender"
             - type: "null"
+        needs_enrichment:
+          description: |
+            AI enrichment has not read the item since it was added or its title or description changed, so its
+            categories, rating, features and avatar links may still change.
+          type: boolean
+        last_listed_at:
+          description: When a crawl last found the item listed on BOOTH; null before the first.
+          type: [string, "null"]
+          format: date-time
+        enrich_failures:
+          description: Failed AI enrichment attempts since the item's text last changed; enrichment stops trying at 3.
+          type: integer
         media:
           type: array
           items: { type: string, format: uri }

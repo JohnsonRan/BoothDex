@@ -1,0 +1,6 @@
+# Findings of Redocly CLI (redocly.yaml) left in place, each with its reason.
+docs/openapi.yaml:
+  operation-4xx-response:
+    # GET /auth/registration reads only the server's settings, without a session, a parameter or a rate limit, so no
+    # 4XX answer can occur.
+    - '#/paths/~1auth~1registration/get/responses'

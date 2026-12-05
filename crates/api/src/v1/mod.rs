@@ -13,12 +13,14 @@ mod saved_tests;
 #[cfg(test)]
 mod shape_tests;
 #[cfg(test)]
+mod spec_tests;
+#[cfg(test)]
 mod tests;
 
 use std::sync::Arc;
 
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
@@ -31,15 +33,22 @@ pub(crate) use catalogue::{categories, lookup, related, suggestions};
 #[cfg(test)]
 pub(crate) use items::{Facets, ItemPage, Recognition, RecognitionKind, batch, favourites, feed, list, list_facets, recommendations};
 
+/// docs/openapi.yaml, built into the binary, so the document a server hands out describes that server's API.
+pub(crate) const SPEC: &str = include_str!("../../../../docs/openapi.yaml");
+/// The document changes only with a deploy. A browser keeps it 5 minutes, as it keeps the lookups (lookups.rs): a kept
+/// copy lags a deploy by at most that long, and a second download within the window asks nothing.
+const SPEC_CACHE: &str = "public, max-age=300";
+
 /// Every version 1 route.
 pub(crate) fn routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
-    // public: catalogue lookups
+    // public: catalogue lookups, and this API's specification
     let lookups = Router::new()
         .route("/avatars", get(catalogue::lookup(|s| &s.avatars)))
         .route("/shops", get(catalogue::lookup(|s| &s.authors)))
         .route("/tags", get(catalogue::lookup(|s| &s.tags)))
         .route("/booth-tags", get(catalogue::lookup(|s| &s.booth_tags)))
         .route("/categories", get(catalogue::categories))
+        .route("/openapi.yaml", get(spec))
         .route_layer(axum::middleware::from_fn_with_state(state.clone(), crate::lookups::lookup_rate_limit));
     // public: signing up, in and out and whether sign-up is open; every /me route reads the session itself
     let account = Router::new()
@@ -84,4 +93,9 @@ pub(crate) fn routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
 
 pub(crate) async fn add_guestbook_entry(State(s): State<Arc<AppState>>, ClientIp(ip): ClientIp, Json(b): Json<guestbook::NewEntry>) -> Result<Response, ApiError> {
     Ok((StatusCode::CREATED, Json(guestbook::add(&s, ip, b).await?)).into_response())
+}
+
+/// `application/yaml` is YAML's registered media type (RFC 9512).
+async fn spec() -> Response {
+    ([(header::CONTENT_TYPE, "application/yaml"), (header::CACHE_CONTROL, SPEC_CACHE)], SPEC).into_response()
 }

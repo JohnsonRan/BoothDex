@@ -2,7 +2,8 @@
 // The settings dialog's panels, filled into template settings-dialog's: Appearance as its AppearancePanel's
 // card (page.tsx:1269-1306: the colour theme cards, then rows of switches), Language & region as its LanguagePanel
 // (page.tsx:1797-1885, a Selector per row; more than three choices each), and About with master's credits
-// (settings-menu.tsx:128-157) as rows whose control opens the link (a Button: an action, not a value). The
+// (settings-menu.tsx:128-157) as rows whose control opens the link (a Button: an action, not a value), and a row
+// that downloads the API specification the API serves (docs/openapi.yaml). The
 // values are the same settings the top-bar menus change (Providers' `update`), so both always agree. Signed in,
 // Devices lists the account's sessions as rows of the same card, each with a Sign out Button but this one,
 // which carries a Token instead.
@@ -15,7 +16,7 @@ import { Spinner } from "@astryxdesign/core/Spinner";
 import { Switch } from "@astryxdesign/core/Switch";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Token } from "@astryxdesign/core/Token";
-import { useCallback, useEffect, useState } from "react";
+import { type ComponentProps, useCallback, useEffect, useState } from "react";
 import { useAccount } from "@/components/account/session";
 import { CURRENCY_SYMBOLS } from "@/components/frame/header-controls";
 import { useLegalDialog } from "@/components/legal/legal-dialog";
@@ -286,6 +287,11 @@ const LINKS = [
   },
 ] as const;
 
+/** The API specification's link: a plain anchor that downloads, which Next's router leaves alone. */
+function SpecDownload(props: ComponentProps<"a">) {
+  return <a {...props} download="boothdex-openapi.yaml" />;
+}
+
 function AboutPanel() {
   const { t } = useUi();
   const legal = useLegalDialog();
@@ -343,6 +349,22 @@ function AboutPanel() {
             />
           );
         })}
+        <SettingsRow
+          title={t("settings.api")}
+          icon="site:api"
+          description={t("settings.apiDesc")}
+          control={
+            <Button
+              label={`${t("settings.download")} ${t("settings.api")}`}
+              variant="secondary"
+              size="sm"
+              href="/api/v1/openapi.yaml"
+              as={SpecDownload}
+            >
+              {t("settings.download")}
+            </Button>
+          }
+        />
       </SettingsCard>
       {legal.dialog}
     </>

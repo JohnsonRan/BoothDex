@@ -30,10 +30,11 @@ pub(crate) async fn categories(State(s): State<Arc<AppState>>) -> Response {
 
 /// The palette's matches of each kind for `q`, which is required.
 pub(crate) async fn suggestions(State(s): State<Arc<AppState>>, limit::ClientIp(ip): limit::ClientIp, tier: limit::Tier, RawQuery(q): RawQuery) -> Result<Response, ApiError> {
-    let req = Query::parse(q.as_deref().unwrap_or_default()).search();
-    let Some(text) = req.q else { return Err(Refusal::BadRequest.with("`q` is required.")) };
+    let q = Query::parse(q.as_deref().unwrap_or_default());
+    let (text, adult) = (q.get("q"), q.adult());
+    let Some(text) = text else { return Err(Refusal::BadRequest.with("`q` is required.")) };
     s.limits.palette.check(ip, &tier).await?;
-    let found = palette::suggest(&s, text, req.adult).await?;
+    let found = palette::suggest(&s, text.to_owned(), adult).await?;
     Ok(Json(json!({
         "items": found.items,
         "item_count": found.item_count,
@@ -50,6 +51,6 @@ pub(crate) async fn related(State(s): State<Arc<AppState>>, limit::ClientIp(ip):
     use limit::Check as _;
     s.limits.related.check(ip)?;
     let q = Query::parse(q.as_deref().unwrap_or_default());
-    let searches = related::searches_for(&s, &q.search(), q.flag("typo", true), q.get("lang")).await?;
+    let searches = related::searches_for(&s, &q.filters(), q.flag("typo", true), q.get("lang")).await?;
     Ok(Json(related::RelatedResponse { searches }).into_response())
 }

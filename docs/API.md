@@ -1,6 +1,6 @@
 # API reference
 
-The public HTTP API of `api`, version 1, reached through `web` under `/api/v1`. The full specification, with every parameter, schema and error code, is [openapi.yaml](openapi.yaml) (OpenAPI 3.2). What a search does with its words is in [Search behaviour](SEARCH.md).
+The public HTTP API of `api`, version 1, reached through `web` under `/api/v1`. The full specification, with every parameter, schema and error code, is [openapi.yaml](openapi.yaml) (OpenAPI 3.2), which the API also serves at `GET /api/v1/openapi.yaml`. What a search does with its words is in [Search behaviour](SEARCH.md).
 
 ## Conventions
 
@@ -10,6 +10,7 @@ The public HTTP API of `api`, version 1, reached through `web` under `/api/v1`. 
 - Every error is `application/problem+json` ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)) with a stable `code`.
 - A request over a rate limit is refused with `429` and `Retry-After`. When a Turnstile check lifts the limit, the problem's `code` is `verification_offered` and `site_key` holds the key for `POST /auth/verification`.
 - Account endpoints read the `session` cookie that `POST /auth/login` sets. A browser write that is not same-origin is refused with `cross_site_request`.
+- While the catalogue loads after a start, every operation answers `503` with `Retry-After` and the code `starting`.
 - Readiness is outside version 1: `GET /api/health` answers 200 once the catalogue is loaded and 503 while it loads.
 
 ## Endpoints
@@ -40,6 +41,7 @@ The public HTTP API of `api`, version 1, reached through `web` under `/api/v1`. 
 | `GET`, `POST /me/saved-searches`, `PATCH`, `DELETE /me/saved-searches/{id}` | Saved searches |
 | `GET /me/sessions`, `DELETE /me/sessions/{id}` | Signed-in sessions |
 | `GET`, `POST /guestbook/entries` | Guestbook messages |
+| `GET /openapi.yaml` | This specification, as YAML |
 
 ## Search parameters
 
@@ -61,15 +63,15 @@ The public HTTP API of `api`, version 1, reached through `web` under `/api/v1`. 
 | `published_within`, `published_after`, `published_before` | Items published in the last `7d`, `30d`, `90d` or `1y`, or between two dates (UTC) |
 | `kind`, `avatar_support` | `kind=avatar` keeps avatar bodies; `avatar_support` then keeps those items support, those none do, or `all` |
 
-The searches, but not the feed, also take these:
+The searches and their facets, but not the feed, also take these:
 
 | Parameter | Effect |
 |---|---|
-| `sort`, `order` | `relevance`, `recommended`, `trending` (likes decayed by age), `newest`, `price`, `likes` or `title`; `asc` or `desc`. Without a `sort`, `/me/favorites` orders newest favourite first, `/me/recommendations` recommended first, and `/items` by relevance. Without a text query, `relevance` orders by trending, and recommended first on `/me/recommendations` |
+| `sort`, `order` (searches only) | `relevance`, `recommended`, `trending` (likes decayed by age), `newest`, `price`, `likes` or `title`; `asc` or `desc`. Without a `sort`, `/me/favorites` orders newest favourite first, `/me/recommendations` recommended first, and `/items` by relevance. Without a text query, `relevance` orders by trending, and recommended first on `/me/recommendations` |
 | `semantic=false` | Leaves out the matches by meaning, so no embedding is asked for; the words, and the BOOTH tags that translate them, still match |
 | `expand=false` | Leaves out the BOOTH tags that translate the query (`expanded_with`); the words still match the tag dictionary's words |
 | `typo=false` | Reads no word as a misspelt avatar; a name spelt right still counts |
-| `head` | Returns records for the first `head` items of the page only; the paging fields stay those of the whole page |
+| `head` (searches only) | Returns records for the first `head` items of the page only; the paging fields stay those of the whole page |
 | `without` (facets only) | A group of filter names, repeated for each group, at most 8. A search that finds nothing then also returns `wider_counts`: what it finds without each group, in order |
 
 ## Search response fields

@@ -23,6 +23,8 @@ COPY --from=planner /src/recipe.json recipe.json
 RUN for i in 1 2 3; do CARGO_BUILD_WARNINGS=allow cargo chef cook --release --recipe-path recipe.json -p api -p imgproxy -p worker --features imgproxy/libavif && break; [ $i = 3 ] && exit 1; sleep 10; done
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
+# the api binary embeds the API specification (crates/api/src/v1/mod.rs)
+COPY docs/openapi.yaml ./docs/
 RUN cargo build --release -p api -p imgproxy -p worker --features imgproxy/libavif \
  && mkdir -p /out && cp target/release/api target/release/imgproxy target/release/worker /out/
 

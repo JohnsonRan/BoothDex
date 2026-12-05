@@ -273,7 +273,7 @@ cd web && bun test && bunx next typegen && bunx tsc --noEmit && bunx biome check
 The API is served as version 1 under `/api/v1`. `GET /api/v1/items` searches, filtered by parameters such as `q`,
 `avatar`, `shop`, `tag` and `content_rating`; the other endpoints serve item records, lookups, the feed, the account
 and the guestbook. The [API reference](docs/API.md) lists every endpoint, parameter and response field, and
-[openapi.yaml](docs/openapi.yaml) specifies them.
+[openapi.yaml](docs/openapi.yaml) specifies them; the API serves that file at `/api/v1/openapi.yaml`.
 
 ## Acknowledgments
 
