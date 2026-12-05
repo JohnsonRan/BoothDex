@@ -1,5 +1,5 @@
 // Fake OpenAI-compatible provider for testing the AI jobs without a key or cost.
-//   bun scripts/mock-ai.ts            -> http://127.0.0.1:3555/v1  (any API key works)
+//   bun scripts/mock-ai.ts            -> http://127.0.0.1:3555/v1  (any API key works; set it as AI_BASE_URL, /admin refuses loopback)
 //   MOCK_PARTIAL=1 bun scripts/mock-ai.ts   enrich replies omit zh and original_language,
 //                                            to check that earlier values survive
 // /v1/models lists one model; /v1/chat/completions answers the two prompts our worker sends:

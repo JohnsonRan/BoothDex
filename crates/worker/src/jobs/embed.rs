@@ -1,7 +1,5 @@
 //! Semantic-search embedding job, model-change invalidation and query-embedding cache pruning.
 
-use std::time::Duration;
-
 use anyhow::Result;
 use serde_json::Value;
 use sqlx::PgPool;
@@ -63,7 +61,7 @@ pub async fn embed(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
     clear_embeddings_on_model_change(ctx, &model).await?;
 
     let total: i64 = sqlx::query_scalar("select count(*) from items where status = 'ok' and embedding is null").fetch_one(ctx.pool).await?;
-    let http = reqwest::Client::builder().timeout(Duration::from_secs(120)).build()?;
+    let http = crate::ai::provider_http()?;
     // done: vectors written; sent: items sent to the provider, which bounds a trial run's `limit` even when
     // vectors are discarded because the item changed meanwhile
     let (mut done, mut sent, mut below) = (0i64, 0i64, i64::MAX);
