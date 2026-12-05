@@ -20,11 +20,16 @@ pub struct LoginThrottle(Mutex<HashMap<String, (u32, Instant)>>);
 
 impl LoginThrottle {
     pub(crate) fn blocked(&self, key: &str) -> bool {
-        self.blocked_at(key, Instant::now())
+        self.locked_for(key).is_some()
     }
-    fn blocked_at(&self, key: &str, now: Instant) -> bool {
+    /// How long the key stays locked; `None` when it is not.
+    pub(crate) fn locked_for(&self, key: &str) -> Option<Duration> {
+        self.locked_at(key, Instant::now())
+    }
+    fn locked_at(&self, key: &str, now: Instant) -> Option<Duration> {
         let map = self.0.lock().unwrap();
-        map.get(key).is_some_and(|(n, t)| *n >= MAX_FAILURES && now.duration_since(*t) < LOCKOUT)
+        let (_, start) = map.get(key).filter(|(n, _)| *n >= MAX_FAILURES)?;
+        LOCKOUT.checked_sub(now.duration_since(*start)).filter(|left| !left.is_zero())
     }
     /// True when this failure locks the key: once per window, at exactly `MAX_FAILURES`.
     pub(crate) fn fail(&self, key: &str) -> bool {
@@ -76,9 +81,9 @@ pub(super) async fn check_own_password(s: &AppState, ip: IpAddr, user_id: i64, p
     let (username, hash): (String, String) =
         sqlx::query_as("select username, password_hash from users where id = $1").bind(user_id).fetch_one(&s.pool).await?;
     let key = username.to_lowercase();
-    // its 429 is visible: the caller is signed in to this account
-    if s.throttle.blocked(&key) {
-        return Err(Refusal::TooManyAttempts.into());
+    // its 429 and its time left are visible: the caller is signed in to this account
+    if let Some(left) = s.throttle.locked_for(&key) {
+        return Err(ApiError::Locked(Refusal::TooManyAttempts, left.as_secs() + u64::from(left.subsec_nanos() > 0)));
     }
     if !verify_password(password, hash).await? {
         let locked_now = s.throttle.fail(&key);
@@ -160,8 +165,8 @@ mod tests {
         assert_eq!(map["active"], (MAX_FAILURES, start));
         assert_eq!(map["new"].0, 1);
         drop(map);
-        assert!(t.blocked_at("locked", now));
-        assert!(t.blocked_at("active", now));
+        assert!(t.locked_at("locked", now).is_some());
+        assert!(t.locked_at("active", now).is_some());
     }
 
     #[test]
@@ -170,11 +175,11 @@ mod tests {
         let start = Instant::now();
         let now = start + LOCKOUT;
         t.0.lock().unwrap().insert("expired".into(), (MAX_FAILURES, start));
-        assert!(t.blocked_at("expired", now - Duration::from_nanos(1)));
-        assert!(!t.blocked_at("expired", now));
+        assert_eq!(t.locked_at("expired", now - Duration::from_nanos(1)), Some(Duration::from_nanos(1)));
+        assert!(t.locked_at("expired", now).is_none());
         t.fail_at("expired", now);
         assert_eq!(t.0.lock().unwrap()["expired"], (1, now));
-        assert!(!t.blocked_at("expired", now));
+        assert!(t.locked_at("expired", now).is_none());
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -253,7 +258,11 @@ mod tests {
         for i in 0..MAX_FAILURES as u8 {
             assert_eq!(status(change([198, 51, 100, i]).await), StatusCode::FORBIDDEN);
         }
-        assert_eq!(status(change([198, 51, 100, 200]).await), StatusCode::TOO_MANY_REQUESTS);
+        // the lockout says when it lifts, rounded up to a whole second
+        let locked = change([198, 51, 100, 200]).await.into_response();
+        assert_eq!(locked.status(), StatusCode::TOO_MANY_REQUESTS);
+        let retry_after: u64 = locked.headers()["retry-after"].to_str().unwrap().parse().unwrap();
+        assert!((LOCKOUT.as_secs() - 60..=LOCKOUT.as_secs()).contains(&retry_after), "{retry_after}");
         assert!(state.throttle.blocked("a"));
     }
 }
