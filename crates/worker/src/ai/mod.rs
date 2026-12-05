@@ -36,11 +36,18 @@ impl std::fmt::Display for ProviderError {
 
 impl std::error::Error for ProviderError {}
 
+/// The client for requests to the AI provider. The API checks that a base URL entered in /admin resolves to public
+/// addresses only, so this client follows no redirect, which would send the request on to an address nobody checked,
+/// and uses no proxy, which would resolve the host itself.
+pub(crate) fn provider_http() -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder().timeout(Duration::from_secs(120)).redirect(reqwest::redirect::Policy::none()).no_proxy().build()
+}
+
 impl Ai {
     /// `None` when the provider isn't configured (base URL, model and key are all needed).
     pub fn from_config(c: &AiConfig) -> Result<Option<Self>> {
         let (Some(base_url), Some(model), Some(api_key)) = (c.base_url.clone(), c.model.clone(), c.api_key.clone()) else { return Ok(None) };
-        let http = reqwest::Client::builder().timeout(Duration::from_secs(120)).build()?;
+        let http = provider_http()?;
         Ok(Some(Self { http, base_url, model, api_key, reasoning_effort: c.reasoning_effort }))
     }
 

@@ -11,8 +11,16 @@ use sqlx::PgPool;
 
 use super::{AiSettings, put_ai, save_ai, test_ai};
 use crate::account;
+use crate::state::AppState;
 
 const NO_ENV: fn(&str) -> Option<String> = |_| None;
+
+/// The test state with the public-address check off: these tests are about which URL a key follows, and their
+/// providers are `.example` names that never resolve or loopback stand-ins.
+fn loopback_state(pool: &PgPool) -> Arc<AppState> {
+    let state = Arc::try_unwrap(account::test_state(pool.clone())).ok().unwrap();
+    Arc::new(AppState { ai_url_must_be_public: false, ..state })
+}
 
 fn ai(base_url: Option<&str>, api_key: Option<&str>) -> AiSettings {
     AiSettings { base_url: base_url.map(Into::into), model: None, api_key: api_key.map(Into::into), reasoning_effort: None, embed_model: None }
@@ -52,7 +60,7 @@ async fn admin_session(pool: &PgPool) -> HeaderMap {
 #[sqlx::test(migrations = "../core/migrations")]
 #[ignore = "requires PostgreSQL with pgvector"]
 async fn a_new_base_url_needs_the_key_again(pool: PgPool) {
-    let state = account::test_state(pool.clone());
+    let state = loopback_state(&pool);
     let save = |b: AiSettings| save_ai(&state, b, NO_ENV);
 
     // first setup: no key stored yet, so the URL may move freely
@@ -110,7 +118,7 @@ async fn a_key_from_the_environment_pins_the_base_url(pool: PgPool) {
     let public = super::public_ai(&config);
     assert_eq!((&public["from_env"]["base_url"], &public["from_env"]["api_key"]), (&json!(true), &json!(true)));
 
-    let state = account::test_state(pool.clone());
+    let state = loopback_state(&pool);
     let save = |b: AiSettings| save_ai(&state, b, env_key);
     // the form sends the unchanged URL with every save
     let mut model = ai(Some("https://a.example/v1/"), None);
@@ -147,7 +155,7 @@ async fn a_url_hidden_by_ai_base_url_is_not_stored(pool: PgPool) {
         .await
         .unwrap();
     let env_url = |k: &str| (k == "AI_BASE_URL").then(|| "https://env.example/v1".to_owned());
-    let state = account::test_state(pool.clone());
+    let state = loopback_state(&pool);
     // the form sends the environment's value; the other fields of the save are still stored
     for url in ["https://env.example/v1", "https://evil.example/v1"] {
         let mut b = ai(Some(url), None);
@@ -189,7 +197,7 @@ async fn a_refused_save_sends_no_key_to_the_new_host(pool: PgPool) {
     }
     let (old, old_seen) = provider().await;
     let (new, new_seen) = provider().await;
-    let state = account::test_state(pool.clone());
+    let state = loopback_state(&pool);
     let h = admin_session(&pool).await;
     let put = |b: AiSettings| put_ai(State(state.clone()), h.clone(), Json(b));
     let test = || test_ai(State(state.clone()), h.clone());
@@ -206,4 +214,64 @@ async fn a_refused_save_sends_no_key_to_the_new_host(pool: PgPool) {
     assert_eq!(outcome(test().await).await, "ok");
     assert_eq!(*new_seen.lock().unwrap(), ["Bearer sk-new"]);
     assert_eq!(old_seen.lock().unwrap().len(), 1);
+}
+
+#[sqlx::test(migrations = "../core/migrations")]
+#[ignore = "requires PostgreSQL with pgvector"]
+async fn a_new_base_url_must_reach_a_public_address(pool: PgPool) {
+    let state = account::test_state(pool.clone());
+    let save = |url: &str| save_ai(&state, ai(Some(url), None), NO_ENV);
+
+    for url in [
+        "http://127.0.0.1:9/v1",
+        "http://2130706433/v1",
+        "http://[::1]/v1",
+        "http://[::ffff:127.0.0.1]/v1",
+        "http://localhost/v1",
+        "http://169.254.169.254/latest",
+        "http://10.0.0.1/v1",
+        "http://100.64.0.1/v1",
+    ] {
+        assert_eq!(outcome(save(url).await).await, "bad_ai_settings", "{url}");
+    }
+    // refused for its shape, before and without the address check: the appended endpoint path would end up in the
+    // query or fragment
+    let loopback = loopback_state(&pool);
+    for url in ["http://127.0.0.1:9/internal?x=", "https://1.1.1.1/v1#", "https://user:pw@1.1.1.1/v1", "ftp://1.1.1.1/v1"] {
+        assert_eq!(outcome(save(url).await).await, "bad_ai_settings", "{url}");
+        assert_eq!(outcome(save_ai(&loopback, ai(Some(url), None), NO_ENV).await).await, "bad_ai_settings", "{url}");
+    }
+    assert_eq!(stored(&pool).await.get("base_url"), None);
+    // an address literal is checked without DNS, so this passes offline
+    assert_eq!(outcome(save("https://1.1.1.1/v1").await).await, "ok");
+
+    // a saved address is not resolved again, so a provider saved before the check keeps saving with other fields
+    sqlx::query("update app_settings set value = value || '{\"base_url\": \"http://10.0.0.1/v1\"}' where key = 'ai'").execute(&pool).await.unwrap();
+    let mut model = ai(Some("http://10.0.0.1/v1"), None);
+    model.model = Some("m".into());
+    assert_eq!(outcome(save_ai(&state, model, NO_ENV).await).await, "ok");
+    assert_eq!(stored(&pool).await["model"], "m");
+}
+
+#[sqlx::test(migrations = "../core/migrations")]
+#[ignore = "requires PostgreSQL with pgvector"]
+async fn the_provider_check_follows_no_redirect(pool: PgPool) {
+    for k in ["AI_BASE_URL", "AI_API_KEY"] {
+        assert!(std::env::var(k).ok().is_none_or(|v| v.trim().is_empty()), "unset {k} for this test");
+    }
+    let (internal, internal_seen) = provider().await;
+    let app = axum::Router::new().fallback(move || {
+        let to = format!("{internal}/models");
+        async move { axum::response::Redirect::temporary(&to) }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let state = loopback_state(&pool);
+    let h = admin_session(&pool).await;
+
+    assert_eq!(outcome(put_ai(State(state.clone()), h.clone(), Json(ai(Some(&url), Some("sk")))).await).await, "ok");
+    assert_eq!(outcome(test_ai(State(state), h).await).await, "provider_failed");
+    let reached = internal_seen.lock().unwrap().clone();
+    assert!(reached.is_empty(), "the redirect target got {reached:?}");
 }

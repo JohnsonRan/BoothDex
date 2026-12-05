@@ -231,7 +231,7 @@ ADMIN_USERNAMES=admin target/release/api &   # :3000 (先に起動した api を
 target/release/worker once incremental '{"max_pages": 3, "full": true}'
 ```
 
-- **モック AI プロバイダー**: API キーがない場合でも、`bun scripts/mock-ai.ts` を起動して管理画面の AI 接続先に `http://127.0.0.1:3555/v1` を指定し、任意の API キーと一緒に保存すると AI ジョブの動作を確認できます。
+- **モック AI プロバイダー**: API キーがない場合でも、`bun scripts/mock-ai.ts` を起動し、`AI_BASE_URL=http://127.0.0.1:3555/v1` と任意の `AI_API_KEY` を付けて `api` と `worker` を起動すると AI ジョブの動作を確認できます。管理画面ではループバックの接続先を保存できません。
 
 テストと静的解析:
 

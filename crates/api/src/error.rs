@@ -112,7 +112,7 @@ impl Refusal {
             Self::BadSchedule => (S::BAD_REQUEST, "Interval must be 5–10080 minutes; params must be an object"),
             Self::BadAiSettings => (
                 S::BAD_REQUEST,
-                "Base URL must start with http(s)://; model ≤ 100 chars; key ≤ 500 chars; reasoning effort: none, minimal, low, medium, high or xhigh",
+                "Base URL must be http(s):// on a public address, without ?, # or credentials; model ≤ 100 chars; key ≤ 500 chars; reasoning effort: none, minimal, low, medium, high or xhigh",
             ),
             Self::AiKeyRequired => (S::BAD_REQUEST, "Enter the API key again to change the base URL"),
             Self::AiBaseUrlLocked => (S::CONFLICT, "The server environment sets AI_API_KEY; set AI_BASE_URL there to change the base URL"),
