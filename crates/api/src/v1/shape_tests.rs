@@ -33,17 +33,21 @@ impl Site {
         Self { base, http: reqwest::Client::new(), session: Default::default() }
     }
 
-    /// The answer to `method` `path`, which must be one the spec gives (spec_tests.rs, `check`).
+    /// The answer to `method` `path`, which must be one the spec gives, as must a body it accepted (spec_tests.rs,
+    /// `check` and `check_request`).
     pub(super) async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> Answer {
         let mut request = self.http.request(method.clone(), format!("{}{path}", self.base));
         if let Some(cookie) = self.session.lock().unwrap().clone() {
             request = request.header("cookie", cookie);
         }
-        if let Some(body) = body {
-            request = request.json(&body);
+        if let Some(body) = &body {
+            request = request.json(body);
         }
         let r = request.send().await.unwrap();
         let (status, headers) = (r.status(), r.headers().clone());
+        if let Some(body) = &body {
+            super::spec_tests::check_request(&method, path, status, "application/json", &body.to_string());
+        }
         if let Some(cookie) = headers.get("set-cookie").and_then(|c| c.to_str().unwrap().strip_prefix("session=")) {
             let token = cookie.split(';').next().unwrap();
             *self.session.lock().unwrap() = (!token.is_empty()).then(|| format!("session={token}"));
@@ -163,6 +167,7 @@ async fn an_account_answers_in_the_specs_shapes(pool: PgPool) {
         let prefs = prefs.header("content-type", "application/merge-patch+json").body(r#"{"ui":"ja"}"#).send().await.unwrap();
         let (status, media) = (prefs.status(), prefs.headers().get("content-type").map(|m| m.to_str().unwrap().to_owned()));
         let prefs = prefs.text().await.unwrap();
+        super::spec_tests::check_request(&Method::PATCH, "/me/preferences", status, "application/merge-patch+json", r#"{"ui":"ja"}"#);
         super::spec_tests::check(&Method::PATCH, "/me/preferences", status, media.as_deref(), &prefs);
         assert_eq!(serde_json::from_str::<Value>(&prefs).unwrap(), json!({ "ui": "ja" }));
 

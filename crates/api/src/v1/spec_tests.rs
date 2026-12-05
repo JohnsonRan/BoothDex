@@ -1,5 +1,6 @@
-//! Version 1 against docs/openapi.yaml: the operations it lists, the query parameters each takes, and the response
-//! each gives for a status. The route tests check every answer they receive with `check`.
+//! Version 1 against docs/openapi.yaml: the operations it lists, the query parameters and request body each takes, and
+//! the response each gives for a status. The route tests check every answer they receive with `check`, and every body
+//! the API accepted with `check_request`.
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;
@@ -140,10 +141,33 @@ pub(super) fn check(method: &Method, path: &str, status: StatusCode, media: Opti
             "/components/schemas/Problem".to_owned()
         }
     };
+    validate(&schema, body, &format!("{method} {path} {status}"));
+}
+
+/// Whether the spec lists a `requestBody` for `method` at the path template `path`.
+pub(super) fn takes_body(method: &Method, path: &str) -> bool {
+    SPEC["paths"][path][method.as_str().to_lowercase()].get("requestBody").is_some()
+}
+
+/// Panics unless a request body the API accepted (`status` a success) is one the operation's `requestBody` takes: the
+/// media type it lists, and a JSON body of its schema.
+pub(super) fn check_request(method: &Method, path: &str, status: StatusCode, media: &str, body: &str) {
+    let path = path.split('?').next().unwrap();
+    let Some(template) = template(method, path).filter(|_| status.is_success()) else { return };
+    let at = format!("/paths/{}/{}/requestBody", token(template), method.as_str().to_lowercase());
+    let request = SPEC.pointer(&at).unwrap_or_else(|| panic!("{method} {path}: the API accepted a body, where the spec lists no requestBody"));
+    let content = &resolved(request)["content"];
+    let media = media.split(';').next().unwrap().trim();
+    assert!(content.get(media).is_some(), "{method} {path}: sent {media}, where the spec takes {content}");
+    validate(&format!("{at}/content/{}/schema", token(media)), body, &format!("{method} {path} request"));
+}
+
+/// Panics unless `body` is JSON of the schema at the spec's pointer `schema`.
+fn validate(schema: &str, body: &str, what: &str) {
     let reference = format!("{SPEC_URI}#{}", schema.replace('{', "%7B").replace('}', "%7D"));
     let validator = jsonschema::options().with_registry(&SCHEMAS).should_validate_formats(true).build(&json!({ "$ref": reference }));
     let validator = validator.unwrap_or_else(|e| panic!("{schema}: {e}"));
-    let body: Value = serde_json::from_str(body).unwrap_or_else(|e| panic!("{method} {path} {status}: {e}: {body}"));
+    let body: Value = serde_json::from_str(body).unwrap_or_else(|e| panic!("{what}: {e}: {body}"));
     let errors: Vec<String> = validator.iter_errors(&body).map(|e| format!("{} at {}", e, e.instance_path())).collect();
-    assert!(errors.is_empty(), "{method} {path} {status}, against {schema}:\n{}\n{body}", errors.join("\n"));
+    assert!(errors.is_empty(), "{what}, against {schema}:\n{}\n{body}", errors.join("\n"));
 }
