@@ -1570,8 +1570,6 @@ components:
         - supported
         - gender
         - needs_enrichment
-        - last_listed_at
-        - enrich_failures
         - media
         - booth_tags
         - variations
@@ -1626,13 +1624,6 @@ components:
             AI enrichment has not read the item since it was added or its title or description changed, so its
             categories, rating, features and avatar links may still change.
           type: boolean
-        last_listed_at:
-          description: When a crawl last found the item listed on BOOTH; null before the first.
-          type: [string, "null"]
-          format: date-time
-        enrich_failures:
-          description: Failed AI enrichment attempts since the item's text last changed; enrichment stops trying at 3.
-          type: integer
         media:
           type: array
           items: { type: string, format: uri }

@@ -44,8 +44,6 @@ export const item: ItemResponse = {
   supported: false,
   gender: null,
   needs_enrichment: false,
-  last_listed_at: null,
-  enrich_failures: 0,
 };
 
 // the viewed marks read the session, and the settings need a router to apply changes
