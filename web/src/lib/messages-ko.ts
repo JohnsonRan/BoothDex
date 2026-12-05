@@ -253,6 +253,9 @@ export const ko: Dict = {
   "settings.dark": "다크",
   "settings.light": "라이트",
   "settings.source": "소스 코드",
+  "settings.api": "API 명세",
+  "settings.apiDesc": "공개 API를 OpenAPI 3.2로 기술한 YAML 파일입니다.",
+  "settings.download": "다운로드",
   "settings.feedback": "문제 신고",
   "settings.copyright": "© 2026 BoothDex 기여자 · AGPL-3.0-or-later",
   "common.close": "닫기",
@@ -299,7 +302,8 @@ export const ko: Dict = {
   "settings.currencyDesc":
     "엔 이외의 가격은 환율로 환산해 ≈ 표시와 함께 보여 줍니다.",
   "settings.about": "정보",
-  "settings.aboutDesc": "개인정보, 약관, 후원, 소스 코드, 문제 신고입니다.",
+  "settings.aboutDesc":
+    "개인정보, 약관, 후원, 소스 코드, API 명세, 문제 신고입니다.",
   "settings.account": "계정",
   "settings.profile": "프로필",
   "settings.profileDesc": "표시 이름과 로그인 비밀번호입니다.",

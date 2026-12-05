@@ -254,6 +254,9 @@ export const en: Dict = {
   "settings.dark": "Dark",
   "settings.light": "Light",
   "settings.source": "Source code",
+  "settings.api": "API specification",
+  "settings.apiDesc": "The public API in OpenAPI 3.2, as a YAML file.",
+  "settings.download": "Download",
   "settings.feedback": "Report an issue",
   "settings.copyright": "© 2026 BoothDex contributors · AGPL-3.0-or-later",
   "common.close": "Close",
@@ -302,7 +305,7 @@ export const en: Dict = {
     "Prices other than yen are converted at the exchange rate and marked ≈.",
   "settings.about": "About",
   "settings.aboutDesc":
-    "Privacy, terms, support, source code and issue reporting.",
+    "Privacy, terms, support, source code, the API specification and issue reporting.",
   "settings.account": "Account",
   "settings.profile": "Profile",
   "settings.profileDesc": "Your display name and sign-in password.",

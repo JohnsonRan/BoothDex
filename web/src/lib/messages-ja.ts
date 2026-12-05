@@ -255,6 +255,9 @@ export const ja: Dict = {
   "settings.dark": "ダーク",
   "settings.light": "ライト",
   "settings.source": "ソースコード",
+  "settings.api": "API 仕様",
+  "settings.apiDesc": "公開 API を OpenAPI 3.2 で記述した YAML ファイルです。",
+  "settings.download": "ダウンロード",
   "settings.feedback": "問題の報告",
   "settings.copyright":
     "© 2026 BoothDex コントリビューター · AGPL-3.0-or-later",
@@ -303,7 +306,7 @@ export const ja: Dict = {
     "円以外の価格は為替レートで換算し、≈ を付けて表示します。",
   "settings.about": "バージョン情報",
   "settings.aboutDesc":
-    "プライバシー、利用規約、支援、ソースコード、問題の報告です。",
+    "プライバシー、利用規約、支援、ソースコード、API 仕様、問題の報告です。",
   "settings.account": "アカウント",
   "settings.profile": "プロフィール",
   "settings.profileDesc": "表示名とログイン パスワードです。",

@@ -5,6 +5,7 @@
 
 import { registerIcons } from "@astryxdesign/core/Icon";
 import {
+  Braces,
   Code,
   Coins,
   Eye,
@@ -41,6 +42,7 @@ registerIcons({
   "site:filterRow": <PanelTop {...glyph} />,
   "site:currency": <Coins {...glyph} />,
   "site:code": <Code {...glyph} />,
+  "site:api": <Braces {...glyph} />,
   "site:feedback": <MessageSquare {...glyph} />,
   "site:privacy": <ShieldCheck {...glyph} />,
   "site:terms": <FileText {...glyph} />,
