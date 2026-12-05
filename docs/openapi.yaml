@@ -142,6 +142,7 @@ paths:
           description: |
             Groups of filter parameter names, comma-separated within a group, at most 8 groups. When the search
             finds nothing, `wider_counts` holds what it finds without each group, in order.
+            A group naming `kind` counts the route's own view in place of the avatar bodies.
           style: form
           explode: true
           schema:
@@ -817,6 +818,7 @@ paths:
           description: |
             Groups of filter parameter names, comma-separated within a group, at most 8 groups. When the search
             finds nothing, `wider_counts` holds what it finds without each group, in order.
+            A group naming `kind` counts the route's own view in place of the avatar bodies.
           style: form
           explode: true
           schema:
@@ -954,6 +956,7 @@ paths:
           description: |
             Groups of filter parameter names, comma-separated within a group, at most 8 groups. When the search
             finds nothing, `wider_counts` holds what it finds without each group, in order.
+            A group naming `kind` counts the route's own view in place of the avatar bodies.
           style: form
           explode: true
           schema:

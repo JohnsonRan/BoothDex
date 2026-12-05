@@ -20,7 +20,7 @@ const PER_PAGE: usize = 20;
 
 /// The filter parameters a `without` group may name. The text, the order and the page never change in a wider search,
 /// so its text and meaning-based matches are the original search's.
-const FILTERS: [&str; 19] = [
+const FILTERS: [&str; 20] = [
     "avatar",
     "shop",
     "category",
@@ -40,6 +40,7 @@ const FILTERS: [&str; 19] = [
     "published_before",
     "gender",
     "avatar_support",
+    "kind",
 ];
 
 fn cap(name: &str) -> usize {

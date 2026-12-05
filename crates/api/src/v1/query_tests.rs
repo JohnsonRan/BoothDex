@@ -123,6 +123,8 @@ fn without_reads_groups_in_order_and_only_filter_names() {
     assert_eq!(q.without_groups(), [vec!["category"], vec!["price_min", "price_max"], vec![], vec!["feature"]]);
     assert_eq!(Query::parse(&repeated("without", 12)).without_groups().len(), 8);
     assert!(Query::parse("q=category").without_groups().is_empty());
+    assert_eq!(Query::parse("kind=avatar&without=kind").without_groups(), [vec!["kind"]]);
+    assert!(matches!(Query::parse("kind=avatar").without(&["kind"]).filters().view, View::Items));
     let q = Query::parse("q=a&price_min=5&category=x&price_max=9&category=y");
     assert_eq!(q.without(&["price_min", "price_max"]), Query::parse("q=a&category=x&category=y"));
 }

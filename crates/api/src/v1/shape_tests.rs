@@ -115,6 +115,8 @@ async fn the_catalogue_answers_in_the_specs_shapes(pool: PgPool) {
         let facets = site.get("/items/facets?category=none&without=category&without=free").await;
         assert_eq!(keys(&facets.body), ["booth_categories", "categories", "features", "wider_counts"]);
         assert_eq!(facets.body["wider_counts"], json!([3, 0]));
+        // without `kind` the search counts the items view, which leaves the avatar bodies out
+        assert_eq!(site.get("/items/facets?kind=avatar&without=kind").await.body["wider_counts"], json!([3]));
 
         let batch = site.get("/items/batch?id=2&id=1&id=99").await;
         let ids: Vec<&Value> = batch.body["items"].as_array().unwrap().iter().map(|i| &i["id"]).collect();
