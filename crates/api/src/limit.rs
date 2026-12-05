@@ -20,8 +20,8 @@ pub(crate) const TOO_MANY: &str = "Too many requests. Try again shortly.";
 pub struct RateLimited {
     /// whole seconds until a token refills (`Retry-After`)
     pub retry_after: u64,
-    /// the site key of the check that lifts this refusal (`/api/verify`, pass.rs): set when the stricter bucket of a
-    /// visitor without a pass refused
+    /// the site key of the check that lifts this refusal (`POST /api/v1/auth/verification`, pass.rs): set when the
+    /// stricter bucket of a visitor without a pass refused
     pub offer: Option<String>,
 }
 
@@ -31,7 +31,7 @@ impl RateLimited {
     }
 }
 
-/// The old routes' JSON body, with the `Problem` that version 1 answers instead (v1/problem.rs).
+/// The JSON body of the admin routes (`/api/admin`), with the `Problem` that version 1 answers instead (v1/problem.rs).
 impl IntoResponse for RateLimited {
     fn into_response(self) -> Response {
         let body = match &self.offer {
@@ -157,45 +157,46 @@ impl Tiered {
 }
 
 /// Independent per-IP and global rate-limit buckets so noisy autocomplete, RSS or gallery
-/// traffic can never drain `/api/search` quota. Tiered buckets list `strict` then today's numbers, as rate per
-/// second / burst.
+/// traffic can never drain the search's quota. Tiered buckets list `strict` then today's numbers, as rate per
+/// second / burst. The paths are under `/api/v1`.
 pub struct Limits {
-    /// /api/search: 1/30, today's 2/30
+    /// the searches (`/items`, `/me/favorites`, `/me/recommendations` and their facets): 1/30, today's 2/30
     pub search: Tiered,
-    /// /api/palette: 2/40, today's 5/40 (above the search field's 250 ms debounce, web search-suggest.tsx)
+    /// `/search/suggestions`: 2/40, today's 5/40 (above the search field's 250 ms debounce, web search-suggest.tsx)
     pub palette: Tiered,
-    /// /api/related, which the results page asks once per search: 2 req/s, burst 30, today's numbers for search. Not
-    /// tiered, so a refusal offers no check: the page only hides its row of related searches
+    /// `/search/related`, which the results page asks once per search: 2 req/s, burst 30, today's numbers for search.
+    /// Not tiered, so a refusal offers no check: the page only hides its row of related searches
     pub related: RateLimiter,
-    /// /api/rss: 0.5 req/s, burst 20; without a pass while the switch is on, each request also pays 50 `records`
+    /// `/items/feed`: 0.5 req/s, burst 20; without a pass while the switch is on, each request also pays 50 `records`
     pub rss: RateLimiter,
-    /// /api/items with several ids, a list's (the recent view's, other clients'): 0.5/10, today's 1/20
+    /// `/items/batch` with several ids, a list's (the recent view's, other clients'): 0.5/10, today's 1/20
     pub items: Tiered,
-    /// The records a visitor without a pass may read while the switch is on, shared by /api/search (its `pageSize`),
-    /// /api/items with several ids (its ids) and /api/rss (its 50 items, rss.rs): 15 a second, burst 1,200 (owner,
-    /// 2026-11-21, from measured browsing: REQUIREMENTS.md "Intentional designs"). The burst is at least the largest
-    /// request, 100 records
+    /// The records a visitor without a pass may read while the switch is on, shared by the searches (their
+    /// `per_page`), `/items/batch` with several ids (its ids) and `/items/feed` (its 50 items, rss.rs): 15 a second,
+    /// burst 1,200 (owner, 2026-11-21, from measured browsing: REQUIREMENTS.md "Intentional designs"). The burst is at
+    /// least the largest request, 100 records
     pub records: RateLimiter,
-    /// /api/items with one id, the item dialog's record, also fetched when a tile is pointed at: 1/15, today's 4/40
+    /// `/items/{id}` and `/items/batch` with one id, the item dialog's record, also fetched when a tile is pointed at:
+    /// 1/15, today's 4/40
     pub item: Tiered,
-    /// /api/items/{id}/gallery: 0.5/12, today's 1/20
+    /// `/items/{id}/images`: 0.5/12, today's 1/20
     pub gallery: Tiered,
-    /// /api/{avatars,authors,tags,booth-tags,categories} and the guestbook list: 2/20, today's 5/40
+    /// `/avatars`, `/shops`, `/tags`, `/booth-tags`, `/categories` and the guestbook list: 2/20, today's 5/40
     pub lookup: Tiered,
     /// uncached AI query embeddings: 15/min per IP (burst 8), 120/min global (burst 20)
     pub embed_ip: RateLimiter,
     pub embed_global: RateLimiter,
-    /// /api/account/{login,register}: 0.2 req/s, burst 5
+    /// `/auth/login` and `/auth/register`: 0.2 req/s, burst 5
     pub auth: RateLimiter,
     /// the warning for a sign-in refused by `auth`: one line per address (per /64 for IPv6) a minute, so a flood cannot fill the log
     pub auth_log: RateLimiter,
-    /// /api/account changes (favourites, viewed items, saved searches, settings): 2 req/s, burst 30
+    /// the `/me` changes (favourites, viewed items, saved searches, settings): 2 req/s, burst 30
     pub account: RateLimiter,
     /// guestbook posts: 3 per 10 minutes (0.005 req/s, burst 3)
     pub guestbook: RateLimiter,
-    /// /api/verify, each a siteverify request: 1 a minute, burst 5. A pass lasts 10 minutes, so a visitor needs about
-    /// one check per 10 minutes; the burst leaves room for a refused or expired token and a few visitors behind one
-    /// address, and the refill holds an address to 60 siteverify requests an hour
+    /// `/auth/verification`, each a siteverify request: 1 a minute, burst 5. A pass lasts 10 minutes, so a visitor
+    /// needs about one check per 10 minutes; the burst leaves room for a refused or expired token and a few visitors
+    /// behind one address, and the refill holds an address to 60 siteverify requests an hour
     pub verify: RateLimiter,
     /// `warn_unforwarded`: one line a minute for the whole API
     pub unforwarded_log: RateLimiter,

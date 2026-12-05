@@ -61,11 +61,6 @@ fn dedupe_views(entries: Vec<ViewEntry>) -> (Vec<i64>, Vec<Option<f64>>) {
     deduped.into_iter().map(|(id, at)| (id, at.map(|ms| ms as f64 / 1000.0))).unzip()
 }
 
-pub(super) async fn add_views(State(s): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<Views>) -> Result<Response, ApiError> {
-    record_views(&s, &headers, b).await?;
-    Ok(Json(json!({ "ok": true })).into_response())
-}
-
 pub(crate) async fn record_views(s: &Arc<AppState>, headers: &HeaderMap, b: Views) -> Result<(), ApiError> {
     let u = require_user(s, headers).await?;
     let entries: Vec<ViewEntry> = b.views.into_iter().take(MAX_VIEWS as usize).collect();
@@ -113,11 +108,6 @@ async fn trim_views(pool: &PgPool, user_id: i64) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
-pub(super) async fn clear_views(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
-    forget_views(&s, &headers).await?;
-    Ok(Json(json!({ "ok": true })).into_response())
-}
-
 pub(crate) async fn forget_views(s: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
     let u = require_user(s, headers).await?;
     sqlx::query("delete from item_views where user_id = $1").bind(u.id).execute(&s.pool).await?;
@@ -132,6 +122,7 @@ mod tests {
     use super::*;
     use crate::account::test_state;
     use crate::account::tests::{headers, ids, items, signed_in};
+    use crate::v1::account::add_views;
 
     #[test]
     fn views_deduplication_and_timestamps() {

@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::{RawQuery, State};
-use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
@@ -32,11 +31,9 @@ pub(crate) async fn categories(State(s): State<Arc<AppState>>) -> Response {
 /// The palette's matches of each kind for `q`, which is required.
 pub(crate) async fn suggestions(State(s): State<Arc<AppState>>, limit::ClientIp(ip): limit::ClientIp, tier: limit::Tier, RawQuery(q): RawQuery) -> Result<Response, ApiError> {
     let req = Query::parse(q.as_deref().unwrap_or_default()).search();
-    if req.q.is_none() {
-        return Err(Refusal::BadRequest.with("`q` is required."));
-    }
+    let Some(text) = req.q else { return Err(Refusal::BadRequest.with("`q` is required.")) };
     s.limits.palette.check(ip, &tier).await?;
-    let found = palette::suggest(&s, req.q, req.adult, 0).await?.ok_or(Refusal::BadRequest)?;
+    let found = palette::suggest(&s, text, req.adult).await?;
     Ok(Json(json!({
         "items": found.items,
         "item_count": found.item_count,
@@ -49,10 +46,10 @@ pub(crate) async fn suggestions(State(s): State<Arc<AppState>>, limit::ClientIp(
 }
 
 /// Related searches; a refusal offers no check, as the site only hides their row.
-pub(crate) async fn related(State(s): State<Arc<AppState>>, limit::ClientIp(ip): limit::ClientIp, headers: HeaderMap, RawQuery(q): RawQuery) -> Result<Response, ApiError> {
+pub(crate) async fn related(State(s): State<Arc<AppState>>, limit::ClientIp(ip): limit::ClientIp, RawQuery(q): RawQuery) -> Result<Response, ApiError> {
     use limit::Check as _;
     s.limits.related.check(ip)?;
     let q = Query::parse(q.as_deref().unwrap_or_default());
-    let searches = related::searches_for(&s, &headers, &q.search(), q.flag("typo", true), q.get("lang")).await?;
-    Ok(Json(json!({ "searches": searches })).into_response())
+    let searches = related::searches_for(&s, &q.search(), q.flag("typo", true), q.get("lang")).await?;
+    Ok(Json(related::RelatedResponse { searches }).into_response())
 }

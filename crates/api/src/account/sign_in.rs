@@ -2,7 +2,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 
 use axum::extract::State;
-use axum::http::{HeaderMap, header};
+use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Deserialize;
@@ -59,16 +59,6 @@ pub(crate) struct Register {
     pub(crate) token: String,
 }
 
-pub(crate) async fn register(
-    State(s): State<Arc<AppState>>,
-    crate::limit::ClientIp(ip): crate::limit::ClientIp,
-    headers: HeaderMap,
-    Json(b): Json<Register>,
-) -> Result<Response, ApiError> {
-    let (cookie, _) = sign_up(&s, ip, &headers, b).await?;
-    Ok(([(header::SET_COOKIE, cookie)], Json(json!({ "ok": true }))).into_response())
-}
-
 /// Creates the account and its session: the session cookie and the account's id.
 pub(crate) async fn sign_up(s: &AppState, ip: IpAddr, headers: &HeaderMap, b: Register) -> Result<(String, i64), ApiError> {
     s.limits.auth.check(ip)?;
@@ -123,16 +113,6 @@ pub(crate) struct Login {
     /// the Turnstile widget's token; read only while sign-in and registration are checked
     #[serde(default)]
     pub(crate) token: String,
-}
-
-pub(crate) async fn login(
-    State(s): State<Arc<AppState>>,
-    crate::limit::ClientIp(ip): crate::limit::ClientIp,
-    headers: HeaderMap,
-    Json(b): Json<Login>,
-) -> Result<Response, ApiError> {
-    let (cookie, _) = sign_in(&s, ip, &headers, b).await?;
-    Ok(([(header::SET_COOKIE, cookie)], Json(json!({ "ok": true }))).into_response())
 }
 
 /// Starts a session for the account `b` names: the session cookie and the account's id.
@@ -202,10 +182,12 @@ mod turnstile_tests;
 #[cfg(test)]
 mod tests {
     use axum::http::StatusCode;
+    use serde_json::Value;
 
     use super::*;
     use crate::account::test_state;
     use crate::account::tests::answer;
+    use crate::v1::account::{login, register};
 
     #[test]
     fn validators() {
@@ -239,7 +221,7 @@ mod tests {
         };
         let status = |r: Result<Response, ApiError>| r.into_response().status();
 
-        assert_eq!(status(sign_up("ann").await), StatusCode::OK);
+        assert_eq!(status(sign_up("ann").await), StatusCode::CREATED);
         assert!(sqlx::query_scalar::<_, bool>("select last_sign_in_at is not null from users").fetch_one(&pool).await.unwrap());
         assert_eq!(status(sign_in().await), StatusCode::OK);
         sqlx::query("update users set disabled_at = now()").execute(&pool).await.unwrap();
@@ -273,7 +255,7 @@ mod tests {
 
         assert_eq!(answer(sign_up("ann", "boss@example.test").await).await, taken);
         assert_eq!(answer(sign_up("Ghost", "ghost@example.test").await).await, taken);
-        assert_eq!(answer(sign_up("carl", "carl@example.test").await).await, (StatusCode::OK, json!({ "ok": true })));
+        assert_eq!(answer(sign_up("carl", "carl@example.test").await).await.0, StatusCode::CREATED);
         assert_eq!(accounts().await.unwrap(), [("boss".into(), false), ("carl".into(), false)]);
 
         assert_eq!(crate::admin::apply_admin_names(&pool, Some(&admins)).await.unwrap(), ["ghost"]);
@@ -291,7 +273,8 @@ mod tests {
             .unwrap();
         let form = Login { login: "ZOË@example.test".into(), password: "0123456789".into(), keep: false, token: String::new() };
         let r = login(State(test_state(pool)), crate::limit::ClientIp([198, 51, 100, 1].into()), HeaderMap::new(), Json(form)).await;
-        assert_eq!(answer(r).await, (StatusCode::OK, json!({ "ok": true })));
+        let (status, account) = answer(r).await;
+        assert_eq!((status, &account["username"]), (StatusCode::OK, &json!("zoe")));
     }
 
     /// Failures by the username and by the email share one budget per account, and a locked account answers like a
@@ -310,13 +293,14 @@ mod tests {
             login(State(state.clone()), crate::limit::ClientIp([198, 51, 100, i].into()), HeaderMap::new(), Json(form))
         };
         let seed = |key: &str, n: u32| (0..n).for_each(|_| _ = state.throttle.fail(key));
-        let ok = (StatusCode::OK, json!({ "ok": true }));
+        let signed_in = |(status, account): (StatusCode, Value)| (status, account["username"].clone());
+        let ok = (StatusCode::OK, json!("Ann"));
         let wrong = (StatusCode::UNAUTHORIZED, json!({ "ok": false, "code": "bad_credentials", "error": "Incorrect username or password." }));
 
         seed("ann", 9);
-        assert_eq!(answer(sign_in(1, " ANN@example.test ", "0123456789").await).await, ok);
+        assert_eq!(signed_in(answer(sign_in(1, " ANN@example.test ", "0123456789").await).await), ok);
         assert_eq!(answer(sign_in(2, "ann", "wrong-password").await).await, wrong);
-        assert_eq!(answer(sign_in(3, "ann", "0123456789").await).await, ok);
+        assert_eq!(signed_in(answer(sign_in(3, "ann", "0123456789").await).await), ok);
 
         seed("ann", 8);
         assert_eq!(answer(sign_in(4, "Ann", "wrong-password").await).await, wrong);

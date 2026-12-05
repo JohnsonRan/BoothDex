@@ -402,7 +402,7 @@ pub(crate) mod tests {
     #[test]
     fn an_equivalents_matches_are_remembered_by_their_weight() {
         let c = catalogue();
-        let r = crate::search_request::SearchRequest::from(&crate::params::Params::parse("q=skirt&pageSize=100"));
+        let r = crate::search_request::request("q=skirt&per_page=100");
         let skirt = c.search(&r, 0, None, None, Some("skirt"), false).unwrap();
         assert_eq!(skirt.expanded_with, ["スカート"]);
         // the expanded search remembered what スカート matches, weighed by its bytes and 16 per hit; a second search uses it

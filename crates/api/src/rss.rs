@@ -1,16 +1,14 @@
-//! Saved-search feeds: `/api/rss?<any search query string>` returns the newest matching items as RSS 2.0.
+//! Saved-search feeds: `/api/v1/items/feed?<any search query string>` (v1/items.rs) returns the newest matching items
+//! as RSS 2.0.
 //! Stateless on purpose: the subscription *is* the URL, so it works without an account.
 
 use std::net::IpAddr;
-use std::sync::Arc;
 
-use axum::extract::{RawQuery, State};
 use axum::response::{IntoResponse, Response};
 
 use crate::limit::{Check, Limits, RateLimited, Tier, own_server, take_all};
-use crate::params::Params;
 use crate::search_request::{SearchRequest, Sort};
-use crate::{ApiError, AppState, db, limit};
+use crate::{ApiError, AppState, db};
 
 /// The items a feed holds, its newest.
 const FEED_SIZE: usize = 50;
@@ -28,16 +26,6 @@ fn check(limits: &Limits, ip: IpAddr, tier: &Tier) -> Result<(), RateLimited> {
     }
     take_all(ip, &[(&limits.rss, 1.0), (&limits.records, FEED_SIZE as f64)])
         .map_err(|short| RateLimited::after(short.iter().map(|(_, wait)| *wait).max().unwrap_or(1)))
-}
-
-pub(crate) async fn rss_feed(
-    State(s): State<Arc<AppState>>,
-    limit::ClientIp(ip): limit::ClientIp,
-    tier: Tier,
-    RawQuery(q): RawQuery,
-) -> Result<Response, ApiError> {
-    let user_q = q.unwrap_or_default();
-    respond(&s, ip, &tier, SearchRequest::from(&Params::parse(&user_q)), &user_q).await
 }
 
 /// The feed of the search `req`, which the query `user_q` asks; its channel links to the site with that query.

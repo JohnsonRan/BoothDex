@@ -16,6 +16,7 @@ use super::*;
 use crate::account::test_state;
 use crate::account::tests::answer;
 use crate::limit::ClientIp;
+use crate::v1::account::{login, register};
 
 const PASSWORD: &str = "0123456789";
 
@@ -99,6 +100,7 @@ fn refused() -> (StatusCode, Option<String>) {
 }
 
 const OK: (StatusCode, Option<String>) = (StatusCode::OK, None);
+const CREATED: (StatusCode, Option<String>) = (StatusCode::CREATED, None);
 
 /// Whether each session's sign-in or registration passed the check, oldest first.
 async fn passed(pool: &PgPool) -> Vec<bool> {
@@ -113,7 +115,7 @@ async fn unchecked_until_the_switch_is_on_with_both_keys(pool: PgPool) {
     for (n, value) in [json!({}), json!({ "site_key": "0x-site", "secret": "0x-secret" }), json!({ "site_key": "0x-site", "auth": true })].into_iter().enumerate() {
         settings(&pool, value.clone()).await;
         assert_eq!(site_key(&s).await, Value::Null, "{value}");
-        assert_eq!(sign_up(&s, n as u8, &format!("user{n}"), "").await, OK, "{value}");
+        assert_eq!(sign_up(&s, n as u8, &format!("user{n}"), "").await, CREATED, "{value}");
     }
     sqlx::query("insert into users (username, email, display_name, password_hash) select 'ann', 'ann@example.test', 'Ann', password_hash from users limit 1")
         .execute(&pool)
@@ -130,7 +132,7 @@ async fn unchecked_until_the_switch_is_on_with_both_keys(pool: PgPool) {
 #[ignore = "requires PostgreSQL with pgvector"]
 async fn a_bad_token_is_refused_before_the_account_is_looked_at(pool: PgPool) {
     let s = state(pool.clone(), siteverify_stand_in().await).await;
-    assert_eq!(sign_up(&s, 1, "ann", "").await, OK);
+    assert_eq!(sign_up(&s, 1, "ann", "").await, CREATED);
     settings(&pool, checked()).await;
 
     // no token, a wrong one, one made for the other form, a request siteverify turns down, and a token too long to
@@ -152,7 +154,7 @@ async fn a_bad_token_is_refused_before_the_account_is_looked_at(pool: PgPool) {
     assert_eq!(answer(login(State(s.clone()), ip(60), HeaderMap::new(), Json(ghost)).await).await.1["code"], "verification_failed");
 
     assert_eq!(sign_in(&s, 61, PASSWORD, "in").await, OK);
-    assert_eq!(sign_up(&s, 62, "bob", "up").await, OK);
+    assert_eq!(sign_up(&s, 62, "bob", "up").await, CREATED);
     // a passed check does not stand in for the password, and its failures count against the account
     for n in 0..MAX_FAILURES as u8 {
         assert_eq!(sign_in(&s, 70 + n, "wrong-password", "in").await, (StatusCode::UNAUTHORIZED, Some("bad_credentials".into())));
@@ -168,11 +170,11 @@ async fn a_bad_token_is_refused_before_the_account_is_looked_at(pool: PgPool) {
 #[ignore = "requires PostgreSQL with pgvector"]
 async fn a_check_that_cannot_be_made_lets_the_request_through(pool: PgPool) {
     let s = state(pool.clone(), siteverify_stand_in().await).await;
-    assert_eq!(sign_up(&s, 1, "ann", "").await, OK);
+    assert_eq!(sign_up(&s, 1, "ann", "").await, CREATED);
     settings(&pool, checked()).await;
     for (n, token) in [(2, "failing"), (3, "no-secret"), (4, "broken")] {
         assert_eq!(sign_in(&s, n, PASSWORD, token).await, OK, "{token}");
-        assert_eq!(sign_up(&s, n + 10, &format!("user{n}"), token).await, OK, "{token}");
+        assert_eq!(sign_up(&s, n + 10, &format!("user{n}"), token).await, CREATED, "{token}");
         assert_eq!(sign_in(&s, n + 20, "wrong-password", token).await, (StatusCode::UNAUTHORIZED, Some("bad_credentials".into())), "{token}");
     }
 

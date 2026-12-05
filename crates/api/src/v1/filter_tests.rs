@@ -2,7 +2,7 @@
 //! items with every one of them, favourites come newest first, and `kind=avatar` narrows the personal views.
 
 use reqwest::{Method, StatusCode};
-use serde_json::{Value, json};
+use serde_json::json;
 use sqlx::PgPool;
 
 use super::items::{Over, request};
@@ -30,10 +30,6 @@ async fn several_tags_keep_items_with_every_one(pool: PgPool) {
         assert_eq!(ids(&site.get("/items?tag=zz-ears").await), [1, 2]);
         // an exclusion leaves out items with any of its tags
         assert_eq!(ids(&site.get("/items?exclude_booth_tag=zz-tail&exclude_booth_tag=nothing").await), [2, 3]);
-        // the old API keeps "any" until it is removed
-        let old = site.http.get(format!("{}/search?btags=zz-ears+zz-tail", site.base.trim_end_matches("/v1"))).send().await.unwrap();
-        let old: Value = old.json().await.unwrap();
-        assert_eq!(old["count"], 2, "{old}");
     })
     .await;
 }

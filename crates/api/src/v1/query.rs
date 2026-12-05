@@ -5,11 +5,13 @@
 use chrono::NaiveDate;
 
 use crate::catalog::FEATURES;
-use crate::params::MAX_AVATARS;
 use crate::search_request::{Adult, Range, SearchRequest, Sort, Support, View};
 
 /// Values a list keeps; `avatar` keeps as many as an account may own, `id` a batch of records.
 const MAX_LIST: usize = 10;
+/// The avatars an account may own (`/me/avatars`), all of which one search may name (web/src/lib/owned-avatars.ts
+/// `OWNED_MAX`).
+pub(crate) const MAX_AVATARS: usize = 50;
 const MAX_IDS: usize = 100;
 /// One `without` group per clause of the site's filter row.
 const MAX_WITHOUT: usize = 8;
@@ -128,7 +130,6 @@ impl Query {
             authors: list("shop"),
             tags: list("tag"),
             btags: list("booth_tag"),
-            every_tag: true,
             bc: list("booth_category"),
             sc: list("category"),
             scp: self.flag("primary_category", false),

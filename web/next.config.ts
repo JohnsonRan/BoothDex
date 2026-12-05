@@ -60,8 +60,8 @@ const nextConfig: NextConfig = {
   // proxy.ts hands the home page its query string as sent; normalising re-encodes a "%20" as "+"
   skipProxyUrlNormalize: true,
   experimental: {
-    // proxy.ts's matcher is case-sensitive and sets x-raw-query on every /api request; a rewrite matching
-    // "/API/..." too would forward a header the caller made up to the API
+    // /api and /img reach the services in this spelling only, so "/API/..." is not a second address that the
+    // robots.txt exclusion and the CDN cache rules (docs/DEPLOY.md) would miss
     caseSensitiveRoutes: true,
   },
   turbopack: {

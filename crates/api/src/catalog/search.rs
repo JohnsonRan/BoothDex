@@ -60,8 +60,8 @@ impl Catalog {
         };
         list(Group::Avatars, &self.avatars, &r.avatars, false);
         list(Group::Authors, &self.authors, &r.authors, false);
-        list(Group::Tags, &self.smart_tags, &r.tags, r.every_tag);
-        list(Group::BoothTags, &self.booth_tags, &r.btags, r.every_tag);
+        list(Group::Tags, &self.smart_tags, &r.tags, true);
+        list(Group::BoothTags, &self.booth_tags, &r.btags, true);
         list(Group::BoothCat, &self.booth_cats, &r.bc, false);
         let cats = if r.scp { &self.cats_primary } else { &self.cats };
         list(Group::SmartCat, cats, &r.sc, false);
@@ -181,7 +181,7 @@ impl Catalog {
 
     /// `semantic`: item ids nearest to the query by meaning (see search.rs); they join the text hits and, when
     /// sorting by relevance, the two rankings are merged. `expand`: the words whose translations are searched too
-    /// (expansion.rs), for `/api/search` only. Autocomplete and RSS skip facet counts.
+    /// (expansion.rs), for the searches only. Autocomplete and RSS skip facet counts.
     pub fn search(
         &self,
         r: &SearchRequest,

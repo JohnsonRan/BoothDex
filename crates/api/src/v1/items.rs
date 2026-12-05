@@ -148,7 +148,6 @@ fn input(query: &Query, over: Over, facets: bool) -> SearchInput {
         req: request(query, over),
         head: query.num("head").filter(|&n: &usize| n > 0),
         records: !facets,
-        card: true,
         facets,
         wider: if facets { query.without_groups().iter().map(|group| request(&query.without(group), over)).collect() } else { Vec::new() },
         semantic: query.flag("semantic", true),

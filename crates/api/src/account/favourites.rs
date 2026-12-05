@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -64,11 +64,6 @@ pub(crate) async fn list_favourites(State(s): State<Arc<AppState>>, headers: Hea
     Ok(Json(json!({ "ids": &*favourite_ids(&s, u.id).await? })).into_response())
 }
 
-pub(super) async fn add_favourite(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(item): Path<i64>) -> Result<Response, ApiError> {
-    favourite(&s, &headers, item).await?;
-    Ok(Json(json!({ "ok": true })).into_response())
-}
-
 pub(crate) async fn favourite(s: &Arc<AppState>, headers: &HeaderMap, item: i64) -> Result<(), ApiError> {
     let u = require_user(s, headers).await?;
     match sqlx::query("insert into favourites (user_id, item_id) values ($1, $2) on conflict do nothing").bind(u.id).bind(item).execute(&s.pool).await {
@@ -82,11 +77,6 @@ pub(crate) async fn favourite(s: &Arc<AppState>, headers: &HeaderMap, item: i64)
     }
 }
 
-pub(super) async fn remove_favourite(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(item): Path<i64>) -> Result<Response, ApiError> {
-    unfavourite(&s, &headers, item).await?;
-    Ok(Json(json!({ "ok": true })).into_response())
-}
-
 pub(crate) async fn unfavourite(s: &AppState, headers: &HeaderMap, item: i64) -> Result<(), ApiError> {
     let u = require_user(s, headers).await?;
     sqlx::query("delete from favourites where user_id = $1 and item_id = $2").bind(u.id).bind(item).execute(&s.pool).await?;
@@ -97,11 +87,13 @@ pub(crate) async fn unfavourite(s: &AppState, headers: &HeaderMap, item: i64) ->
 
 #[cfg(test)]
 mod tests {
+    use axum::extract::Path;
     use sqlx::PgPool;
 
     use super::*;
     use crate::account::test_state;
     use crate::account::tests::{headers, ids, items, signed_in};
+    use crate::v1::account::{add_favourite, remove_favourite};
 
     #[test]
     fn favourites_read_before_a_change_are_not_cached() {

@@ -165,7 +165,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  subgraph query["ハイブリッド検索 (/api/search)"]
+  subgraph query["ハイブリッド検索 (/api/v1/items)"]
     q["検索クエリ + 絞り込み条件"] --> parse["商品リンク・商品番号、アバター名・カテゴリ語句の抽出"]
     parse --> kw["Lindera (IPADIC, CC-CEDICT) + Tantivy<br/>+ 検索語を訳したタグ<br/>& Roaring ビットマップ絞り込み"]
     parse -. "セマンティック検索有効時" .-> embq["検索ベクトル取得<br/>(メモリ → DB キャッシュ → AI API、上限 2.5 秒)"]
@@ -243,7 +243,7 @@ cd web && bun test && bunx next typegen && bunx tsc --noEmit && bunx biome check
 
 ## API
 
-`/api/search` は VRCatalogue 互換のクエリパラメーターを受け付けます: `v q sort dir page pageSize adult avatars authors tags extags btags exbtags sc scp bc if free pmin pmax range from to asup gender fields`。その他のエンドポイントとして `/api/avatars`、`/api/authors`、`/api/tags`、`/api/booth-tags` (`?q=&offset=&limit=`)、`/api/categories`、`/api/items?ids=`、`/api/palette?q=`、`/api/related?<検索クエリ>`、および `/api/rss?<検索クエリ>` があります。VRCatalogue との違い、追加のパラメーター、レスポンスのフィールドは [API リファレンス](docs/API.md) (英語) にあります。
+API はバージョン 1 として `/api/v1` で提供されます。`GET /api/v1/items` が検索で、`q`、`avatar`、`shop`、`tag`、`content_rating` などのパラメーターで絞り込めます。その他のエンドポイントは、商品データ、ルックアップ、フィード、アカウント、ゲストブックを扱います。すべてのエンドポイント、パラメーター、レスポンスのフィールドは [API リファレンス](docs/API.md) (英語) に、仕様は [openapi.yaml](docs/openapi.yaml) にあります。
 
 ## 謝辞
 

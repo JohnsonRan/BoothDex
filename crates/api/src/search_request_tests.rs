@@ -1,20 +1,5 @@
 use super::*;
 
-fn request(query: &str) -> SearchRequest {
-    SearchRequest::from(&Params::parse(query))
-}
-
-#[test]
-fn a_query_with_no_sort_sorts_by_relevance() {
-    assert!(matches!(request("q=dress").sort, Sort::Relevant));
-    assert!(matches!(request("sort=relevant").sort, Sort::Relevant));
-    assert!(matches!(request("v=for-you").view, View::ForYou));
-    assert!(matches!(request("v=for-you").sort, Sort::Relevant));
-    assert!(matches!(request("v=for-you&sort=recommended").sort, Sort::Relevant));
-    assert!(matches!(request("q=dress&sort=newest").sort, Sort::Newest));
-    assert!(matches!(request("q=dress&sort=nonsense").sort, Sort::Trending));
-}
-
 #[test]
 fn a_booth_item_link_or_a_long_number_is_an_item_reference() {
     use ItemReference::{Link, Number};
@@ -53,15 +38,4 @@ fn a_booth_item_link_or_a_long_number_is_an_item_reference() {
     ] {
         assert_eq!(item_reference(q), None, "{q}");
     }
-}
-
-#[test]
-fn without_reads_groups_in_order_and_only_filter_names() {
-    assert_eq!(without_groups("sc=a&without=sc+pmin,pmax+if"), [vec!["sc"], vec!["pmin", "pmax"], vec!["if"]]);
-    // the web proxy re-encodes the separators
-    assert_eq!(without_groups("without=sc%2Bpmin%2Cpmax"), [vec!["sc"], vec!["pmin", "pmax"]]);
-    assert_eq!(without_groups("without=q,sc+page+nonsense"), [vec!["sc"], vec![], vec![]]);
-    assert_eq!(without_groups(&format!("without={}", ["sc"; 12].join("+"))).len(), MAX_WITHOUT);
-    assert!(without_groups("q=sc").is_empty());
-    assert_eq!(query_without("q=a&pmin=5&sc=x&pmax=9", &["pmin", "pmax"]), "q=a&sc=x");
 }

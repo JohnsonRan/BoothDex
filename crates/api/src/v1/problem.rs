@@ -1,6 +1,6 @@
 //! Version 1 answers every error as `application/problem+json` (RFC 9457) with a stable `code` (docs/openapi.yaml,
 //! `Problem`). Whoever refuses a request attaches its `Problem` to the response (`ApiError`, `RateLimited`), and
-//! `answer` renders it for a request under `/api/v1`; the old routes keep their JSON. An error response without one,
+//! `answer` renders it for a request under `/api/v1`; the admin routes keep their JSON. An error response without one,
 //! Axum's rejection of a path, query or body, an unknown path or a wrong method, is read from its status.
 
 use std::borrow::Cow;

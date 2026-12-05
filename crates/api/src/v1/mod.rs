@@ -1,7 +1,7 @@
-//! Version 1 of the API, under `/api/v1` (docs/openapi.yaml). It serves beside the old routes until the site has moved
-//! to it; each route keeps its old route's rate limit.
+//! Version 1 of the API, under `/api/v1` (docs/openapi.yaml): every public and account route. The admin console keeps
+//! `/api/admin` (admin.rs), and the readiness probe `/api/health` (main.rs) stays outside version 1.
 
-mod account;
+pub(crate) mod account;
 mod catalogue;
 mod items;
 pub(crate) mod problem;
@@ -27,9 +27,9 @@ use crate::limit::ClientIp;
 use crate::{ApiError, AppState, gallery, guestbook};
 
 #[cfg(test)]
-pub(crate) use catalogue::related;
+pub(crate) use catalogue::{categories, lookup, related, suggestions};
 #[cfg(test)]
-pub(crate) use items::{Facets, ItemPage, Recognition, RecognitionKind};
+pub(crate) use items::{Facets, ItemPage, Recognition, RecognitionKind, batch, favourites, feed, list, list_facets, recommendations};
 
 /// Every version 1 route.
 pub(crate) fn routes(state: Arc<AppState>) -> Router<Arc<AppState>> {

@@ -448,7 +448,7 @@ mod name_tests {
     }
 
     /// Fixed samples of what a typo reading turns into, so a change to it shows up here (owner, 2026-11-15). The
-    /// site offers the words as typed (`typo=0`) when a model was read from a typo.
+    /// site offers the words as typed (`typo=false`) when a model was read from a typo.
     #[test]
     fn typo_reading_samples() {
         let entry = |slug: &str, name: &str| (vec![name.to_string(), slug.to_string()], json!({ "slug": slug }), 10u64);

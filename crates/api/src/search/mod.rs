@@ -1,4 +1,5 @@
-//! `/api/search`: keyword and facet search over the snapshot, fused with semantic neighbours from pgvector.
+//! The search behind `/api/v1/items` and the personal views: keyword and facet search over the snapshot, fused with
+//! semantic neighbours from pgvector.
 
 mod embed;
 mod scope;
@@ -7,32 +8,25 @@ mod types;
 use std::sync::Arc;
 use std::time::Instant;
 
-use axum::Json;
-use axum::extract::{RawQuery, State};
-use axum::response::{IntoResponse, Response};
-
 use self::embed::{EmbedPlan, nearest, semantic_vector};
 use self::scope::{SearchScope, resolve_auth};
 use self::types::{Trace, recognized};
-pub(crate) use self::types::{Recognized, RecognizedKind, SearchResponse, SemanticStatus, Timing, TraceStep};
-use crate::params::Params;
-use crate::search_request::{SearchRequest, query_without, without_groups};
+pub(crate) use self::types::{Recognized, RecognizedKind, SemanticStatus, Timing, TraceStep};
+use crate::search_request::SearchRequest;
 use crate::recommend::RecommendationStatus;
-use crate::{ApiError, AppState, catalog, db, limit};
+use crate::{ApiError, AppState, catalog, db};
 
 pub(crate) use embed::{EMBED_CACHE_CAP, EmbedWatch, stored_query_embedding};
 #[cfg(test)]
 pub(crate) use embed::{nearest_query, normalize_query, semantic_cutoff};
 
-/// A search as a route asks it, read from the old query grammar or from version 1's.
+/// A search as a route asks it.
 pub(crate) struct SearchInput {
     pub(crate) req: SearchRequest,
     /// load records for only the page's first `head` items
     pub(crate) head: Option<usize>,
     /// load the page's records at all; a facet count loads none
     pub(crate) records: bool,
-    /// compact records for result tiles (`db::load_items`)
-    pub(crate) card: bool,
     pub(crate) facets: bool,
     /// for a search that finds nothing: what it finds as each of these, the search without one group of its filters
     pub(crate) wider: Vec<SearchRequest>,
@@ -68,56 +62,6 @@ pub(crate) struct Searched {
     pub(crate) name_typo: bool,
     pub(crate) recommendation: RecommendationStatus,
     pub(crate) recommendation_version: Option<u64>,
-}
-
-/// `/api/search`: the old query grammar (params.rs), one route for every view, the facets unless `facets=0`.
-pub(crate) async fn search(
-    State(s): State<Arc<AppState>>,
-    limit::ClientIp(ip): limit::ClientIp,
-    tier: limit::Tier,
-    headers: axum::http::HeaderMap,
-    RawQuery(q): RawQuery,
-) -> Result<Response, ApiError> {
-    let raw = q.as_deref().unwrap_or("");
-    let p = Params::parse(raw);
-    let off = |name: &str| p.get(name).as_deref() == Some("0");
-    let input = SearchInput {
-        req: SearchRequest::from(&p),
-        head: p.get("head").and_then(|v| v.parse::<usize>().ok()).filter(|&n| n > 0),
-        records: true,
-        card: p.get("fields").as_deref() == Some("card"),
-        facets: !off("facets"),
-        wider: without_groups(raw).iter().map(|g| SearchRequest::from(&Params::parse(&query_without(raw, g)))).collect(),
-        semantic: !off("sem"),
-        expand: !off("xl"),
-        typo: !off("typo"),
-    };
-    s.limits.search.check_records(ip, &tier, Some((&s.limits.records, input.records_charged()))).await?;
-    let found = run(&s, ip, &headers, input).await?;
-    let r = found.result;
-    Ok(Json(SearchResponse {
-        count: r.count,
-        page: r.page,
-        total_pages: r.total_pages,
-        page_size: r.page_size,
-        sort: r.sort,
-        dir: r.dir,
-        booth_counts: r.facets.booth,
-        smart_counts: r.facets.smart,
-        feature_counts: r.facets.features,
-        items: found.items,
-        semantic: found.semantic,
-        recognized: found.recognized,
-        trace: found.trace,
-        timing: found.timing,
-        wider_counts: found.wider_counts,
-        typo_tolerant: r.typo || found.name_typo,
-        name_typo: found.name_typo,
-        expanded_with: r.expanded_with,
-        recommendation: found.recommendation,
-        recommendation_version: found.recommendation_version,
-    })
-    .into_response())
 }
 
 /// Runs a search whose rate limit the route has already checked.
@@ -187,7 +131,7 @@ pub(crate) async fn run(s: &Arc<AppState>, ip: std::net::IpAddr, headers: &axum:
             Some(n) => &r.ids[..r.ids.len().min(n)],
             None => &r.ids,
         };
-        let items = db::load_items(&s.pool, load_ids, input.card).await?;
+        let items = db::load_items(&s.pool, load_ids, true).await?;
         trace.step("items");
         items
     } else {
@@ -224,15 +168,15 @@ fn wider_counts(
 #[cfg(test)]
 pub(crate) fn search_and_wider(
     catalog: &catalog::Catalog,
-    raw: &str,
-    req: &SearchRequest,
+    query: &crate::v1::query::Query,
     now: i64,
     scope: Option<catalog::Scope<'_>>,
     semantic: Option<catalog::Semantic>,
     expand: Option<&str>,
 ) -> anyhow::Result<(catalog::SearchResult, Vec<u64>)> {
+    let req = &query.search();
     let r = catalog.search(req, now, scope, semantic, expand, true)?;
-    let wider: Vec<SearchRequest> = without_groups(raw).iter().map(|g| SearchRequest::from(&Params::parse(&query_without(raw, g)))).collect();
+    let wider: Vec<SearchRequest> = query.without_groups().iter().map(|g| query.without(g).search()).collect();
     let wider = if r.count > 0 { Vec::new() } else { wider_counts(catalog, req, &wider, now, scope, semantic, expand)? };
     Ok((r, wider))
 }

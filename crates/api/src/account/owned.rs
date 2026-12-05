@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::require_user;
 use crate::db::LinkedAvatar;
 use crate::error::Refusal;
-use crate::params::MAX_AVATARS;
+use crate::v1::query::MAX_AVATARS;
 use crate::snapshot::Snapshot;
 use crate::{ApiError, AppState};
 

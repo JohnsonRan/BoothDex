@@ -1,5 +1,5 @@
 //! Version 1 through the router `main` serves: every operation of the spec is routed, every `/me` operation needs a
-//! session, each route draws from its old route's bucket, and the answers have the spec's shapes.
+//! session, each route draws from its rate-limit bucket, and the answers have the spec's shapes.
 
 use std::sync::Arc;
 
@@ -79,6 +79,31 @@ async fn every_operation_of_the_spec_is_routed(pool: PgPool) {
     .await;
 }
 
+/// The API before version 1 is not served (owner, 2026-12-04: no compatibility layer).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_routes_before_version_1_are_gone() {
+    let base = serve(crate::state::test_state()).await;
+    let root = base.trim_end_matches("/v1");
+    let get = ["/search", "/related", "/rss", "/palette", "/items", "/items/1/gallery", "/avatars", "/authors", "/tags", "/booth-tags"];
+    let more = ["/categories", "/guestbook", "/account", "/account/registration", "/account/sessions", "/account/preferences"];
+    let gone = get.iter().chain(&more).chain(&["/account/favourites", "/account/views"]).map(|p| (Method::GET, *p));
+    let writes = [
+        (Method::POST, "/verify"),
+        (Method::POST, "/guestbook"),
+        (Method::POST, "/account/register"),
+        (Method::POST, "/account/login"),
+        (Method::POST, "/account/logout"),
+        (Method::POST, "/account/password"),
+        (Method::PATCH, "/account/profile"),
+        (Method::PUT, "/account/favourites/1"),
+        (Method::DELETE, "/account/sessions/1"),
+    ];
+    for (method, path) in gone.chain(writes) {
+        let (status, _) = send(root, method.clone(), path, &[], None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method} /api{path}");
+    }
+}
+
 #[sqlx::test(migrations = "../core/migrations")]
 #[ignore = "requires PostgreSQL with pgvector"]
 async fn every_account_operation_needs_a_session(pool: PgPool) {
@@ -106,9 +131,9 @@ fn single(bucket: &crate::limit::RateLimiter) -> Drain<'_> {
     Box::new(move |ip| bucket.take(ip).is_ok())
 }
 
-/// Each route answers 429 once its old route's bucket is empty for the visitor; a visitor's address is its own.
+/// Each route answers 429 once its bucket (limit.rs `Limits`) is empty for the visitor; a visitor's address is its own.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn each_route_draws_from_its_old_routes_bucket() {
+async fn each_route_draws_from_its_bucket() {
     let state = crate::state::test_state();
     // no Turnstile: the tiered buckets read these settings instead of the database
     state.turnstile.store(Some(Arc::new(crate::turnstile::resolve(&json!({}), |_| None))));

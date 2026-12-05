@@ -1,78 +1,108 @@
 # API reference
 
-The public HTTP API of `api`, reached through `web` under `/api/`. What a search does with its words is in [Search behaviour](SEARCH.md).
+The public HTTP API of `api`, version 1, reached through `web` under `/api/v1`. The full specification, with every parameter, schema and error code, is [openapi.yaml](openapi.yaml) (OpenAPI 3.2). What a search does with its words is in [Search behaviour](SEARCH.md).
 
-Version 1, which replaces this API without a compatibility layer, is specified in [openapi.yaml](openapi.yaml) (OpenAPI 3.2). The server serves it under `/api/v1` beside this API, and the site uses only version 1.
+## Conventions
+
+- Paths are under `/api/v1`, on the site's own origin. JSON names are `snake_case`.
+- A list parameter repeats its name: `avatar=shinano&avatar=kipfel`. It keeps its first 10 values; `avatar` keeps 50 and `id` 100. A parameter that takes one value reads its first one, and a value outside its schema reads as its default.
+- Paged lists take `page`, from 1, and `per_page`.
+- Every error is `application/problem+json` ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)) with a stable `code`.
+- A request over a rate limit is refused with `429` and `Retry-After`. When a Turnstile check lifts the limit, the problem's `code` is `verification_offered` and `site_key` holds the key for `POST /auth/verification`.
+- Account endpoints read the `session` cookie that `POST /auth/login` sets. A browser write that is not same-origin is refused with `cross_site_request`.
+- Readiness is outside version 1: `GET /api/health` answers 200 once the catalogue is loaded and 503 while it loads.
 
 ## Endpoints
 
-| Endpoint | Takes |
+| Method and path | Does |
 |---|---|
-| `/api/search` | A VRCatalogue-compatible query string: `v q sort dir page pageSize adult avatars authors tags extags btags exbtags sc scp bc if free pmin pmax range from to asup gender fields`, plus the BoothDex parameters below |
-| `/api/avatars`, `/api/authors`, `/api/tags`, `/api/booth-tags` | `?q=&offset=&limit=` |
-| `/api/categories` | none |
-| `/api/items` | `?ids=` |
-| `/api/palette` | `?q=` |
-| `/api/related` | The search query string |
-| `/api/rss` | The search query string |
+| `GET /items` | Search items: one page of card records |
+| `GET /items/facets` | Count the items of a search by facet |
+| `GET /items/batch?id=` | Full records of several items |
+| `GET /items/{id}` | Full record of one item |
+| `GET /items/{id}/images` | An item's gallery |
+| `GET /items/feed` | A search as an RSS feed |
+| `GET /avatars`, `/shops`, `/tags`, `/booth-tags` | Lookups, with `q`, `page` and `per_page` |
+| `GET /categories` | Smart categories |
+| `GET /search/suggestions?q=` | Items and filters that match a text |
+| `GET /search/related` | Related searches; see [Related searches](#related-searches) |
+| `GET /auth/registration` | Whether registration is open |
+| `POST /auth/register`, `/auth/login`, `/auth/logout` | Create an account, sign in, sign out |
+| `POST /auth/verification` | Pass a Turnstile check for higher anonymous rate limits |
+| `GET`, `PATCH`, `DELETE /me` | The signed-in account: read it, change the display name, delete it |
+| `PUT /me/password` | Change the password |
+| `GET`, `PATCH /me/preferences` | Stored site settings |
+| `GET`, `PUT /me/avatars` | The avatars the account owns |
+| `GET /me/favorites`, `/me/favorites/facets` | Search and count the favourite items |
+| `GET /me/favorites/ids`, `PUT`, `DELETE /me/favorites/{id}` | The favourites' ids; add or remove one |
+| `GET /me/recommendations`, `/me/recommendations/facets` | Search and count the recommended items |
+| `GET`, `POST`, `DELETE /me/views` | The recently viewed items |
+| `GET`, `POST /me/saved-searches`, `PATCH`, `DELETE /me/saved-searches/{id}` | Saved searches |
+| `GET /me/sessions`, `DELETE /me/sessions/{id}` | Signed-in sessions |
+| `GET`, `POST /guestbook/entries` | Guestbook messages |
 
-## Differences from VRCatalogue
+## Search parameters
 
-- Feature facet counts respect the selected category.
-- Trending is likes decayed by age.
-- `range` also accepts `7d`, `30d` and `90d`.
-
-## Parameters added by BoothDex
+`GET /items`, `/me/favorites`, `/me/recommendations`, their `facets` and `GET /items/feed` take these filters.
 
 | Parameter | Effect |
 |---|---|
-| `v=for-you` | Returns personalized recommendations for the signed-in session from its favourites and viewing history (401 `sign_in_required` when signed out); defaults to recommended order (`sort=recommended`) and supports filtering, sorting and paging |
-| `fields=card` | Returns compact card records: `bio`, `variations`, `booth_tags`, `linked_avatars` and `categories` emptied, translations keeping only titles, `booth_images` and `media` at most 2. The default response is unchanged; fetch full records through `/api/items?ids=` |
-| `head=` | Positive integer capping the number of `items` hydrated for the page (e.g., `head=24`); `count`, `page`, `totalPages`, `pageSize` and facet counts stay unchanged, and strict record-limit billing counts `min(pageSize, head)` |
-| `facets=0` | Skips disjunctive facet counts (`boothCounts`, `smartCounts` and `featureCounts` are returned empty), used for paging requests that already hold the search's facets |
-| `without=` | Groups of filter names, `+` between groups and `,` within one, at most 8, such as `without=sc+pmin,pmax`. A search that finds nothing then also returns `widerCounts`: what it finds without each group, in order |
-| `xl=0` | Leaves out the BOOTH tags that translate the query (`expandedWith`); the words still match the tag dictionary's words |
-| `typo=0` | Reads no word as a misspelt avatar; a name spelt right still counts |
-| `hl` | On `/api/related` only: `en`, `ja`, `ko` or `zh`; see below |
+| `q` | Text to search for; avatar and category names in it act as filters. A BOOTH item link, or an item number of five or more digits, ranks that item first |
+| `avatar` | Items that support any of these avatars |
+| `shop` | Items from any of these shops, by shop name |
+| `tag`, `exclude_tag` | Items with every one of these BoothDex tags; without any of these |
+| `booth_tag`, `exclude_booth_tag` | Items with every one of these BOOTH tags; without any of these |
+| `category`, `primary_category` | Items in any of these smart categories; `primary_category=true` matches each item's primary category only |
+| `booth_category` | Items in any of these BOOTH categories, by English name |
+| `feature` | Items with every one of these features |
+| `gender` | Items made for this body type |
+| `content_rating` | `safe` (the default: SFW and Suggestive), `suggestive`, `nsfw` or `all` |
+| `free`, `price_min`, `price_max` | Free items only; price bounds in yen, where a `price_max` of 15000 or more is no bound |
+| `published_within`, `published_after`, `published_before` | Items published in the last `7d`, `30d`, `90d` or `1y`, or between two dates (UTC) |
+| `kind`, `avatar_support` | `kind=avatar` keeps avatar bodies; `avatar_support` then keeps those items support, those none do, or `all` |
+
+The searches, but not the feed, also take these:
+
+| Parameter | Effect |
+|---|---|
+| `sort`, `order` | `relevance`, `recommended`, `trending` (likes decayed by age), `newest`, `price`, `likes` or `title`; `asc` or `desc`. Without a `sort`, `/me/favorites` orders newest favourite first, `/me/recommendations` recommended first, and `/items` by relevance. Without a text query, `relevance` orders by trending, and recommended first on `/me/recommendations` |
+| `semantic=false` | Leaves out the matches by meaning, so no embedding is asked for; the words, and the BOOTH tags that translate them, still match |
+| `expand=false` | Leaves out the BOOTH tags that translate the query (`expanded_with`); the words still match the tag dictionary's words |
+| `typo=false` | Reads no word as a misspelt avatar; a name spelt right still counts |
+| `head` | Returns records for the first `head` items of the page only; the paging fields stay those of the whole page |
+| `without` (facets only) | A group of filter names, repeated for each group, at most 8. A search that finds nothing then also returns `wider_counts`: what it finds without each group, in order |
 
 ## Search response fields
 
+An `ItemPage` reports how the search read its query.
+
 | Field | Meaning |
 |---|---|
-| `typoTolerant` | True when the query's words matched nothing as typed and the typo retry found the results, or when a misspelt word was read as an avatar |
-| `nameTypo` | True when a misspelt word was read as an avatar; that avatar's entry in `recognized` has `typo` true |
-| `expandedWith` | The BOOTH tags that translate the query and were searched too, listed when items only they found are among the results |
-| `semantic` | See below |
-| `recommendation` | How `v=for-you` built the candidate pool: `hybrid` (multi-cluster item vectors fused with profile signals), `signals` (profile signals only), `empty` (no history or favourites yet), or `off` for other views |
-| `recommendationVersion` | Monotonic candidate pool version for non-empty `v=for-you` responses (omitted otherwise); advances when the pool is rebuilt or patched so paged UI reloads cleanly |
+| `semantic` | `used`: matches by meaning were merged with the word matches. `off`: no embeddings model is configured, or the search has no text query. `skipped`: no embedding was needed (`semantic=false`, a query that only names avatars, or an item link or number). `pending`: the AI provider was still embedding the query after the search's 2.5 s wait; the same search a moment later uses the result. `unavailable`: the provider failed, an embedding rate limit refused the request, or every provider slot stayed busy, and the search answered by words alone |
+| `recognized` | What the search read the query's words as |
+| `typo_tolerant` | The query's words matched nothing as typed and the typo retry found the results, or a misspelt word was read as an avatar |
+| `name_typo` | A misspelt word was read as an avatar; that avatar's `recognized` entry has `typo` true |
+| `expanded_with` | The BOOTH tags that translate the query and were searched too, when items only they found are among the results |
+| `recommendation` | Recommendations only: `hybrid` (item vectors fused with profile signals), `signals` (profile signals alone) or `empty` (no history or favourites yet) |
+| `recommendation_version` | Recommendations only, when not empty: advances when the candidate pool is rebuilt, so a client paging through it starts again |
 
-`/api/palette` searches the translating tags too. `/api/rss` leaves them out, so a feed's items do not move with the tags chosen to translate its query; its words still match the tag dictionary's words.
-
-### `semantic`
-
-| Value | When |
-|---|---|
-| `used` | Matches by meaning were merged with the word matches |
-| `off` | No embeddings model is configured, or the search has no text query |
-| `skipped` | No embedding was needed: `sem=0`, a query that only names avatars, or a `q` that is a BOOTH item link or an item's number of five or more digits. That item ranks first by relevance in any view, relisted or not, and the query is not embedded |
-| `pending` | The AI provider is still embedding the query after the search's 2.5 s wait. The request runs on and, when it succeeds, caches the vector, so the same search a moment later uses it |
-| `unavailable` | The provider failed, an embedding rate limit refused the request, or every concurrent provider request slot stayed busy. The search answers by keywords alone |
+`GET /search/suggestions` searches the translating tags too. `GET /items/feed` leaves them out and does not match by meaning, so a feed's items do not move with them; its words still match the tag dictionary's words.
 
 ## Related searches
 
-`/api/related` takes the same query string and returns up to four related searches in `searches`. Each has a `label` and the `q` that searches it, with the query's avatar names kept.
+`GET /search/related` takes the search parameters and returns up to four related searches in `searches`. Each has a `label` and the `q` that searches it, with the query's avatar names kept.
 
 They are BOOTH tags whose items' mean embedding is nearest to the query's. These tags are left out:
 
 - tags that respell or translate the query, as the tag dictionary or the expansion reads it;
 - tags that repeat one of the query's words, or that the tag dictionary translates as one (ロング, which reads "long", for "long hair");
-- with `hl`, tags whose label respells the value in that language of another tag, on enough items to be offered itself, that the tag dictionary translates as the query or one of its words: one-piece reads 连衣裙 in Chinese, as ドレス does, which reads "dress", so "dress" does not offer it in Chinese but offers it as ワンピース in Japanese;
+- with `lang`, tags whose label respells the value in that language of another tag, on enough items to be offered itself, that the tag dictionary translates as the query or one of its words: one-piece reads 连衣裙 in Chinese, as ドレス does, which reads "dress", so "dress" does not offer it in Chinese but offers it as ワンピース in Japanese;
 - tags that make the same search as a nearer one: their labels respell each other, or one tag respells the other or one of its dictionary values (wavy hair after ウェーブヘア, which reads "wavy hair");
 - tags that name an avatar;
 - tags that come from a few shops or from more than 5% of the items;
 - tags that seldom go with the query's own matches;
-- tags that find nothing under the same filters, adult setting and view.
+- tags that find nothing under the same filters and content rating.
 
-With `hl`, `label` is the tag in that language when the tag dictionary has it. `q` uses that label when it has two or more letters or digits and its words find items, and the tag otherwise: one character, such as 长 for ロング, matches only where text segmentation leaves it a word of its own.
+With `lang` (`en`, `ja`, `ko` or `zh`), `label` is the tag in that language when the tag dictionary has it. `q` uses that label when it has two or more letters or digits and its words find items, and the tag otherwise: one character, such as 长 for ロング, matches only where text segmentation leaves it a word of its own.
 
 The endpoint reads only the embedding a search already stored for the query and never asks the AI provider. It returns none for a query without a stored embedding, for an item link or number, and while the configured embeddings model is not the one the items were embedded with.

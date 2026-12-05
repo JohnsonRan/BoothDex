@@ -24,24 +24,15 @@ use std::time::Duration;
 use axum::extract::State;
 use axum::http::{HeaderMap, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
-use axum::Router;
 #[cfg(test)]
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
 pub(crate) use favourites::{FavouriteCache, favourite_ids};
-use favourites::{add_favourite, list_favourites, remove_favourite};
 pub(crate) use password::{LoginThrottle, dummy_hash, hash_password};
-use profile::{change_password, delete_account, get_preferences, me, put_preferences, update_profile};
 pub(crate) use session::{secure_flag, sessions_json};
-use session::{list_sessions, logout, remove_session};
-#[cfg(test)]
-pub(crate) use sign_in::{Login, Register};
-pub(crate) use sign_in::{login, register, registration_open};
-use sign_in::registration;
-use views::{add_views, clear_views, list_views};
+pub(crate) use sign_in::registration_open;
 
 use crate::error::Refusal;
 use crate::limit::Check;
@@ -80,24 +71,6 @@ pub async fn current_user(pool: &PgPool, headers: &HeaderMap) -> Result<Option<U
 
 pub(crate) async fn require_user(s: &AppState, headers: &HeaderMap) -> Result<User, ApiError> {
     Ok(current_user(&s.pool, headers).await?.ok_or(Refusal::SignInRequired)?)
-}
-
-pub fn routes() -> Router<Arc<AppState>> {
-    Router::new()
-        // public: signing up, in and out, and whether sign-up is open; every later handler reads the session itself
-        .route("/api/account/register", post(register))
-        .route("/api/account/login", post(login))
-        .route("/api/account/logout", post(logout))
-        .route("/api/account/registration", get(registration))
-        .route("/api/account/sessions", get(list_sessions))
-        .route("/api/account/sessions/{id}", axum::routing::delete(remove_session))
-        .route("/api/account", get(me).delete(delete_account))
-        .route("/api/account/profile", axum::routing::patch(update_profile))
-        .route("/api/account/password", post(change_password))
-        .route("/api/account/preferences", get(get_preferences).put(put_preferences))
-        .route("/api/account/favourites", get(list_favourites))
-        .route("/api/account/favourites/{id}", put(add_favourite).delete(remove_favourite))
-        .route("/api/account/views", get(list_views).post(add_views).delete(clear_views))
 }
 
 /// Account changes are database writes; reading the account is not limited.
@@ -164,8 +137,11 @@ pub(crate) mod tests {
     use serde_json::Value;
 
     use super::*;
+    use super::favourites::list_favourites;
     use super::password::MAX_FAILURES;
-    use super::profile::DeleteAccount;
+    use super::profile::{DeleteAccount, put_preferences};
+    use super::sign_in::{Login, Register};
+    use crate::v1::account::{add_favourite, delete_me, login, register, update_me};
     use super::searches::{self, MAX_SAVED_SEARCHES, NewSearch};
 
     #[test]
@@ -221,7 +197,8 @@ pub(crate) mod tests {
         (status, serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap())
     }
 
-    /// The site and other clients read a refusal's status and its `error` text (web lib/messages.ts matches the text).
+    /// A refusal keeps its status, its code and its message, which version 1 answers as the problem's title or detail
+    /// (v1/problem.rs).
     #[sqlx::test(migrations = "../core/migrations")]
     #[ignore = "requires PostgreSQL with pgvector"]
     async fn refusals_keep_their_status_and_message(pool: PgPool) {
@@ -253,7 +230,7 @@ pub(crate) mod tests {
             refused(StatusCode::CONFLICT, "name_taken", "Username or email is already taken.")
         );
 
-        let delete = delete_account(State(state.clone()), crate::limit::ClientIp([203, 0, 113, 22].into()), headers(), Json(DeleteAccount { password: "x".into() }));
+        let delete = delete_me(State(state.clone()), crate::limit::ClientIp([203, 0, 113, 22].into()), headers(), Json(DeleteAccount { password: "x".into() }));
         assert_eq!(answer(delete.await).await, refused(StatusCode::FORBIDDEN, "wrong_password", "Password is incorrect."));
 
         sqlx::query("insert into saved_searches (user_id, name, query) select u.id, 'n', 'q=' || g from users u, generate_series(1, $1) g")
@@ -265,7 +242,7 @@ pub(crate) mod tests {
         assert_eq!(answer(one_more.await).await, refused(StatusCode::CONFLICT, "saved_search_limit", "Saved search limit reached."));
 
         assert_eq!(answer(list_favourites(State(state.clone()), HeaderMap::new()).await).await, refused(StatusCode::UNAUTHORIZED, "sign_in_required", "Sign in required"));
-        assert_eq!(answer(add_favourite(State(state.clone()), headers(), Path(999)).await).await, refused(StatusCode::NOT_FOUND, "unknown_item", "Unknown item."));
+        assert_eq!(answer(add_favourite(State(state.clone()), headers(), Path(999)).await.map(IntoResponse::into_response)).await, refused(StatusCode::NOT_FOUND, "unknown_item", "Unknown item."));
         assert_eq!(
             answer(put_preferences(State(state.clone()), headers(), Json(json!({ "evil": "x" }))).await).await,
             refused(StatusCode::BAD_REQUEST, "bad_preferences", "unknown preference")
@@ -296,7 +273,7 @@ pub(crate) mod tests {
         }));
         assert_eq!(status(sign_up.await), StatusCode::BAD_REQUEST);
         let profile = serde_json::from_value(json!({ "display_name": "A\0" })).unwrap();
-        assert_eq!(status(update_profile(State(state.clone()), headers(), Json(profile)).await), StatusCode::BAD_REQUEST);
+        assert_eq!(status(update_me(State(state.clone()), headers(), Json(profile)).await.map(IntoResponse::into_response)), StatusCode::BAD_REQUEST);
         let add = |name: &str, query: &str| { let state = state.clone(); let b = NewSearch { name: name.into(), query: query.into() }; async move { searches::add(&state, &headers(), b).await.map(|s| Json(s).into_response()) } };
         assert_eq!(status(add("n\0", "q=x").await), StatusCode::BAD_REQUEST);
         assert_eq!(status(add("n", "q=\0").await), StatusCode::BAD_REQUEST);

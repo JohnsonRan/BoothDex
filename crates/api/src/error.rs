@@ -147,7 +147,7 @@ pub(crate) enum ApiError {
     Internal(anyhow::Error),
 }
 
-/// The old routes' JSON body, with the `Problem` that version 1 answers instead (v1/problem.rs).
+/// The JSON body of the admin routes (`/api/admin`), with the `Problem` that version 1 answers instead (v1/problem.rs).
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (mut response, problem) = match self {

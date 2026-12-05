@@ -220,8 +220,8 @@ impl Catalog {
     }
 
     /// The docs `r`'s filters, adult setting and view let through, whatever its text.
-    pub(crate) fn allowed(&self, r: &SearchRequest, now: i64, scope: Option<Scope<'_>>) -> RoaringBitmap {
-        self.intersect(&self.constraints(r, now, None, scope), None)
+    pub(crate) fn allowed(&self, r: &SearchRequest, now: i64) -> RoaringBitmap {
+        self.intersect(&self.constraints(r, now, None, None), None)
     }
 
     /// The docs that fit one of `models`.
@@ -236,14 +236,13 @@ impl Catalog {
         &self,
         r: &SearchRequest,
         now: i64,
-        scope: Option<Scope<'_>>,
         models: &[String],
         rest: &str,
         expand: Option<&str>,
     ) -> Result<bool> {
         let semantic = (!models.is_empty()).then_some(Semantic { ids: &[], categories: &[], models, rest });
         let text = self.text_hits(r, semantic, expand)?;
-        Ok(!self.intersect(&self.constraints(r, now, text.as_ref(), scope), None).is_empty())
+        Ok(!self.intersect(&self.constraints(r, now, text.as_ref(), None), None).is_empty())
     }
 
     /// The doc of the item `q` names by itself (`item_reference`): `Some(None)` for a link to an item the catalogue

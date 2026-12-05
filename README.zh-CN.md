@@ -167,7 +167,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  subgraph query["混合搜索流程 (/api/search)"]
+  subgraph query["混合搜索流程 (/api/v1/items)"]
     q["查询词 + 多维筛选参数"] --> parse["识别商品链接或编号、虚拟形象名与分类短语"]
     parse --> kw["Lindera (IPADIC, CC-CEDICT) + Tantivy<br/>+ 译为查询的标签<br/>与 Roaring 内存位图筛选"]
     parse -. "启用语义搜索时" .-> embq["查询词向量<br/>（内存 → 数据库缓存 → AI 接口，2.5 秒超时回退）"]
@@ -245,7 +245,7 @@ cd web && bun test && bunx next typegen && bunx tsc --noEmit && bunx biome check
 
 ## API
 
-`/api/search` 接受与 VRCatalogue 兼容的查询参数：`v q sort dir page pageSize adult avatars authors tags extags btags exbtags sc scp bc if free pmin pmax range from to asup gender fields`。其余公开接口包括：`/api/avatars`、`/api/authors`、`/api/tags`、`/api/booth-tags`（均支持 `?q=&offset=&limit=`）、`/api/categories`、`/api/items?ids=`、`/api/palette?q=`、`/api/related?<搜索参数>` 以及 `/api/rss?<搜索参数>`。与 VRCatalogue 的差异、新增参数和响应字段见 [API 参考](docs/API.md)（英文）。
+API 以版本 1 的形式在 `/api/v1` 下提供。`GET /api/v1/items` 用于搜索，可按 `q`、`avatar`、`shop`、`tag`、`content_rating` 等参数筛选；其余接口提供商品数据、查找、RSS 源、账户和留言板。全部接口、参数和响应字段见 [API 参考](docs/API.md)（英文），完整规范见 [openapi.yaml](docs/openapi.yaml)。
 
 ## 致谢
 

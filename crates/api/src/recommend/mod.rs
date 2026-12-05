@@ -1,4 +1,4 @@
-//! Personalized multi-cluster hybrid recommendations (`?v=for-you`).
+//! Personalized multi-cluster hybrid recommendations (`/api/v1/me/recommendations`).
 
 mod cache;
 mod candidates;

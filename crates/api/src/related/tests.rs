@@ -65,8 +65,8 @@ pub(super) fn centroids(tags: &[&str]) -> TagCentroids {
     TagCentroids { model: "m".into(), built: chrono::Utc::now(), keys: tags.iter().map(|t| fold(t)).collect(), vectors }
 }
 
-pub(super) fn related(c: &Catalog, tags: &[&str], query: &str, named: &[(String, Vec<&str>)], favourites: Option<&RoaringBitmap>) -> Vec<(String, String)> {
-    related_in(c, tags, query, named, favourites, TagLabels::default(), None)
+pub(super) fn related(c: &Catalog, tags: &[&str], query: &str, named: &[(String, Vec<&str>)]) -> Vec<(String, String)> {
+    related_in(c, tags, query, named, TagLabels::default(), None)
 }
 
 pub(super) fn related_in(
@@ -74,15 +74,14 @@ pub(super) fn related_in(
     tags: &[&str],
     query: &str,
     named: &[(String, Vec<&str>)],
-    favourites: Option<&RoaringBitmap>,
     labels: TagLabels,
     language: Option<&str>,
 ) -> Vec<(String, String)> {
-    let req = SearchRequest::from(&Params::parse(query));
+    let req = crate::search_request::request(query);
     let words: Vec<&str> = named.iter().flat_map(|(_, w)| w.iter().copied()).collect();
     let meaning: String = req.q.as_deref().unwrap().split_whitespace().filter(|w| !words.contains(w)).collect::<Vec<_>>().join(" ");
     let language = language.and_then(|l| LANGUAGES.iter().position(|x| *x == l));
-    let asked = Asked { req: &req, meaning: &meaning, named, favourites, now: 0, language };
+    let asked = Asked { req: &req, meaning: &meaning, named, now: 0, language };
     let related = Related { avatars: AvatarNames::new(["Kikyo", "桔梗", "io", "Yuri"]), centroids: None, labels };
     choose(c, &related, &centroids(tags), &unit(0), &asked).unwrap().into_iter().map(|s| (s.label, s.q)).collect()
 }
@@ -129,25 +128,23 @@ fn rules() -> Catalog {
 #[test]
 fn each_rule_drops_its_tag_and_four_are_offered() {
     let c = rules();
-    assert_eq!(labels(related(&c, ORDER, "q=skirt", &[], None)), ["long skirt", "pleats", "frills", "lace"]);
-    assert_eq!(labels(related(&c, ORDER, "q=skirt&adult=include", &[], None)), ["adult set", "long skirt", "pleats", "frills"]);
-    assert_eq!(labels(related(&c, ORDER, "q=skirt&free=1", &[], None)), ["frills"]);
-    let favourites: RoaringBitmap = (241..=245).collect();
-    assert_eq!(labels(related(&c, ORDER, "q=skirt&v=favourites", &[], Some(&favourites))), ["denim"]);
+    assert_eq!(labels(related(&c, ORDER, "q=skirt", &[])), ["long skirt", "pleats", "frills", "lace"]);
+    assert_eq!(labels(related(&c, ORDER, "q=skirt&content_rating=all", &[])), ["adult set", "long skirt", "pleats", "frills"]);
+    assert_eq!(labels(related(&c, ORDER, "q=skirt&free=true", &[])), ["frills"]);
 }
 
 #[test]
 fn a_named_model_stays_in_the_query_and_narrows_the_destination() {
     let c = rules();
     let named = vec![("shinano".to_owned(), vec!["Shinano"])];
-    assert_eq!(related(&c, ORDER, "q=Shinano%20skirt", &named, None), [("long skirt".to_owned(), "Shinano long skirt".to_owned())]);
+    assert_eq!(related(&c, ORDER, "q=Shinano%20skirt", &named), [("long skirt".to_owned(), "Shinano long skirt".to_owned())]);
 }
 
 #[test]
 fn without_enough_matches_the_query_does_not_judge_which_tags_go_with_it() {
     let c = rules();
-    assert_eq!(labels(related(&c, &["gothic punk"], "q=rare", &[], None)), ["gothic punk"]);
-    assert!(related(&c, &["gothic punk"], "q=skirt", &[], None).is_empty());
+    assert_eq!(labels(related(&c, &["gothic punk"], "q=rare", &[])), ["gothic punk"]);
+    assert!(related(&c, &["gothic punk"], "q=skirt", &[]).is_empty());
 }
 
 #[test]
@@ -159,8 +156,8 @@ fn at_most_twelve_candidates_are_checked_against_the_catalogue() {
     let c = catalogue(&groups, |id, d| d.is_adult = id <= 240);
     let mut order: Vec<&str> = tags.iter().map(|[t]| *t).collect();
     order.push("pleats");
-    assert!(related(&c, &order, "q=skirt", &[], None).is_empty());
-    assert_eq!(labels(related(&c, &order, "q=skirt&adult=include", &[], None)), ["adult 0", "adult 1", "adult 2", "adult 3"]);
+    assert!(related(&c, &order, "q=skirt", &[]).is_empty());
+    assert_eq!(labels(related(&c, &order, "q=skirt&content_rating=all", &[])), ["adult 0", "adult 1", "adult 2", "adult 3"]);
 }
 
 #[test]
@@ -171,7 +168,7 @@ fn a_tag_translating_the_query_is_not_offered_but_a_narrower_one_is() {
         }
     });
     assert_eq!(c.equivalents("skirt").unwrap().to_vec(), ["スカート"]);
-    assert_eq!(labels(related(&c, &["スカート", "ミニスカート"], "q=skirt", &[], None)), ["ミニスカート"]);
+    assert_eq!(labels(related(&c, &["スカート", "ミニスカート"], "q=skirt", &[])), ["ミニスカート"]);
 }
 
 #[test]
@@ -185,8 +182,8 @@ fn a_destination_may_find_its_items_through_the_tags_translating_it() {
         }
     });
     assert_eq!(c.equivalents("Skirt").unwrap().to_vec(), ["スカート"]);
-    assert_eq!(labels(related(&c, &["Skirt"], "q=bottoms&bc=3D%20Accessory", &[], None)), ["Skirt"]);
-    assert!(related(&c, &["Skirt"], "q=bottoms&bc=3D%20Avatar", &[], None).is_empty());
+    assert_eq!(labels(related(&c, &["Skirt"], "q=bottoms&booth_category=3D%20Accessory", &[])), ["Skirt"]);
+    assert!(related(&c, &["Skirt"], "q=bottoms&booth_category=3D%20Avatar", &[]).is_empty());
 }
 
 #[test]
@@ -230,7 +227,7 @@ async fn a_snapshot_reads_the_tag_dictionary(pool: sqlx::PgPool) {
     .await
     .unwrap();
     let snap = crate::snapshot::build_snapshot(&pool, 1, None, None).await.unwrap();
-    let texture = SearchRequest::from(&Params::parse("q=texture"));
+    let texture = crate::search_request::request("q=texture");
     assert_eq!(snap.catalog.search(&texture, 0, None, None, None, false).unwrap().count, 20);
     assert_eq!(snap.related.labels.label("テクスチャ", 3), Some("纹理"));
 }

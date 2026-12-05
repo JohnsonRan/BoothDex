@@ -1,23 +1,20 @@
 //! The pass that gives a visitor today's rate limits back while the admin's switch for stricter limits is on
-//! (limit.rs `Tiered`). A visitor earns it by passing a Turnstile check (`POST /api/verify`), and keeps it as a cookie
-//! for 10 minutes. The cookie names the visitor's address range (an IPv4 /24, an IPv6 /64) and its expiry, signed with
-//! HMAC-SHA256 by a key this process makes at start: a pass counts only with that signature, before its expiry and
-//! from an address in its range, and a restart ends every pass, after which the visitor checks again. While sign-in
-//! and registration are checked too (turnstile.rs `auth_keys`), a session whose sign-in or registration passed that
-//! check (`sessions.turnstile_passed`) gets today's limits without a pass; one let through unchecked does not.
+//! (limit.rs `Tiered`). A visitor earns it by passing a Turnstile check (`POST /api/v1/auth/verification`), and keeps
+//! it as a cookie for 10 minutes. The cookie names the visitor's address range (an IPv4 /24, an IPv6 /64) and its
+//! expiry, signed with HMAC-SHA256 by a key this process makes at start: a pass counts only with that signature,
+//! before its expiry and from an address in its range, and a restart ends every pass, after which the visitor checks
+//! again. While sign-in and registration are checked too (turnstile.rs `auth_keys`), a session whose sign-in or
+//! registration passed that check (`sessions.turnstile_passed`) gets today's limits without a pass; one let through
+//! unchecked does not.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use axum::Json;
-use axum::extract::{FromRequestParts, State};
-use axum::http::header;
+use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use axum::response::{IntoResponse, Response};
 use hmac::{KeyInit, Mac};
 use serde::Deserialize;
-use serde_json::json;
 use sqlx::PgPool;
 
 use crate::error::Refusal;
@@ -135,14 +132,10 @@ pub(crate) struct Verify {
     token: String,
 }
 
-/// `POST /api/verify`: a token from the site's widget (action `pass`) earns a pass. A token Cloudflare refuses is
-/// answered 403 `verification_failed`; when siteverify cannot judge it, 503 `verification_unavailable` and no pass:
-/// the visitor keeps the stricter limits, which still let them browse. Closed (503) while the switch is off.
-pub(crate) async fn verify(State(s): State<Arc<AppState>>, ClientIp(ip): ClientIp, Json(b): Json<Verify>) -> Result<Response, ApiError> {
-    Ok(([(header::SET_COOKIE, grant(&s, ip, b).await?)], Json(json!({ "ok": true }))).into_response())
-}
-
-/// Checks the token and answers the `pass` cookie it earns.
+/// Checks the token from the site's widget (action `pass`) and answers the `pass` cookie it earns (`POST
+/// /api/v1/auth/verification`). A token Cloudflare refuses is answered 403 `verification_failed`; when siteverify
+/// cannot judge it, 503 `verification_unavailable` and no pass: the visitor keeps the stricter limits, which still
+/// let them browse. Closed (503) while the switch is off.
 pub(crate) async fn grant(s: &AppState, ip: IpAddr, b: Verify) -> Result<String, ApiError> {
     let config = s.turnstile_config().await?;
     let Some((_, secret)) = config.strict_keys() else { return Err(Refusal::VerificationUnavailable.into()) };

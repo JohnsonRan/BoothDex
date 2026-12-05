@@ -1,6 +1,5 @@
 use super::tests::{dictionary, doc, ids, request};
 use super::*;
-use crate::params::Params;
 
 #[test]
 fn metadata_reload_reuses_text_index_and_preserves_complete_results() {
@@ -34,16 +33,16 @@ fn metadata_reload_reuses_text_index_and_preserves_complete_results() {
     let semantic = Semantic { ids: &[32, 8, 2], categories: &categories, models: &models, rest: "hair" };
     let favourites = cached.docs_for(&[2, 3, 4, 5, 6, 8, 32]);
     for query in [
-        "", "q=hair", "q=ヘア", "q=ゴシック", "q=hair&pageSize=3&page=2",
-        "q=hair&sort=likes", "q=hair&sort=price&dir=asc", "q=hair&sort=title",
-        "q=hair&adult=include&if=ma", "q=hair&free=1", "q=hair&sc=clothing", "q=hair&v=favourites",
+        "", "q=hair", "q=ヘア", "q=ゴシック", "q=hair&per_page=3&page=2",
+        "q=hair&sort=likes", "q=hair&sort=price&order=asc", "q=hair&sort=title",
+        "q=hair&content_rating=all&feature=ma", "q=hair&free=true", "q=hair&category=clothing", "q=hair&view=favorites",
     ] {
         let p = request(query);
         for sem in [None, Some(semantic)] {
             assert_eq!(cached.search(&p, 0, Some(Scope::Favourites(&favourites, None)), sem, None, true).unwrap(), rebuilt.search(&p, 0, Some(Scope::Favourites(&favourites, None)), sem, None, true).unwrap(), "query {query:?}");
         }
     }
-    assert_ne!(original.search_plain("free=1", 0, None).unwrap().count, cached.search_plain("free=1", 0, None).unwrap().count);
+    assert_ne!(original.search_plain("free=true", 0, None).unwrap().count, cached.search_plain("free=true", 0, None).unwrap().count);
     drop((original, cached, rebuilt));
     let _ = std::fs::remove_dir_all(root);
 }
@@ -79,7 +78,7 @@ fn tag_translations_match_as_words_of_the_tags_only() {
     let mut tags = c.booth_tags.keys().cloned().collect::<Vec<_>>();
     tags.sort();
     assert_eq!(tags, ["Hair Clip", "スカート", "テクスチャ", "椅子"]);
-    assert!(ids(&c, "btags=skirt").is_empty());
+    assert!(ids(&c, "booth_tag=skirt").is_empty());
 }
 
 #[test]
@@ -171,7 +170,7 @@ fn search_quality_samples() {
     ]);
     let c = Catalog::build_with_tag_words(docs, &words, 0, None).unwrap();
     let found = |q: &str| {
-        let r = SearchRequest::from(&Params::parse(&format!("q={q}&pageSize=100")));
+        let r = crate::search_request::request(&format!("q={q}&per_page=100"));
         let mut ids = c.search(&r, 0, None, None, Some(q), false).unwrap().ids;
         ids.sort();
         ids
@@ -186,7 +185,7 @@ fn search_quality_samples() {
     assert_eq!(found("贴图"), [48]);
     assert_eq!(found("水着"), [50]);
     assert_eq!(found("制服"), [53]);
-    let first = |q: &str| c.search(&SearchRequest::from(&Params::parse(&format!("q={q}"))), 0, None, None, None, false).unwrap().ids;
+    let first = |q: &str| c.search(&crate::search_request::request(&format!("q={q}")), 0, None, None, None, false).unwrap().ids;
     assert_eq!(first("https%3A%2F%2Fbooth.pm%2Fja%2Fitems%2F8962830"), [8_962_830]);
     assert_eq!(first("8962830"), [8_962_830, 54]);
 }
