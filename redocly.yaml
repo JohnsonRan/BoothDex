@@ -1,0 +1,7 @@
+# Redocly CLI lints docs/openapi.yaml in the merge gate (REQUIREMENTS.md, "Commands"):
+#   npx --yes @redocly/cli@2.87.0 lint docs/openapi.yaml
+# recommended-strict reports every finding of the recommended rules as an error, so any finding fails the run;
+# .redocly.lint-ignore.yaml lists the findings left in place, each with its reason.
+extends:
+  - recommended-strict
+telemetry: off

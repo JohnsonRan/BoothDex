@@ -11,6 +11,9 @@ jobs:
   rust:
     name: rust
     runs-on: ubuntu-latest
+    env:
+      # the Redocly CLI that lints docs/openapi.yaml, and its self-test
+      REDOCLY: "@redocly/cli@2.87.0"
     services:
       postgres:
         image: pgvector/pgvector:pg19
@@ -38,6 +41,13 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
         env:
           CARGO_BUILD_WARNINGS: deny
+      # the API specification the api binary serves; redocly.yaml fails the run on any finding. The self-test takes
+      # seconds, so it runs every time instead of only when the lint's configuration changes.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npx --yes "$REDOCLY" lint docs/openapi.yaml
+      - run: scripts/lint-spec-selftest.sh
       # the container images encode AVIF with libaom (imgproxy's libavif feature); the plain build above uses rav1e
       # The runner's own resolver has failed for the Ubuntu mirrors for half an hour at a time while every other host
       # resolved, and the images wait for these checks: apt asks public resolvers instead, and retries each download.
