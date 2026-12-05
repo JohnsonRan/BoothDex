@@ -33,8 +33,9 @@ impl Site {
         Self { base, http: reqwest::Client::new(), session: Default::default() }
     }
 
+    /// The answer to `method` `path`, which must be one the spec gives (spec_tests.rs, `check`).
     pub(super) async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> Answer {
-        let mut request = self.http.request(method, format!("{}{path}", self.base));
+        let mut request = self.http.request(method.clone(), format!("{}{path}", self.base));
         if let Some(cookie) = self.session.lock().unwrap().clone() {
             request = request.header("cookie", cookie);
         }
@@ -47,7 +48,9 @@ impl Site {
             let token = cookie.split(';').next().unwrap();
             *self.session.lock().unwrap() = (!token.is_empty()).then(|| format!("session={token}"));
         }
-        let body = serde_json::from_str(&r.text().await.unwrap()).unwrap_or(Value::Null);
+        let text = r.text().await.unwrap();
+        super::spec_tests::check(&method, path, status, headers.get("content-type").map(|m| m.to_str().unwrap()), &text);
+        let body = serde_json::from_str(&text).unwrap_or(Value::Null);
         Answer { status, headers, body }
     }
 
@@ -156,7 +159,10 @@ async fn an_account_answers_in_the_specs_shapes(pool: PgPool) {
         assert_eq!(site.ask(Method::PATCH, "/me", Some(json!({ "display_name": "Bea" }))).await.body["display_name"], "Bea");
         let prefs = site.http.patch(format!("{}/me/preferences", site.base)).header("cookie", site.session.lock().unwrap().clone().unwrap());
         let prefs = prefs.header("content-type", "application/merge-patch+json").body(r#"{"ui":"ja"}"#).send().await.unwrap();
-        assert_eq!(prefs.json::<Value>().await.unwrap(), json!({ "ui": "ja" }));
+        let (status, media) = (prefs.status(), prefs.headers().get("content-type").map(|m| m.to_str().unwrap().to_owned()));
+        let prefs = prefs.text().await.unwrap();
+        super::spec_tests::check(&Method::PATCH, "/me/preferences", status, media.as_deref(), &prefs);
+        assert_eq!(serde_json::from_str::<Value>(&prefs).unwrap(), json!({ "ui": "ja" }));
 
         let both = json!({ "items": [avatar("airi", "Airi"), avatar("shinano", "Shinano")] });
         assert_eq!(site.ask(Method::PUT, "/me/avatars", Some(json!({ "slugs": ["airi", "shinano"] }))).await.body, both);

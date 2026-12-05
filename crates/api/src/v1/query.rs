@@ -16,6 +16,7 @@ const MAX_IDS: usize = 100;
 /// One `without` group per clause of the site's filter row.
 const MAX_WITHOUT: usize = 8;
 const MAX_VALUE_CHARS: usize = 100;
+const PER_PAGE: usize = 20;
 
 /// The filter parameters a `without` group may name. The text, the order and the page never change in a wider search,
 /// so its text and meaning-based matches are the original search's.
@@ -71,7 +72,10 @@ impl Query {
         Self(names)
     }
 
+    /// Every read of a parameter comes through here.
     pub(crate) fn list(&self, name: &str) -> &[String] {
+        #[cfg(test)]
+        let _ = READ.try_with(|read| read.borrow_mut().insert(name.to_owned()));
         self.0.iter().find(|(n, _)| n == name).map_or(&[], |(_, values)| values.as_slice())
     }
 
@@ -95,7 +99,7 @@ impl Query {
     /// `page` (from 1) and `per_page` (1 to 100, default 20).
     pub(crate) fn paging(&self) -> (usize, usize) {
         let page = self.num("page").filter(|&n| n >= 1).unwrap_or(1);
-        (page, self.num("per_page").filter(|n| (1..=100).contains(n)).unwrap_or(20))
+        (page, self.num("per_page").filter(|n| (1..=100).contains(n)).unwrap_or(PER_PAGE))
     }
 
     /// `id`: the numbers among the first 100 values.
@@ -103,29 +107,28 @@ impl Query {
         self.list("id").iter().filter_map(|v| v.parse().ok()).collect()
     }
 
-    /// The search of `GET /items`: the items, or the avatar bodies with `kind=avatar`. A personal view sets its own.
+    /// The search of `GET /items`, in its order and on its page.
     pub(crate) fn search(&self) -> SearchRequest {
+        let (page, page_size) = self.paging();
+        SearchRequest { sort: self.sort().unwrap_or(Sort::Relevant), asc: self.get("order") == Some("asc"), page, page_size, ..self.filters() }
+    }
+
+    /// The search of `GET /items` without its order and page, which facets, feeds and related searches do not read: the
+    /// items, or the avatar bodies with `kind=avatar`. A personal view sets its own.
+    pub(crate) fn filters(&self) -> SearchRequest {
         let list = |name: &str| self.list(name).to_vec();
         let date = |name: &str| self.get(name).and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
-        let (page, page_size) = self.paging();
+        let support = match self.get("avatar_support") {
+            Some("unsupported") => Support::Unsupported,
+            Some("all") => Support::All,
+            _ => Support::Supported,
+        };
         SearchRequest {
             q: self.get("q").map(str::to_owned),
             bodies: None,
-            view: match self.get("kind") {
-                Some("avatar") => View::Avatars(match self.get("avatar_support") {
-                    Some("unsupported") => Support::Unsupported,
-                    Some("all") => Support::All,
-                    _ => Support::Supported,
-                }),
-                _ => View::Items,
-            },
+            view: if self.get("kind") == Some("avatar") { View::Avatars(support) } else { View::Items },
             gender: self.get("gender").filter(|g| ["female", "male"].contains(g)).map(str::to_owned),
-            adult: match self.get("content_rating") {
-                Some("suggestive") => Adult::Suggestive,
-                Some("nsfw") => Adult::Only,
-                Some("all") => Adult::Include,
-                _ => Adult::Safe,
-            },
+            adult: self.adult(),
             avatars: list("avatar"),
             authors: list("shop"),
             tags: list("tag"),
@@ -149,10 +152,20 @@ impl Query {
                     (from, to) => Some(Range::Custom { from, to }),
                 },
             },
-            sort: self.sort().unwrap_or(Sort::Relevant),
-            asc: self.get("order") == Some("asc"),
-            page,
-            page_size,
+            sort: Sort::Relevant,
+            asc: false,
+            page: 1,
+            page_size: PER_PAGE,
+        }
+    }
+
+    /// `content_rating`.
+    pub(crate) fn adult(&self) -> Adult {
+        match self.get("content_rating") {
+            Some("suggestive") => Adult::Suggestive,
+            Some("nsfw") => Adult::Only,
+            Some("all") => Adult::Include,
+            _ => Adult::Safe,
         }
     }
 
@@ -180,6 +193,12 @@ impl Query {
     pub(crate) fn without(&self, names: &[&str]) -> Self {
         Self(self.0.iter().filter(|(n, _)| !names.contains(&n.as_str())).cloned().collect())
     }
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    /// The names a request's handler read (`Query::list`), for the check against the spec (v1/spec_tests.rs).
+    pub(crate) static READ: std::cell::RefCell<std::collections::BTreeSet<String>>;
 }
 
 #[cfg(test)]

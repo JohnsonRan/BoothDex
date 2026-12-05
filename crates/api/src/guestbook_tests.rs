@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use axum::extract::{Query, State};
+use axum::extract::{RawQuery, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -109,7 +109,7 @@ async fn answer(r: Result<Response, ApiError>) -> (StatusCode, Value) {
 }
 
 async fn page(s: &Arc<AppState>) -> Value {
-    answer(list(State(s.clone()), ip(200), crate::limit::Tier::Base, Query(ListQuery { before: None })).await).await.1
+    answer(list(State(s.clone()), ip(200), crate::limit::Tier::Base, RawQuery(None)).await).await.1
 }
 
 #[sqlx::test(migrations = "../core/migrations")]
@@ -173,8 +173,11 @@ async fn the_list_pages_and_leaves_out_hidden_messages(pool: PgPool) {
     let first = page(&s).await;
     let ids = |p: &Value| p["entries"].as_array().unwrap().iter().map(|e| e["id"].as_i64().unwrap()).collect::<Vec<_>>();
     assert_eq!((ids(&first)[..2].to_vec(), ids(&first).len(), &first["more"]), (vec![61, 59], 50, &json!(true)));
-    let rest = answer(list(State(s.clone()), ip(200), crate::limit::Tier::Base, Query(ListQuery { before: Some(10) })).await).await.1;
+    let older = |q: &str| list(State(s.clone()), ip(200), crate::limit::Tier::Base, RawQuery(Some(q.into())));
+    let rest = answer(older("before=10").await).await.1;
     assert_eq!((ids(&rest), &rest["more"]), ((1..10).rev().collect(), &json!(false)));
+    // a value that is no id reads as none, as every version 1 parameter does
+    assert_eq!(answer(older("before=x").await).await.1, first);
 }
 
 /// Reading the list draws on the lookups' per-address bucket, so a loop cannot hold the pool.
@@ -183,9 +186,9 @@ async fn the_list_pages_and_leaves_out_hidden_messages(pool: PgPool) {
 async fn reading_the_list_is_rate_limited(pool: PgPool) {
     let s = state(pool).await;
     while s.limits.lookup.check(ip(9).0, &crate::limit::Tier::Base).await.is_ok() {}
-    let (status, _) = answer(list(State(s.clone()), ip(9), crate::limit::Tier::Base, Query(ListQuery { before: None })).await).await;
+    let (status, _) = answer(list(State(s.clone()), ip(9), crate::limit::Tier::Base, RawQuery(None)).await).await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(answer(list(State(s.clone()), ip(10), crate::limit::Tier::Base, Query(ListQuery { before: None })).await).await.0, StatusCode::OK);
+    assert_eq!(answer(list(State(s.clone()), ip(10), crate::limit::Tier::Base, RawQuery(None)).await).await.0, StatusCode::OK);
 }
 
 #[sqlx::test(migrations = "../core/migrations")]

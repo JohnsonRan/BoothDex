@@ -1,30 +1,16 @@
-//! Version 1 through the router `main` serves: every operation of the spec is routed, every `/me` operation needs a
-//! session, each route draws from its rate-limit bucket, and the answers have the spec's shapes.
+//! Version 1 through the router `main` serves: every operation of the spec is routed and reads the query parameters
+//! the spec lists, every `/me` operation needs a session, each route draws from its rate-limit bucket, and every answer
+//! is one the spec gives (spec_tests.rs).
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
+use super::spec_tests::{check, operations, query_parameters};
 use crate::AppState;
-
-/// Each operation of docs/openapi.yaml: method, path, and whether it reads the session.
-fn operations() -> Vec<(Method, String, bool)> {
-    let mut found: Vec<(Method, String, bool)> = Vec::new();
-    let mut path = None;
-    for line in super::SPEC.lines().take_while(|l| *l != "components:") {
-        if let Some(p) = line.strip_prefix("  /").and_then(|p| p.strip_suffix(':')) {
-            path = Some(format!("/{p}"));
-        } else if let Some(method) = line.strip_prefix("    ").and_then(|m| m.strip_suffix(':')).filter(|m| ["get", "post", "put", "patch", "delete"].contains(m)) {
-            found.push((method.to_uppercase().parse().unwrap(), path.clone().unwrap(), false));
-        } else if line.starts_with("      security: [{ session") {
-            found.last_mut().unwrap().2 = true;
-        }
-    }
-    assert!(found.len() > 40, "read {} operations", found.len());
-    found
-}
 
 /// A body each operation's own check reads, so a request without a session reaches it.
 fn body(method: &Method, path: &str) -> Value {
@@ -39,16 +25,26 @@ fn body(method: &Method, path: &str) -> Value {
     }
 }
 
+/// Names the query parameters the handler read (`Query::list`) in `x-read`.
+async fn reads(request: axum::extract::Request, next: axum::middleware::Next) -> axum::response::Response {
+    let read = async { (next.run(request).await, super::query::READ.with(|read| read.take())) };
+    let (mut response, read) = super::query::READ.scope(Default::default(), read).await;
+    response.headers_mut().insert("x-read", read.into_iter().collect::<Vec<_>>().join(",").parse().unwrap());
+    response
+}
+
 async fn serve(state: Arc<AppState>) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/api/v1", listener.local_addr().unwrap());
-    let app = crate::app(state);
+    let app = crate::app(state).layer(axum::middleware::from_fn(reads));
     tokio::spawn(async move { axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await });
     base
 }
 
-async fn send(base: &str, method: Method, path: &str, headers: &[(&str, &str)], body: Option<Value>) -> (StatusCode, Value) {
-    let mut request = reqwest::Client::new().request(method, format!("{base}{path}"));
+/// Status, JSON body (`null` when there is none) and the query parameters read of an answer, which under `/api/v1` is
+/// one the spec gives.
+async fn send(base: &str, method: Method, path: &str, headers: &[(&str, &str)], body: Option<Value>) -> (StatusCode, Value, BTreeSet<String>) {
+    let mut request = reqwest::Client::new().request(method.clone(), format!("{base}{path}"));
     for (name, value) in headers {
         request = request.header(*name, *value);
     }
@@ -56,23 +52,35 @@ async fn send(base: &str, method: Method, path: &str, headers: &[(&str, &str)], 
         request = request.json(&body);
     }
     let r = request.send().await.unwrap();
-    let status = r.status();
-    (status, serde_json::from_str(&r.text().await.unwrap()).unwrap_or(Value::Null))
+    let (status, media) = (r.status(), r.headers().get("content-type").map(|m| m.to_str().unwrap().to_owned()));
+    let read = r.headers().get("x-read").map_or("", |r| r.to_str().unwrap()).split(',').filter(|n| !n.is_empty()).map(str::to_owned).collect();
+    let text = r.text().await.unwrap();
+    if base.ends_with("/api/v1") {
+        check(&method, path, status, media.as_deref(), &text);
+    }
+    (status, serde_json::from_str(&text).unwrap_or(Value::Null), read)
 }
 
+/// The parameters read are those a request without a query string reads, so a handler reads each of its parameters
+/// whatever the others hold.
 #[sqlx::test(migrations = "../core/migrations")]
 #[ignore = "requires PostgreSQL with pgvector"]
-async fn every_operation_of_the_spec_is_routed(pool: PgPool) {
+async fn every_operation_of_the_spec_is_routed_and_reads_its_parameters(pool: PgPool) {
     crate::search_tests::multi_thread(async move {
         crate::account::tests::signed_in(&pool).await;
         let base = serve(crate::account::test_state(pool)).await;
+        let mut misread = Vec::new();
         for (method, path, _) in operations() {
             let concrete = path.replace("{id}", "1");
-            let (status, answer) = send(&base, method.clone(), &concrete, &[("cookie", "session=tok-a")], Some(body(&method, &path))).await;
+            let (status, answer, read) = send(&base, method.clone(), &concrete, &[("cookie", "session=tok-a")], Some(body(&method, &path))).await;
             assert!(!["not_found", "method_not_allowed"].contains(&answer["code"].as_str().unwrap_or_default()), "{method} {path}: {status} {answer}");
+            let listed = query_parameters(&method, &path);
+            misread.extend(read.difference(&listed).map(|name| format!("{method} {path} reads `{name}`, which the spec does not list")));
+            misread.extend(listed.difference(&read).map(|name| format!("{method} {path} never reads `{name}`, which the spec lists")));
         }
+        assert!(misread.is_empty(), "{}", misread.join("\n"));
         // a route missing from the spec's list is not served
-        let (status, answer) = send(&base, Method::GET, "/me/searches", &[], None).await;
+        let (status, answer, _) = send(&base, Method::GET, "/me/searches", &[], None).await;
         assert_eq!((status, answer["code"].as_str()), (StatusCode::NOT_FOUND, Some("not_found")));
     })
     .await;
@@ -98,7 +106,7 @@ async fn the_routes_before_version_1_are_gone() {
         (Method::DELETE, "/account/sessions/1"),
     ];
     for (method, path) in gone.chain(writes) {
-        let (status, _) = send(root, method.clone(), path, &[], None).await;
+        let (status, _, _) = send(root, method.clone(), path, &[], None).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{method} /api{path}");
     }
 }
@@ -124,7 +132,7 @@ async fn every_account_operation_needs_a_session(pool: PgPool) {
         let secured: Vec<_> = operations().into_iter().filter(|(_, _, secured)| *secured).collect();
         assert!(secured.len() >= 20, "read {} operations", secured.len());
         for (method, path, _) in secured {
-            let (status, answer) = send(&base, method.clone(), &path.replace("{id}", "1"), &[], Some(body(&method, &path))).await;
+            let (status, answer, _) = send(&base, method.clone(), &path.replace("{id}", "1"), &[], Some(body(&method, &path))).await;
             assert_eq!((status, answer["code"].as_str()), (StatusCode::UNAUTHORIZED, Some("sign_in_required")), "{method} {path}");
         }
     })
@@ -185,7 +193,7 @@ async fn each_route_draws_from_its_bucket() {
     for (i, (method, path, body, drain)) in cases.into_iter().enumerate() {
         let ip = format!("198.51.100.{i}");
         while drain(ip.parse().unwrap()) {}
-        let (status, answer) = send(&base, method.clone(), path, &[("x-forwarded-for", &ip)], body).await;
+        let (status, answer, _) = send(&base, method.clone(), path, &[("x-forwarded-for", &ip)], body).await;
         assert_eq!((status, answer["code"].as_str()), (StatusCode::TOO_MANY_REQUESTS, Some("rate_limited")), "{method} {path}");
     }
 }

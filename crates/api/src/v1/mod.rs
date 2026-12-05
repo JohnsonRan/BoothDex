@@ -13,6 +13,8 @@ mod saved_tests;
 #[cfg(test)]
 mod shape_tests;
 #[cfg(test)]
+mod spec_tests;
+#[cfg(test)]
 mod tests;
 
 use std::sync::Arc;

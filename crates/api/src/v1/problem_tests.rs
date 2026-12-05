@@ -46,6 +46,12 @@ async fn read(r: reqwest::RequestBuilder) -> (u16, String, Option<String>, Value
     (status, media, retry, serde_json::from_str(&text).unwrap_or(Value::String(text)))
 }
 
+/// An answer of the router `main` serves, which must be one the spec gives.
+fn checked(method: reqwest::Method, path: &str, answer: (u16, String, Option<String>, Value)) -> (u16, String, Option<String>, Value) {
+    crate::v1::spec_tests::check(&method, path, StatusCode::from_u16(answer.0).unwrap(), Some(&answer.1), &answer.3.to_string());
+    answer
+}
+
 fn problem(status: u16, code: &str, title: &str) -> Value {
     json!({ "type": format!("https://boothdex.dev/problems/{code}"), "title": title, "status": status, "code": code })
 }
@@ -109,10 +115,11 @@ async fn the_served_router_answers_v1_with_problems() {
     let base = serve(crate::app(crate::state::test_state())).await;
     let http = reqwest::Client::new();
     let pj = "application/problem+json".to_owned();
-    assert_eq!(read(http.get(format!("{base}/api/v1/nothing"))).await, (404, pj.clone(), None, problem(404, "not_found", "Not Found")));
+    let nothing = checked(reqwest::Method::GET, "/nothing", read(http.get(format!("{base}/api/v1/nothing"))).await);
+    assert_eq!(nothing, (404, pj.clone(), None, problem(404, "not_found", "Not Found")));
     let cross_site = http.post(format!("{base}/api/v1/nothing")).header("sec-fetch-site", "cross-site");
     let refused = problem(403, "cross_site_request", "Requests from another site can't change anything.");
-    assert_eq!(read(cross_site).await, (403, pj, None, refused));
+    assert_eq!(checked(reqwest::Method::POST, "/nothing", read(cross_site).await), (403, pj, None, refused));
     assert_eq!(http.get(format!("{base}/api/nothing")).send().await.unwrap().headers().get("content-type"), None);
 }
 
@@ -121,7 +128,8 @@ async fn while_starting_v1_answers_a_problem_and_the_old_routes_their_json() {
     let base = serve(crate::starting_app()).await;
     let http = reqwest::Client::new();
     let starting = problem(503, "starting", "The service is starting.");
-    assert_eq!(read(http.get(format!("{base}/api/v1/items"))).await, (503, "application/problem+json".into(), Some("5".into()), starting));
+    let items = checked(reqwest::Method::GET, "/items", read(http.get(format!("{base}/api/v1/items"))).await);
+    assert_eq!(items, (503, "application/problem+json".into(), Some("5".into()), starting));
     let old = json!({ "ok": false, "starting": true, "error": "Starting up" });
     assert_eq!(read(http.get(format!("{base}/api/health"))).await, (503, "application/json".into(), Some("5".into()), old));
 }

@@ -123,33 +123,43 @@ pub(super) enum Over {
     Recommendations,
 }
 
-/// The search of `query` over the route's items. A personal view narrows to avatar bodies as `/items` does with
-/// `kind=avatar`, and favourites come newest first unless `sort` names another order.
-pub(super) fn request(query: &Query, over: Over) -> SearchRequest {
-    let mut req = query.search();
+/// The search `req` over the route's items. A personal view narrows to avatar bodies as `/items` does with
+/// `kind=avatar`.
+fn scoped(mut req: SearchRequest, over: Over) -> SearchRequest {
     if let (View::Avatars(support), Over::Favourites | Over::Recommendations) = (req.view, over) {
         req.bodies = Some(support);
     }
     match over {
         Over::Catalogue => {}
-        Over::Favourites => {
-            req.view = View::Favourites;
-            if query.sort().is_none() {
-                req.sort = Sort::Favourited;
-            }
-        }
+        Over::Favourites => req.view = View::Favourites,
         Over::Recommendations => req.view = View::ForYou,
     }
     req
 }
 
+/// The page `query` asks of the route's items; favourites come newest first unless `sort` names another order.
+pub(super) fn request(query: &Query, over: Over) -> SearchRequest {
+    let mut req = scoped(query.search(), over);
+    if let (Over::Favourites, None) = (over, query.sort()) {
+        req.sort = Sort::Favourited;
+    }
+    req
+}
+
+/// A page reads the order, the page and `head`; the facets read `without` instead.
 fn input(query: &Query, over: Over, facets: bool) -> SearchInput {
+    let (req, head, wider) = if facets {
+        let wider = query.without_groups().iter().map(|group| scoped(query.without(group).filters(), over)).collect();
+        (scoped(query.filters(), over), None, wider)
+    } else {
+        (request(query, over), query.num("head").filter(|&n: &usize| n > 0), Vec::new())
+    };
     SearchInput {
-        req: request(query, over),
-        head: query.num("head").filter(|&n: &usize| n > 0),
+        req,
+        head,
         records: !facets,
         facets,
-        wider: if facets { query.without_groups().iter().map(|group| request(&query.without(group), over)).collect() } else { Vec::new() },
+        wider,
         semantic: query.flag("semantic", true),
         expand: query.flag("expand", true),
         typo: query.flag("typo", true),
@@ -219,5 +229,5 @@ pub(crate) async fn one(State(s): State<Arc<AppState>>, limit::ClientIp(ip): lim
 
 pub(crate) async fn feed(State(s): State<Arc<AppState>>, limit::ClientIp(ip): limit::ClientIp, tier: limit::Tier, RawQuery(q): RawQuery) -> Result<Response, ApiError> {
     let raw = q.unwrap_or_default();
-    rss::respond(&s, ip, &tier, Query::parse(&raw).search(), &raw).await
+    rss::respond(&s, ip, &tier, Query::parse(&raw).filters(), &raw).await
 }
