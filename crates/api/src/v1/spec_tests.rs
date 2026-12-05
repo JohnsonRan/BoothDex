@@ -171,3 +171,21 @@ fn validate(schema: &str, body: &str, what: &str) {
     let errors: Vec<String> = validator.iter_errors(&body).map(|e| format!("{} at {}", e, e.instance_path())).collect();
     assert!(errors.is_empty(), "{what}, against {schema}:\n{}\n{body}", errors.join("\n"));
 }
+
+/// Axum answers a body it cannot read with 400 (not JSON), 413 (over its default limit of 2 MiB), 415 (no JSON media
+/// type) or 422 (JSON of another shape), so each operation that takes a body lists them; a body read as any JSON value
+/// cannot get 422.
+#[test]
+fn each_operation_that_takes_a_body_lists_the_answers_to_an_unreadable_one() {
+    let mut missing = Vec::new();
+    for (method, path, _) in operations() {
+        let op = &SPEC["paths"][&path][method.as_str().to_lowercase()];
+        if op.get("requestBody").is_none() {
+            continue;
+        }
+        let any_json = (method.as_str(), path.as_str()) == ("PATCH", "/me/preferences");
+        let statuses: &[&str] = if any_json { &["400", "413", "415"] } else { &["400", "413", "415", "422"] };
+        missing.extend(statuses.iter().filter(|s| op["responses"].get(**s).is_none()).map(|s| format!("{method} {path} {s}")));
+    }
+    assert!(missing.is_empty(), "{missing:?}");
+}

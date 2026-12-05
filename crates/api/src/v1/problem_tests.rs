@@ -88,6 +88,8 @@ async fn errors_under_v1_are_problems_with_their_status_and_headers() {
     };
     rejected(read(http.post(format!("{base}/api/v1/body")).json(&json!({ "n": "x" }))).await, 422, "n: invalid type");
     rejected(read(http.post(format!("{base}/api/v1/body")).body("{}")).await, 415, "Content-Type");
+    let oversized = http.post(format!("{base}/api/v1/body")).header("content-type", "application/json").body(vec![b' '; 2 * 1024 * 1024 + 1]);
+    rejected(read(oversized).await, 413, "length limit exceeded");
     rejected(get("/query?n=x").await, 400, "n: invalid digit");
     rejected(get("/items/abc").await, 400, "Cannot parse");
     let wrong_method = http.get(format!("{base}/api/v1/body")).send().await.unwrap();
