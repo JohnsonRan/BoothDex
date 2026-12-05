@@ -245,7 +245,7 @@ cd web && bun test && bunx next typegen && bunx tsc --noEmit && bunx biome check
 
 ## API
 
-API 以版本 1 的形式在 `/api/v1` 下提供。`GET /api/v1/items` 用于搜索，可按 `q`、`avatar`、`shop`、`tag`、`content_rating` 等参数筛选；其余接口提供商品数据、查找、RSS 源、账户和留言板。全部接口、参数和响应字段见 [API 参考](docs/API.md)（英文），完整规范见 [openapi.yaml](docs/openapi.yaml)。
+API 以版本 1 的形式在 `/api/v1` 下提供。`GET /api/v1/items` 用于搜索，可按 `q`、`avatar`、`shop`、`tag`、`content_rating` 等参数筛选；其余接口提供商品数据、查找、RSS 源、账户和留言板。全部接口、参数和响应字段见 [API 参考](docs/API.md)（英文），完整规范见 [openapi.yaml](docs/openapi.yaml)，API 也在 `/api/v1/openapi.yaml` 提供该文件。
 
 ## 致谢
 

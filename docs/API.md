@@ -1,6 +1,6 @@
 # API reference
 
-The public HTTP API of `api`, version 1, reached through `web` under `/api/v1`. The full specification, with every parameter, schema and error code, is [openapi.yaml](openapi.yaml) (OpenAPI 3.2). What a search does with its words is in [Search behaviour](SEARCH.md).
+The public HTTP API of `api`, version 1, reached through `web` under `/api/v1`. The full specification, with every parameter, schema and error code, is [openapi.yaml](openapi.yaml) (OpenAPI 3.2), which the API also serves at `GET /api/v1/openapi.yaml`. What a search does with its words is in [Search behaviour](SEARCH.md).
 
 ## Conventions
 
@@ -40,6 +40,7 @@ The public HTTP API of `api`, version 1, reached through `web` under `/api/v1`. 
 | `GET`, `POST /me/saved-searches`, `PATCH`, `DELETE /me/saved-searches/{id}` | Saved searches |
 | `GET /me/sessions`, `DELETE /me/sessions/{id}` | Signed-in sessions |
 | `GET`, `POST /guestbook/entries` | Guestbook messages |
+| `GET /openapi.yaml` | This specification, as YAML |
 
 ## Search parameters
 

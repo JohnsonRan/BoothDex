@@ -46,6 +46,9 @@ tags:
   - name: guestbook
     summary: Guestbook
     description: Public messages to the site's maintainer
+  - name: specification
+    summary: Specification
+    description: This document
 
 paths:
   /items:
@@ -1186,6 +1189,21 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Problem" }
+
+  /openapi.yaml:
+    get:
+      tags: [specification]
+      operationId: getSpecification
+      summary: Get this specification
+      security: []
+      description: Returns this document as the answering server was built with it.
+      responses:
+        "200":
+          description: This document
+          content:
+            application/yaml:
+              schema: { type: string }
+        "429": { $ref: "#/components/responses/RateLimited" }
 
 components:
   securitySchemes:

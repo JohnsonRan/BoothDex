@@ -11,10 +11,9 @@ use crate::AppState;
 
 /// Each operation of docs/openapi.yaml: method, path, and whether it reads the session.
 fn operations() -> Vec<(Method, String, bool)> {
-    let spec = include_str!("../../../../docs/openapi.yaml");
     let mut found: Vec<(Method, String, bool)> = Vec::new();
     let mut path = None;
-    for line in spec.lines().take_while(|l| *l != "components:") {
+    for line in super::SPEC.lines().take_while(|l| *l != "components:") {
         if let Some(p) = line.strip_prefix("  /").and_then(|p| p.strip_suffix(':')) {
             path = Some(format!("/{p}"));
         } else if let Some(method) = line.strip_prefix("    ").and_then(|m| m.strip_suffix(':')).filter(|m| ["get", "post", "put", "patch", "delete"].contains(m)) {
@@ -104,6 +103,19 @@ async fn the_routes_before_version_1_are_gone() {
     }
 }
 
+/// The served document is docs/openapi.yaml as built, in YAML's media type.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_specification_is_served() {
+    let state = crate::state::test_state();
+    // no Turnstile: the lookups' bucket reads these settings instead of the database
+    state.turnstile.store(Some(Arc::new(crate::turnstile::resolve(&json!({}), |_| None))));
+    let base = serve(state).await;
+    let r = reqwest::get(format!("{base}/openapi.yaml")).await.unwrap();
+    let header = |name: &str| r.headers()[name].to_str().unwrap().to_owned();
+    assert_eq!((r.status(), header("content-type"), header("cache-control")), (StatusCode::OK, "application/yaml".into(), "public, max-age=300".into()));
+    assert_eq!(r.text().await.unwrap(), super::SPEC);
+}
+
 #[sqlx::test(migrations = "../core/migrations")]
 #[ignore = "requires PostgreSQL with pgvector"]
 async fn every_account_operation_needs_a_session(pool: PgPool) {
@@ -159,6 +171,7 @@ async fn each_route_draws_from_its_bucket() {
         (Method::GET, "/tags", None, tiered(&l.lookup)),
         (Method::GET, "/booth-tags", None, tiered(&l.lookup)),
         (Method::GET, "/categories", None, tiered(&l.lookup)),
+        (Method::GET, "/openapi.yaml", None, tiered(&l.lookup)),
         (Method::GET, "/guestbook/entries", None, tiered(&l.lookup)),
         (Method::GET, "/items/feed", None, single(&l.rss)),
         (Method::GET, "/search/related?q=x", None, single(&l.related)),

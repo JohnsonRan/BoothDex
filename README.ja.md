@@ -243,7 +243,7 @@ cd web && bun test && bunx next typegen && bunx tsc --noEmit && bunx biome check
 
 ## API
 
-API はバージョン 1 として `/api/v1` で提供されます。`GET /api/v1/items` が検索で、`q`、`avatar`、`shop`、`tag`、`content_rating` などのパラメーターで絞り込めます。その他のエンドポイントは、商品データ、ルックアップ、フィード、アカウント、ゲストブックを扱います。すべてのエンドポイント、パラメーター、レスポンスのフィールドは [API リファレンス](docs/API.md) (英語) に、仕様は [openapi.yaml](docs/openapi.yaml) にあります。
+API はバージョン 1 として `/api/v1` で提供されます。`GET /api/v1/items` が検索で、`q`、`avatar`、`shop`、`tag`、`content_rating` などのパラメーターで絞り込めます。その他のエンドポイントは、商品データ、ルックアップ、フィード、アカウント、ゲストブックを扱います。すべてのエンドポイント、パラメーター、レスポンスのフィールドは [API リファレンス](docs/API.md) (英語) に、仕様は [openapi.yaml](docs/openapi.yaml) にあります。API はこのファイルを `/api/v1/openapi.yaml` で提供します。
 
 ## 謝辞
 
