@@ -143,6 +143,8 @@ pub(crate) fn storable(s: &str) -> bool {
 pub(crate) enum ApiError {
     Refused(Refusal, Cow<'static, str>),
     Limited(RateLimited),
+    /// A refusal that lifts after the given whole seconds, answered with `Retry-After`: a lockout.
+    Locked(Refusal, u64),
     /// Logged here; the caller is told nothing of the cause.
     Internal(anyhow::Error),
 }
@@ -156,6 +158,11 @@ impl IntoResponse for ApiError {
                 ((refusal.parts().0, body).into_response(), Problem::refused(refusal, message))
             }
             Self::Limited(limited) => return limited.into_response(),
+            Self::Locked(refusal, retry_after) => {
+                let mut response = Self::from(refusal).into_response();
+                response.headers_mut().insert(axum::http::header::RETRY_AFTER, retry_after.into());
+                return response;
+            }
             Self::Internal(cause) => {
                 eprintln!("error: {cause:#}");
                 ((StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "ok": false, "error": "internal error" }))).into_response(), Problem::internal())

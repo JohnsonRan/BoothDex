@@ -20,6 +20,7 @@ fn errors() -> Router {
         .route("/refused-with", get(|| async { Err::<(), _>(Refusal::BadPreferences.with("unknown preference")) }))
         .route("/offered", get(|| async { Err::<(), _>(RateLimited { retry_after: 7, offer: Some("0x-site".into()) }) }))
         .route("/limited", get(|| async { Err::<(), _>(RateLimited::after(3)) }))
+        .route("/locked", get(|| async { Err::<(), _>(ApiError::Locked(Refusal::TooManyAttempts, 9)) }))
         .route("/failed", get(|| async { Err::<(), _>(ApiError::from(std::io::Error::other("the cause"))) }))
         .route("/body", post(|Json(_): Json<Number>| async { "read" }))
         .route("/query", get(|Query(_): Query<Number>| async { "read" }))
@@ -71,6 +72,8 @@ async fn errors_under_v1_are_problems_with_their_status_and_headers() {
     offered["site_key"] = json!("0x-site");
     assert_eq!(get("/offered").await, (429, pj.clone(), Some("7".into()), offered));
     assert_eq!(get("/limited").await, (429, pj.clone(), Some("3".into()), problem(429, "rate_limited", "Too many requests. Try again shortly.")));
+    let locked = problem(429, "too_many_attempts", "Too many attempts. Try again later.");
+    assert_eq!(get("/locked").await, (429, pj.clone(), Some("9".into()), locked));
     // the cause goes to the log, never to the caller
     assert_eq!(get("/failed").await, (500, pj.clone(), None, problem(500, "internal", "Internal error.")));
     assert_eq!(get("/broken/1").await, (500, pj.clone(), None, problem(500, "internal", "Internal error.")));
@@ -85,6 +88,8 @@ async fn errors_under_v1_are_problems_with_their_status_and_headers() {
     };
     rejected(read(http.post(format!("{base}/api/v1/body")).json(&json!({ "n": "x" }))).await, 422, "n: invalid type");
     rejected(read(http.post(format!("{base}/api/v1/body")).body("{}")).await, 415, "Content-Type");
+    let oversized = http.post(format!("{base}/api/v1/body")).header("content-type", "application/json").body(vec![b' '; 2 * 1024 * 1024 + 1]);
+    rejected(read(oversized).await, 413, "length limit exceeded");
     rejected(get("/query?n=x").await, 400, "n: invalid digit");
     rejected(get("/items/abc").await, 400, "Cannot parse");
     let wrong_method = http.get(format!("{base}/api/v1/body")).send().await.unwrap();
@@ -105,6 +110,8 @@ async fn the_old_routes_keep_their_json() {
     assert_eq!(get("/refused").await, (401, js.clone(), None, json!({ "ok": false, "code": "sign_in_required", "error": "Sign in required" })));
     let offered = json!({ "ok": false, "code": "verification_offered", "error": "Too many requests. Try again shortly.", "site_key": "0x-site" });
     assert_eq!(get("/offered").await, (429, js.clone(), Some("7".into()), offered));
+    let locked = json!({ "ok": false, "code": "too_many_attempts", "error": "Too many attempts. Try again later." });
+    assert_eq!(get("/locked").await, (429, js.clone(), Some("9".into()), locked));
     assert_eq!(get("/failed").await, (500, js, None, json!({ "ok": false, "error": "internal error" })));
     assert_eq!(get("/query?n=x").await.1, "text/plain; charset=utf-8");
 }
