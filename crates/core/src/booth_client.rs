@@ -19,6 +19,8 @@ pub struct Counters {
 pub struct BoothClient {
     client: reqwest::Client,
     attempts: u32,
+    /// `https://booth.pm`; tests point it at a local stand-in
+    origin: String,
     pub counters: Counters,
 }
 
@@ -29,7 +31,17 @@ impl BoothClient {
     }
 
     pub fn from_reqwest(client: reqwest::Client, attempts: u32) -> Self {
-        Self { client, attempts: attempts.max(1), counters: Counters::default() }
+        Self { client, attempts: attempts.max(1), origin: "https://booth.pm".into(), counters: Counters::default() }
+    }
+
+    /// Sends every request to `origin` instead of Booth, so tests reach no real upstream.
+    #[cfg(feature = "test-util")]
+    pub fn with_origin(self, origin: impl Into<String>) -> Self {
+        Self { origin: origin.into(), ..self }
+    }
+
+    pub fn origin(&self) -> &str {
+        &self.origin
     }
 
     /// GET with retry/backoff on 429, 5xx and network errors. `Ok(None)` = 404.
@@ -71,7 +83,7 @@ impl BoothClient {
     /// Item JSON from the English site, so the category name matches the archive ("3D Clothing").
     /// `Ok(None)` = Booth says the item is gone.
     pub async fn item(&self, id: i64) -> Result<Option<Value>> {
-        match self.get(&format!("https://booth.pm/en/items/{id}.json")).await? {
+        match self.get(&format!("{}/en/items/{id}.json", self.origin)).await? {
             Some(body) => Ok(Some(serde_json::from_str(&body).with_context(|| format!("item {id}"))?)),
             None => Ok(None),
         }

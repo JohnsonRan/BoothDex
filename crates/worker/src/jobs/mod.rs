@@ -6,6 +6,10 @@ mod embed;
 mod enrich;
 mod localize;
 #[cfg(test)]
+mod ai_params_tests;
+#[cfg(test)]
+mod crawl_params_tests;
+#[cfg(test)]
 mod enrich_tests;
 #[cfg(test)]
 mod localize_extra_tests;
