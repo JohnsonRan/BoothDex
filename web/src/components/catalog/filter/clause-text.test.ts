@@ -2,14 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { DEFAULT_FILTERS, filtersToQuery, parseFilters } from "@/lib/catalog";
 import { translator } from "@/lib/dictionaries";
 import {
-  CLAUSE_CLEAR,
-  type ClauseKey,
   type ClauseNames,
   clauseParams,
   clauseTexts,
   priceText,
   sortLabel,
   summaryTokens,
+  WIDER_CLEAR,
+  type WiderKey,
   widerSearches,
 } from "./clause-text";
 
@@ -57,8 +57,8 @@ describe("wider searches", () => {
   const f = parseFilters(
     "q=cat&shop=shop&category=avatar&avatar=manuka&content_rating=all&free=true&published_within=7d&feature=quest&tag=hair--short&exclude_tag=nsfw",
   );
-  test("clearing a clause sets defaults the search query leaves out", () => {
-    for (const patch of Object.values(CLAUSE_CLEAR))
+  test("dropping a clause or the view sets defaults the search query leaves out", () => {
+    for (const patch of Object.values(WIDER_CLEAR))
       expect(filtersToQuery({ ...DEFAULT_FILTERS, ...patch })).toBe("");
   });
   test("each set clause names the parameters that clearing it alone removes", () => {
@@ -76,8 +76,10 @@ describe("wider searches", () => {
       tags: ["tag", "exclude_tag"],
     });
     for (const [key] of params) {
-      const { [key]: _, ...rest } = all;
-      expect(clauseTexts({ ...f, ...CLAUSE_CLEAR[key] }, names, t)).toEqual(
+      const rest = Object.fromEntries(
+        Object.entries(all).filter(([k]) => k !== key),
+      );
+      expect(clauseTexts({ ...f, ...WIDER_CLEAR[key] }, names, t)).toEqual(
         rest,
       );
     }
@@ -85,22 +87,30 @@ describe("wider searches", () => {
       ["price", ["price_min", "price_max"]],
     ]);
     expect(clauseParams(parseFilters("q=cat"))).toEqual([]);
-    // a clause the row hides for this view takes no group: the API answers at most 8
-    for (const query of [
-      "kind=avatar&avatar=manuka&category=hair&gender=female&shop=a&content_rating=all&free=true&published_within=7d&feature=quest&tag=t",
-      "category=hair&gender=female&shop=a",
-    ]) {
+    // a clause the row hides for this view takes no group, and the avatar-body view takes the last: the API answers
+    // at most 9
+    for (const [query, view] of [
+      [
+        "kind=avatar&avatar=manuka&category=hair&gender=female&shop=a&content_rating=all&free=true&published_within=7d&feature=quest&tag=t",
+        ["view"],
+      ],
+      ["category=hair&gender=female&shop=a", []],
+    ] as const) {
       const g = parseFilters(query);
-      expect(clauseParams(g).map(([key]): string => key)).toEqual(
-        Object.keys(clauseTexts(g, names, t)),
-      );
+      expect(clauseParams(g).map(([key]): string => key)).toEqual([
+        ...Object.keys(clauseTexts(g, names, t)),
+        ...view,
+      ]);
     }
+    const every =
+      "kind=avatar&avatar=manuka&gender=female&shop=a&content_rating=all&free=true&published_within=7d&feature=quest&tag=t";
+    expect(clauseParams(parseFilters(every))).toHaveLength(9);
   });
   test("counts pair with the clauses; none found is left out, the most first", () => {
     const g = parseFilters(
       "category=avatar&price_min=500&published_within=7d&feature=quest",
     );
-    const w = (key: ClauseKey, label: string, count: number) => ({
+    const w = (key: WiderKey, label: string, count: number) => ({
       key,
       label,
       count,
@@ -111,6 +121,18 @@ describe("wider searches", () => {
       w("features", "Quest", 3),
     ]);
     expect(widerSearches(g, names, t, [])).toEqual([]);
+  });
+  test("the avatar-body view drops to the items view, with the gender and support it alone reads", () => {
+    const g = parseFilters(
+      "kind=avatar&avatar_support=all&gender=female&q=cat",
+    );
+    expect(clauseParams(g)).toEqual([
+      ["gender", ["gender"]],
+      ["view", ["kind", "gender", "avatar_support"]],
+    ]);
+    expect(widerSearches(g, names, t, [0, 12])).toEqual([
+      { key: "view", label: "Avatar bodies", count: 12 },
+    ]);
   });
 });
 
