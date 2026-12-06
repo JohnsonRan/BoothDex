@@ -5,7 +5,7 @@ use axum::http::StatusCode;
 use reqwest::Url;
 use reqwest::redirect::Policy;
 
-use crate::public_dns::PublicOnly;
+use boothdex_limit::PublicOnly;
 
 /// Booth's own resize variants; anything else 403s upstream anyway. "orig" = original upload.
 pub(crate) const SIZES: &[&str] = &["48x48", "72x72_a2_g5", "300x300_a2_g5", "620x620", "orig"];
@@ -77,7 +77,7 @@ pub(crate) fn upstream_client() -> reqwest::Result<reqwest::Client> {
     // reqwest is built with `rustls-no-provider`, so building a client panics until a provider is installed
     rustls::crypto::ring::default_provider().install_default().ok();
     let policy = Policy::custom(|a| if follow_redirect(a.previous(), a.url()) { a.follow() } else { a.stop() });
-    reqwest::Client::builder().timeout(UPSTREAM_TIMEOUT).redirect(policy).dns_resolver(PublicOnly).no_proxy().build()
+    reqwest::Client::builder().timeout(UPSTREAM_TIMEOUT).redirect(policy).dns_resolver(PublicOnly::new()).no_proxy().build()
 }
 
 /// The upstream response for `url` with its headers read and its body not yet, or None for a 404. A response that

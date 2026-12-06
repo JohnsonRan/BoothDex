@@ -11,7 +11,7 @@
 //! why the site names the format in its URLs. Only booth.pximg.net, asset.booth.pm and factory.pixiv.net are ever
 //! fetched, over https, and only Booth-shaped paths under fixed directories (with Booth's own sizes for pximg) are
 //! accepted, so this is not an open proxy. A redirect is followed only on the same https host (src/upstream.rs), and
-//! a host is connected to only at a public address (src/public_dns.rs).
+//! a host is connected to only at a public address (`boothdex_limit::PublicOnly`).
 //! A cache miss reads the upstream body only after reserving its declared length (25 MiB when it declares none) from a
 //! 200 MiB budget, and holds the reservation until its transcode ends, so the bodies in memory are bounded; a miss
 //! that finds no room within 10 s is answered 503 with `Retry-After`. The number of upstream requests in flight is
@@ -23,7 +23,6 @@
 //!      ARCHIVE_IMAGES (dir of <sha1>.webp files)
 
 mod encode;
-mod public_dns;
 mod routes;
 mod upstream;
 
