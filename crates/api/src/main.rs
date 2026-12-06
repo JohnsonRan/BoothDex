@@ -57,9 +57,11 @@ use snapshot::{Lookup, Snapshot};
 use snapshot::{build_snapshot, catalog_version, index_dir, reloader};
 use state::AppState;
 
-async fn build_state(pool: PgPool, admin_names: Option<Vec<String>>) -> Result<AppState> {
+/// `index` is where the text index is kept, `None` for RAM; tests keep it in RAM, as parallel tests would otherwise
+/// rebuild one shared directory under each other.
+async fn build_state(pool: PgPool, admin_names: Option<Vec<String>>, index: Option<std::path::PathBuf>) -> Result<AppState> {
     let version = catalog_version(&pool).await?;
-    let snap = build_snapshot(&pool, version, None, index_dir()).await?;
+    let snap = build_snapshot(&pool, version, None, index).await?;
     let state = AppState::new(
         pool,
         snap,
@@ -183,7 +185,7 @@ async fn main() -> Result<()> {
     admin::sync_admins(&pool, admin_names.as_deref(), &mut std::io::stdout()).await?;
     // AI configured through environment variables: translate the taxonomy on first start
     admin::queue_localize_if_needed(&pool, &boothdex_core::settings::ai(&pool).await?).await?;
-    let state = Arc::new(build_state(pool, admin_names).await?);
+    let state = Arc::new(build_state(pool, admin_names, index_dir()).await?);
     // read here, so a database that fails later does not fail the first request of each tiered route
     state.turnstile_config().await?;
     tokio::spawn(reloader(state.clone()));

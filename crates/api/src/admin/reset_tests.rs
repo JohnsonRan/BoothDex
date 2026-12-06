@@ -40,7 +40,7 @@ pub(super) async fn start(pool: &PgPool, list: Option<&str>) -> (Arc<AppState>, 
     let mut out = Vec::new();
     super::sync_admins(pool, names.as_deref(), &mut out).await.unwrap();
     crate::install_tls();
-    let state = Arc::new(crate::build_state(pool.clone(), names).await.unwrap());
+    let state = Arc::new(crate::build_state(pool.clone(), names, None).await.unwrap());
     (state, String::from_utf8(out).unwrap().lines().map(str::to_owned).collect())
 }
 
@@ -161,22 +161,26 @@ async fn a_promotion_during_a_reset_is_read_before_the_reset_writes(pool: PgPool
         let state = state.clone();
         async move { reset(&state, "deputy", "ann").await }
     });
-    // PostgreSQL shows the reset waiting on the promotion's row lock, in its select
-    let waiting = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+    // PostgreSQL shows the reset waiting on the promotion's row lock, in its select; a reset that ends first did not wait
+    let waiting = tokio::time::timeout(std::time::Duration::from_secs(60), async {
         loop {
+            if pending.is_finished() {
+                return None;
+            }
             let query: Option<String> = sqlx::query_scalar("select query from pg_stat_activity where wait_event_type = 'Lock' and $1 = any(pg_blocking_pids(pid))")
                 .bind(promoter)
                 .fetch_optional(&pool)
                 .await
                 .unwrap();
-            if let Some(query) = query {
-                break query;
+            if query.is_some() {
+                return query;
             }
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
     })
     .await
-    .expect("the reset waits for the promotion's lock");
+    .expect("the reset neither waits for the promotion's lock nor ends");
+    let Some(waiting) = waiting else { panic!("the reset ended before the promotion committed: {:?}", pending.await) };
     assert!(waiting.starts_with("select id, username, is_admin from users") && waiting.ends_with("for update"), "{waiting}");
     assert!(!pending.is_finished());
     promotion.commit().await.unwrap();
