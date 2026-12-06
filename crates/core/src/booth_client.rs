@@ -34,10 +34,12 @@ impl BoothClient {
         Self { client, attempts: attempts.max(1), origin: "https://booth.pm".into(), counters: Counters::default() }
     }
 
-    /// Sends every request to `origin` instead of Booth, so tests reach no real upstream.
-    #[cfg(feature = "test-util")]
-    pub fn with_origin(self, origin: impl Into<String>) -> Self {
-        Self { origin: origin.into(), ..self }
+    /// A client for a local stand-in at `origin` instead of Booth, so tests reach no real upstream. It ignores
+    /// `HTTP_PROXY`, which would otherwise carry its loopback requests to the proxy.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn stand_in(origin: impl Into<String>, attempts: u32, timeout: Duration) -> Result<Self> {
+        let client = reqwest::Client::builder().user_agent(UA).timeout(timeout).no_proxy().build()?;
+        Ok(Self { origin: origin.into(), ..Self::from_reqwest(client, attempts) })
     }
 
     pub fn origin(&self) -> &str {

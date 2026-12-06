@@ -24,7 +24,7 @@ impl Booth {
     /// Booth served by a local stand-in at `origin`, one try per request.
     #[cfg(test)]
     pub fn stand_in(origin: &str) -> Result<Self> {
-        Self::with_http(BoothClient::new(1, Duration::from_secs(10))?.with_origin(origin))
+        Self::with_http(BoothClient::stand_in(origin, 1, Duration::from_secs(10))?)
     }
 
     fn with_http(http: BoothClient) -> Result<Self> {
