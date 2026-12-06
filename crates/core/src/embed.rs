@@ -135,4 +135,24 @@ mod tests {
         assert!(t.chars().count() < 1600);
         assert_eq!(document_text("髪", Some("Hair"), &[], ""), "髪\nHair");
     }
+
+    #[tokio::test]
+    async fn embed_fails_fast_when_dns_refuses_every_address() {
+        use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let lookups = Arc::new(AtomicUsize::new(0));
+        let counted = lookups.clone();
+        let lookup: crate::provider::Lookup = Arc::new(move |_| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Ok(vec![std::net::IpAddr::from([127, 0, 0, 1])]) })
+        });
+        let cfg = crate::settings::resolve(&json!({ "base_url": "http://rebind.test/v1" }), |_| None);
+        let dest = crate::provider::Provider::with_lookup(None, lookup).unwrap().destination(&cfg).unwrap();
+        let err = tokio::time::timeout(Duration::from_secs(1), embed(&dest, "k", "m", &["q".into()], 4))
+            .await
+            .expect("must not sleep for retry backoff")
+            .unwrap_err();
+        assert!(format!("{err:#}").contains("resolves to no public address"), "{err:#}");
+        assert_eq!(lookups.load(Ordering::SeqCst), 1);
+    }
 }

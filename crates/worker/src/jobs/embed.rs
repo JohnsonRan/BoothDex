@@ -17,23 +17,23 @@ macro_rules! embedding_fingerprint {
 /// (id, title, booth_tags, translations.en.title, bio, input_fingerprint)
 pub(super) type EmbedRow = (i64, String, Vec<String>, Option<String>, String, String);
 
-pub(super) const EMBED_ROWS_SELECT: &str = concat!(
-    "select id, title, booth_tags, translations->'en'->>'title', bio,
+macro_rules! embed_rows_select {
+    ($filter:literal) => {
+        concat!(
+            "select id, title, booth_tags, translations->'en'->>'title', bio,
                     ",
-    embedding_fingerprint!(),
-    "
+            embedding_fingerprint!(),
+            "
              from items
-             where status = 'ok' and embedding is null and id < $1 order by id desc limit $2"
-);
+             where status = 'ok'",
+            $filter,
+            " and id < $1 order by id desc limit $2"
+        )
+    };
+}
 
-const ALL_EMBED_ROWS_SELECT: &str = concat!(
-    "select id, title, booth_tags, translations->'en'->>'title', bio,
-                    ",
-    embedding_fingerprint!(),
-    "
-             from items
-             where status = 'ok' and id < $1 order by id desc limit $2"
-);
+pub(super) const EMBED_ROWS_SELECT: &str = embed_rows_select!(" and embedding is null");
+const ALL_EMBED_ROWS_SELECT: &str = embed_rows_select!("");
 
 pub(super) const EMBEDDING_UPDATE: &str = concat!(
     "update items i set embedding = v.e
@@ -127,12 +127,17 @@ pub async fn embed(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
             };
             save_embed_state(&mut *tx, &model).await?;
             let written = sqlx::query(EMBEDDING_UPDATE).bind(&ids).bind(&vecs).bind(&fps).execute(&mut *tx).await?.rows_affected();
-            tx.commit().await?;
-            if let Some(n) = cleared {
-                ctx.log(&format!("model changed from {} to {model}: cleared {n} embeddings", previous.as_deref().unwrap_or("-"))).await?;
+            if written == 0 {
+                // every item in this batch changed in flight: roll back so old vectors and `embed_state` survive
+                tx.rollback().await?;
+            } else {
+                tx.commit().await?;
+                if let Some(n) = cleared {
+                    ctx.log(&format!("model changed from {} to {model}: cleared {n} embeddings", previous.as_deref().unwrap_or("-"))).await?;
+                }
+                pending_clear = false;
+                model_changed = false;
             }
-            pending_clear = false;
-            model_changed = false;
             written
         } else {
             sqlx::query(EMBEDDING_UPDATE).bind(&ids).bind(&vecs).bind(&fps).execute(ctx.pool).await?.rows_affected()
