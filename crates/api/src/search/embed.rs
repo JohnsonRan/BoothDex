@@ -30,8 +30,8 @@ pub(super) async fn semantic_vector(s: Arc<AppState>, ip: std::net::IpAddr, q: &
     let config = s.ai_config().await;
     trace.step("settings");
     let Ok(c) = config else { return EmbedPlan::Unavailable };
-    let (Some(base_url), Some(api_key), Some(model)) = (c.base_url.clone(), c.api_key.clone(), c.embed_model.clone()) else { return EmbedPlan::Off };
-    query_embedding(s, ip, q, EmbedProvider { base_url, api_key, model }, trace).await
+    let (Some(_), Some(api_key), Some(model)) = (c.base_url.as_ref(), c.api_key.clone(), c.embed_model.clone()) else { return EmbedPlan::Off };
+    query_embedding(s, ip, q, EmbedProvider { config: c, api_key, model }, trace).await
 }
 
 /// The search text the embedding is cached under: case and spacing don't change the meaning.
@@ -50,7 +50,8 @@ impl Drop for ClearInflight {
 
 /// The provider an embedding request goes to. It has no `Debug` impl so the key cannot reach a log.
 struct EmbedProvider {
-    base_url: String,
+    /// where the base URL came from decides how it is checked (`Provider::destination`)
+    config: Arc<boothdex_core::settings::AiConfig>,
     api_key: String,
     model: String,
 }
@@ -90,7 +91,7 @@ async fn query_embedding(
     trace: &mut Trace,
 ) -> EmbedPlan {
     use boothdex_core::embed;
-    let EmbedProvider { base_url: base, api_key: key, model } = provider;
+    let EmbedProvider { config, api_key: key, model } = provider;
     let text = normalize_query(q);
     let cache_key = embed_cache_key(&model, &text);
     if let Some(v) = s.embed_cache.get(&cache_key) {
@@ -137,10 +138,12 @@ async fn query_embedding(
                     return;
                 };
                 let _ = tx.send(Embedding::Asking);
-                match embed::embed(&state.http, &base, &key, &model, &input, 1)
-                    .await
-                    .and_then(|mut v| v.pop().ok_or_else(|| anyhow::anyhow!("no embedding")))
-                {
+                // checked only now: a refused base URL still leaves the cached vectors above in use
+                let vector = match state.provider.destination(&config) {
+                    Ok(dest) => embed::embed(&dest, &key, &model, &input, 1).await.and_then(|mut v| v.pop().ok_or_else(|| anyhow::anyhow!("no embedding"))),
+                    Err(e) => Err(e.into()),
+                };
+                match vector {
                     Ok(v) => {
                         state.embed_cache.insert(key_owned, v.clone());
                         let _ = tx.send(Embedding::Done(Some(v.clone())));

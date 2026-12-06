@@ -37,6 +37,8 @@ tower-http = { version = "0.7", features = ["cors", "compression-gzip"] }
 unicode-normalization = "0.1"
 
 [dev-dependencies]
+# `Provider::loopback` and `Provider::with_lookup`
+boothdex-core = { workspace = true, features = ["test-util"] }
 jsonschema = { version = "0.64.1", default-features = false }
 ts-rs = { version = "12", features = ["chrono-impl", "serde-json-impl"] }
 yaml_serde = "0.10.7"

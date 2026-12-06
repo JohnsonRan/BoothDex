@@ -27,7 +27,10 @@ pub(crate) struct AppState {
     pub(crate) favourites: account::FavouriteCache,
     pub(crate) recommendations: recommend::RecommendationCache,
     pub(crate) sys: admin::SysMetrics,
+    /// for the imgproxy `/stats` read and Turnstile checks; requests to the AI provider go through `provider`
     pub(crate) http: reqwest::Client,
+    /// the AI provider's clients and the check of its base URL, at save and on every connection
+    pub(crate) provider: boothdex_core::provider::Provider,
     pub(crate) imgproxy_url: Option<String>,
     /// per-IP and global rate-limit tiers across API routes and upstream embedding calls
     pub(crate) limits: limit::Limits,
@@ -43,9 +46,6 @@ pub(crate) struct AppState {
     pub(crate) ai: arc_swap::ArcSwapOption<boothdex_core::settings::AiConfig>,
     /// serializes AI settings saves across database write and cache publication
     pub(crate) ai_save: tokio::sync::Mutex<()>,
-    /// whether a base URL entered in /admin must resolve to public addresses (`admin::resolves_publicly`); off only
-    /// in tests whose provider is a loopback stand-in
-    pub(crate) ai_url_must_be_public: bool,
     /// where Turnstile tokens are checked (`turnstile::SITEVERIFY_URL`; a local stand-in in tests)
     pub(crate) siteverify_url: String,
     /// the Turnstile settings for the tiered rate limits, which read them on every request; see `turnstile_config`
@@ -67,9 +67,7 @@ impl AppState {
         http_timeout: Option<std::time::Duration>,
     ) -> Result<Self> {
         let gallery = gallery::Fetcher::new()?;
-        // No request this client sends is answered with a redirect it needs, and following one would let a provider
-        // base URL that passed `admin::resolves_publicly` send the request on to an internal address. No proxy either:
-        // a proxy resolves the host itself, past that check.
+        // No request this client sends is answered with a redirect it needs, or goes through a proxy.
         let mut builder = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).no_proxy();
         if let Some(t) = http_timeout {
             builder = builder.timeout(t);
@@ -89,6 +87,7 @@ impl AppState {
             recommendations: recommend::RecommendationCache::new(),
             sys: admin::SysMetrics::new(),
             http,
+            provider: boothdex_core::provider::Provider::new(http_timeout)?,
             imgproxy_url,
             limits,
             search_permits: tokio::sync::Semaphore::new(16),
@@ -97,7 +96,6 @@ impl AppState {
             embed_permits: Arc::new(tokio::sync::Semaphore::new(4)),
             ai: Default::default(),
             ai_save: tokio::sync::Mutex::new(()),
-            ai_url_must_be_public: true,
             siteverify_url: crate::turnstile::SITEVERIFY_URL.into(),
             turnstile: Default::default(),
             turnstile_save: tokio::sync::Mutex::new(()),

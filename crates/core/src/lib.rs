@@ -2,6 +2,7 @@ pub mod booth;
 pub mod booth_client;
 pub mod embed;
 pub mod jobs;
+pub mod provider;
 pub mod settings;
 
 /// AI enrichment gives up on an item after this many failed attempts (`items.enrich_failures`); the worker's queue skips

@@ -60,6 +60,12 @@ fn app_with(pool: PgPool, catalog: Catalog, avatars: Lookup, related: crate::rel
     )
 }
 
+/// `state` with the provider's address check off, for a test whose provider is a loopback stand-in.
+fn loopback_provider(state: Arc<AppState>) -> Arc<AppState> {
+    let state = Arc::try_unwrap(state).ok().unwrap();
+    Arc::new(AppState { provider: boothdex_core::provider::Provider::loopback(Some(std::time::Duration::from_secs(10)), None).unwrap(), ..state })
+}
+
 /// Embeddings from a provider at a closed local port, so a search that asks for one fails at once and reaches no
 /// upstream; refuses to run when the environment names another provider.
 async fn closed_provider(pool: &PgPool) {
@@ -154,7 +160,7 @@ async fn check_pending_embedding(pool: PgPool) {
         .bind(json!({ "base_url": base_url, "api_key": "test", "embed_model": "test-model" }))
         .execute(&pool).await.unwrap();
     let catalog = Catalog::build(db::load_docs(&pool).await.unwrap(), 0, None).unwrap();
-    let state = app_with(pool, catalog, Lookup::new(Vec::new()), Default::default(), 10);
+    let state = loopback_provider(app_with(pool, catalog, Lookup::new(Vec::new()), Default::default(), 10));
 
     // the first search answers with words only while the provider works on; the same search within the provider's
     // time waits for that request instead of sending another, and uses its vector
@@ -213,7 +219,7 @@ async fn check_reload_mid_search(pool: PgPool) {
     sqlx::query("insert into app_settings (key, value) values ('ai', $1)")
         .bind(json!({ "base_url": base_url, "api_key": "test", "embed_model": "test-model" }))
         .execute(&pool).await.unwrap();
-    let state = app(pool.clone(), first, Lookup::new(Vec::new()));
+    let state = loopback_provider(app(pool.clone(), first, Lookup::new(Vec::new())));
     state_slot.set(state.clone()).ok();
 
     let during = search_json(&state, "q=%E3%83%9C%E3%83%96%E3%82%AB%E3%83%83%E3%83%88").await;
@@ -223,6 +229,54 @@ async fn check_reload_mid_search(pool: PgPool) {
     // the next search reads the new snapshot
     let after = search_json(&state, "q=%E3%83%9C%E3%83%96%E3%82%AB%E3%83%83%E3%83%88&semantic=false").await;
     assert_eq!(after["items"][0]["id"], 2, "{after}");
+}
+
+#[sqlx::test(migrations = "../core/migrations")]
+#[ignore = "requires PostgreSQL with pgvector"]
+async fn a_refused_base_url_is_asked_nothing_and_stored_query_vectors_still_serve(pool: PgPool) {
+    multi_thread(check_refused_provider(pool)).await;
+}
+
+/// A base URL saved before the address check, a loopback literal: a search asks it nothing and falls back to words,
+/// while a query vector stored earlier is still used.
+async fn check_refused_provider(pool: PgPool) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    for key in ["AI_BASE_URL", "AI_API_KEY", "AI_EMBED_MODEL"] {
+        assert!(std::env::var(key).ok().is_none_or(|v| v.trim().is_empty()), "unset {key}: this test's provider is a local stand-in");
+    }
+    let mut vector = vec![0.0; boothdex_core::embed::DIMS];
+    vector[0] = 1.0;
+    let half = boothdex_core::embed::HalfVector::from_f32_slice(&vector);
+    sqlx::query("insert into items (id, title, author_name, author_uri, is_adult, status, scraped_at, embedding)
+                 values (1, 'ボブカット', 'creator', 'https://example.test', false, 'ok', now(), $1::halfvec)")
+        .bind(&half).execute(&pool).await.unwrap();
+    sqlx::query("insert into query_embeddings (model, query, embedding) values ('test-model', 'silky strands', $1::halfvec)")
+        .bind(&half).execute(&pool).await.unwrap();
+    // the stand-in answers with a vector, so a request that got through would show as a used one
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let reply = json!({ "data": [{ "index": 0, "embedding": vector }] });
+    let provider = axum::Router::new().fallback(move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+        let reply = reply.clone();
+        async move { axum::Json(reply) }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, provider).await.unwrap() });
+    sqlx::query("insert into app_settings (key, value) values ('ai', $1)")
+        .bind(json!({ "base_url": base_url, "api_key": "test", "embed_model": "test-model" }))
+        .execute(&pool).await.unwrap();
+    let catalog = Catalog::build(db::load_docs(&pool).await.unwrap(), 0, None).unwrap();
+    let state = app(pool, catalog, Lookup::new(Vec::new()));
+
+    let stored = search_json(&state, "q=silky%20strands").await;
+    assert_eq!(stored["semantic"], "used", "{stored}");
+    assert!(stored["trace"].as_array().unwrap().iter().any(|s| s["step"] == "embed_db"), "{stored}");
+    let fresh = search_json(&state, "q=wavy%20bangs").await;
+    assert_eq!(fresh["semantic"], "unavailable", "{fresh}");
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
 
 #[sqlx::test(migrations = "../core/migrations")]

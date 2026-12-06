@@ -165,9 +165,10 @@ mod tests {
         .await
         .unwrap();
         let booth = crate::booth::Booth::new().unwrap();
+        let provider = crate::loopback_provider();
         let version = || async { sqlx::query_scalar::<_, i64>("select version from catalog_meta").fetch_one(&pool).await.unwrap() };
         let recorded = || async { Names::read(&pool).await.unwrap().added() };
-        let run = || async { relink(&mut Ctx::new(&pool, &booth, job(&pool).await)).await.unwrap().map(|r| (r.added, r.finished)) };
+        let run = || async { relink(&mut Ctx::new(&pool, &booth, &provider, job(&pool).await)).await.unwrap().map(|r| (r.added, r.finished)) };
         let before = version().await;
         assert_eq!(run().await, Some((3, true)));
         let expected = [(1, "manuka"), (2, "test-body"), (3, "shinano"), (4, "manuka"), (5, "test-body")];
@@ -189,7 +190,7 @@ mod tests {
         let cancelled = job(&pool).await;
         sqlx::query("update jobs set status = 'cancelling' where id = $1").bind(cancelled).execute(&pool).await.unwrap();
         let before = version().await;
-        let r = relink(&mut Ctx::new(&pool, &booth, cancelled)).await.unwrap().unwrap();
+        let r = relink(&mut Ctx::new(&pool, &booth, &provider, cancelled)).await.unwrap().unwrap();
         assert_eq!((r.added, r.finished), (1, false));
         assert_eq!(version().await, before + 1);
         assert_eq!(recorded().await.len(), 1);

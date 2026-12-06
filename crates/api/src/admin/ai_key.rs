@@ -9,6 +9,8 @@ use axum::response::IntoResponse;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
+use boothdex_core::provider::{Lookup, Provider};
+
 use super::{AiSettings, put_ai, save_ai, test_ai};
 use crate::account;
 use crate::state::AppState;
@@ -18,8 +20,22 @@ const NO_ENV: fn(&str) -> Option<String> = |_| None;
 /// The test state with the public-address check off: these tests are about which URL a key follows, and their
 /// providers are `.example` names that never resolve or loopback stand-ins.
 fn loopback_state(pool: &PgPool) -> Arc<AppState> {
+    with_provider(pool, || Provider::loopback(None, None))
+}
+
+/// The test state with the provider `make` builds, once `account::test_state` has installed TLS.
+fn with_provider(pool: &PgPool, make: impl FnOnce() -> reqwest::Result<Provider>) -> Arc<AppState> {
     let state = Arc::try_unwrap(account::test_state(pool.clone())).ok().unwrap();
-    Arc::new(AppState { ai_url_must_be_public: false, ..state })
+    Arc::new(AppState { provider: make().unwrap(), ..state })
+}
+
+/// Resolves each name to its addresses in `answers`, and any other to none.
+fn lookup(answers: &'static [(&'static str, &'static [&'static str])]) -> Lookup {
+    Arc::new(move |host| {
+        let found = answers.iter().find(|(name, _)| *name == host).map_or(&[][..], |(_, a)| *a);
+        let addrs = found.iter().map(|a| a.parse().unwrap()).collect();
+        Box::pin(async move { Ok(addrs) })
+    })
 }
 
 fn ai(base_url: Option<&str>, api_key: Option<&str>) -> AiSettings {
@@ -274,4 +290,71 @@ async fn the_provider_check_follows_no_redirect(pool: PgPool) {
     assert_eq!(outcome(test_ai(State(state), h).await).await, "provider_failed");
     let reached = internal_seen.lock().unwrap().clone();
     assert!(reached.is_empty(), "the redirect target got {reached:?}");
+}
+
+/// A loopback stand-in that records the path of every request and answers `/models` and `/embeddings` alike.
+async fn path_recorder() -> (u16, Arc<Mutex<Vec<String>>>) {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    let app = axum::Router::new().fallback(move |uri: axum::http::Uri| {
+        log.lock().unwrap().push(uri.path().to_owned());
+        async { Json(json!({ "data": [{ "id": "m", "index": 0, "embedding": vec![0.0; boothdex_core::embed::DIMS] }] })) }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (port, seen)
+}
+
+async fn store_provider(pool: &PgPool, value: Value) {
+    for k in ["AI_BASE_URL", "AI_API_KEY", "AI_EMBED_MODEL"] {
+        assert!(std::env::var(k).ok().is_none_or(|v| v.trim().is_empty()), "unset {k} for this test");
+    }
+    sqlx::query("insert into app_settings (key, value) values ('ai', $1) on conflict (key) do update set value = excluded.value")
+        .bind(value)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// A base URL saved before its address turned private (or before the save-time check): the test request is refused
+/// as the provider's failure, not a server error, and the stand-in sees no request.
+#[sqlx::test(migrations = "../core/migrations")]
+#[ignore = "requires PostgreSQL with pgvector"]
+async fn a_saved_url_that_points_inward_reaches_nothing(pool: PgPool) {
+    let (port, seen) = path_recorder().await;
+    let state = account::test_state(pool.clone());
+    let h = admin_session(&pool).await;
+    for host in ["localhost", "127.0.0.1"] {
+        store_provider(&pool, json!({ "base_url": format!("http://{host}:{port}/v1"), "api_key": "sk" })).await;
+        assert_eq!(outcome(test_ai(State(state.clone()), h.clone()).await).await, "provider_failed", "{host}");
+        assert!(seen.lock().unwrap().is_empty(), "{host}: the stand-in got {:?}", seen.lock().unwrap());
+    }
+}
+
+/// Both probes go through the provider's client: `probe.test` resolves only through its injected lookup, never
+/// through the system resolver (RFC 6761).
+#[sqlx::test(migrations = "../core/migrations")]
+#[ignore = "requires PostgreSQL with pgvector"]
+async fn the_test_request_probes_models_and_embeddings_at_the_checked_url(pool: PgPool) {
+    let (port, seen) = path_recorder().await;
+    let state = with_provider(&pool, || Provider::loopback(None, Some(lookup(&[("probe.test", &["127.0.0.1"])]))));
+    let h = admin_session(&pool).await;
+    store_provider(&pool, json!({ "base_url": format!("http://probe.test:{port}/v1"), "api_key": "sk", "embed_model": "e" })).await;
+    let reply = test_ai(State(state), h).await.ok().unwrap();
+    let body: Value = serde_json::from_slice(&axum::body::to_bytes(reply.into_body(), 1 << 20).await.unwrap()).unwrap();
+    assert_eq!((&body["ok"], &body["embed_error"]), (&json!(true), &Value::Null), "{body}");
+    assert_eq!(*seen.lock().unwrap(), ["/v1/models", "/v1/embeddings"]);
+}
+
+/// Resolution only, through an injected lookup: no connection is made.
+#[sqlx::test(migrations = "../core/migrations")]
+#[ignore = "requires PostgreSQL with pgvector"]
+async fn a_save_refuses_a_name_with_any_private_address(pool: PgPool) {
+    let answers: &[(&str, &[&str])] = &[("mixed.test", &["8.8.8.8", "10.0.0.1"]), ("public.test", &["8.8.8.8"])];
+    let state = with_provider(&pool, || Provider::with_lookup(None, lookup(answers)));
+    assert_eq!(outcome(save_ai(&state, ai(Some("https://mixed.test/v1"), None), NO_ENV).await).await, "bad_ai_settings");
+    assert_eq!(stored(&pool).await.get("base_url"), None);
+    assert_eq!(outcome(save_ai(&state, ai(Some("https://public.test/v1"), None), NO_ENV).await).await, "ok");
+    assert_eq!(stored(&pool).await["base_url"], "https://public.test/v1");
 }

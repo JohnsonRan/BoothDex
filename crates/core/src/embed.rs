@@ -7,6 +7,8 @@ use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 pub use pgvector::HalfVector;
 
+use crate::provider::Destination;
+
 /// Matches `items.embedding halfvec(1024)`. Requested with `dimensions`; models that can't shorten their output fail.
 pub const DIMS: usize = 1024;
 
@@ -14,14 +16,14 @@ pub const DIMS: usize = 1024;
 pub const QUERY_PREFIX: &str = "Instruct: Given a search query for VRChat avatar assets sold on BOOTH, retrieve matching product listings\nQuery: ";
 
 /// One request for several inputs; `attempts` > 1 retries 429/5xx and network errors with backoff.
-pub async fn embed(http: &reqwest::Client, base_url: &str, api_key: &str, model: &str, inputs: &[String], attempts: u32) -> Result<Vec<Vec<f32>>> {
+pub async fn embed(dest: &Destination, api_key: &str, model: &str, inputs: &[String], attempts: u32) -> Result<Vec<Vec<f32>>> {
     let body = json!({ "model": model, "input": inputs, "dimensions": DIMS, "encoding_format": "float" });
     let mut last = String::new();
     for attempt in 0..attempts.max(1) {
         if attempt > 0 {
             tokio::time::sleep(Duration::from_secs(2u64.pow(attempt))).await;
         }
-        match http.post(format!("{base_url}/embeddings")).bearer_auth(api_key).json(&body).send().await {
+        match dest.post(&["embeddings"]).bearer_auth(api_key).json(&body).send().await {
             Ok(r) if r.status().is_success() => return parse(&r.json().await?, inputs.len()),
             Ok(r) if r.status() == 429 || r.status().is_server_error() => last = format!("provider answered {}", r.status()),
             Ok(r) => {

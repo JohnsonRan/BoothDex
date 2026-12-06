@@ -433,10 +433,12 @@ name = "boothdex-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "boothdex-limit",
  "chrono",
  "percent-encoding",
  "pgvector",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "sqlx",

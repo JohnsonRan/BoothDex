@@ -1,17 +1,16 @@
 use super::*;
 
+/// Where requests for `base_url`, a loopback stand-in saved in the database, go.
+fn stand_in(base_url: &str) -> Destination {
+    crate::loopback_provider().destination(&boothdex_core::settings::resolve(&json!({ "base_url": base_url }), |_| None)).unwrap()
+}
+
 #[tokio::test(start_paused = true)]
 async fn exhausted_retries_return_provider_error_without_extra_sleep() {
     crate::install_tls();
     for status in [429, 503] {
         let (base_url, requests) = crate::retry_test_server(status.try_into().unwrap(), None).await;
-        let ai = Ai {
-            http: reqwest::Client::builder().no_proxy().pool_max_idle_per_host(0).build().unwrap(),
-            base_url,
-            model: "test".into(),
-            api_key: "test".into(),
-            reasoning_effort: "none",
-        };
+        let ai = Ai { dest: stand_in(&base_url), model: "test".into(), api_key: "test".into(), reasoning_effort: "none" };
         let start = tokio::time::Instant::now();
         let error = ai.json("system", "user").await.unwrap_err();
         assert!(error.downcast_ref::<ProviderError>().is_some());
@@ -32,7 +31,7 @@ async fn correction_resends_rejected_reply_and_error() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base_url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let ai = Ai { http: reqwest::Client::builder().no_proxy().build().unwrap(), base_url, model: "m".into(), api_key: "k".into(), reasoning_effort: "none" };
+    let ai = Ai { dest: stand_in(&base_url), model: "m".into(), api_key: "k".into(), reasoning_effort: "none" };
 
     let rejected = json!({"categories": ["animations-x"]});
     let reply = ai.json_correction("sys", "item", &rejected, "missing or invalid categories in AI reply: [\"animations-x\"]").await.unwrap();
@@ -219,8 +218,23 @@ fn titles_replace_old_translations_and_chinese_is_optional() {
 fn request_sends_reasoning_effort_as_configured() {
     crate::install_tls();
     let mut c = boothdex_core::settings::resolve(&json!({ "base_url": "http://x/v1", "model": "m", "api_key": "k" }), |_| None);
-    let ai = Ai::from_config(&c).unwrap().unwrap();
+    let provider = crate::loopback_provider();
+    let ai = Ai::from_config(&c, &provider).unwrap().unwrap();
     assert_eq!(ai.body(json!([]), json!({}))["reasoning_effort"], "none");
     c.reasoning_effort = "high";
-    assert_eq!(Ai::from_config(&c).unwrap().unwrap().body(json!([]), json!({}))["reasoning_effort"], "high");
+    assert_eq!(Ai::from_config(&c, &provider).unwrap().unwrap().body(json!([]), json!({}))["reasoning_effort"], "high");
+}
+
+/// A base URL saved in the database whose name resolves to loopback: every attempt is refused before it connects, so
+/// the stand-in there sees nothing and the job reads it as the provider's failure.
+#[tokio::test(start_paused = true)]
+async fn a_saved_name_that_resolves_to_loopback_reaches_nothing() {
+    crate::install_tls();
+    let (stand_in, requests) = crate::retry_test_server(axum::http::StatusCode::OK, None).await;
+    let base_url = stand_in.replace("127.0.0.1", "localhost");
+    let c = boothdex_core::settings::resolve(&json!({ "base_url": base_url, "model": "m", "api_key": "k" }), |_| None);
+    let ai = Ai::from_config(&c, &Provider::new(None).unwrap()).unwrap().unwrap();
+    let error = ai.json("system", "user").await.unwrap_err();
+    assert!(error.downcast_ref::<ProviderError>().is_some_and(|e| e.0.contains("resolves to no public address")), "{error:#}");
+    assert_eq!(requests.load(std::sync::atomic::Ordering::Relaxed), 0);
 }

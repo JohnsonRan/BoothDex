@@ -11,6 +11,14 @@ Reference for how `imgproxy`, `api` and `web` behave at their edges. For the ste
 - Each client (an IPv4 address or an IPv6 /64, found as `api` finds it; see "Client address" below) may cause 100 upstream requests a second, in bursts of 2,000. That is enough for fast scrolling through results where no image is cached yet. A cache miss past that gets a 429 with `Retry-After` and `Cache-Control: no-store`, and fetches nothing. Cache hits, in `imgproxy` or the CDN, are never limited.
 - The number of upstream requests in flight from all clients together is not bounded.
 
+## AI provider
+
+- `api` and `worker` send the AI key only to the effective base URL, follow no redirect, and ignore `HTTP_PROXY`, `HTTPS_PROXY` and the system proxy settings.
+- A base URL saved in `/admin` must resolve only to public addresses when it is saved. Every new connection to it checks the address again and connects only to the public ones; when DNS answers with none, the request fails. An address literal must be public. The address rules are the image proxy's, NAT64 included; a NAT64 prefix an operator picks inside `2000::/3` counts as public.
+- A connection already open keeps the address it was checked at until it closes.
+- `AI_BASE_URL` is not checked.
+- While the base URL is refused, the admin's **Test** reports that the provider failed, AI jobs fail before their first request, and search falls back to words. A search text embedded before keeps using its stored vector.
+
 ## One `api` container
 
 Run exactly one `api` container. Each `api` process keeps its own key for signing the stricter limits' `pass` cookie, its own copy of the AI and Turnstile settings and its own rate-limit buckets. With two of them, a pass issued by one is refused by the other, settings saved through one do not reach the other until it restarts, and every per-address limit doubles.

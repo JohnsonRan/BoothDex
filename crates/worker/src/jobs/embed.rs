@@ -50,7 +50,7 @@ pub(super) async fn queue_embed(pool: &PgPool) -> Result<()> {
 pub async fn embed(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
     use boothdex_core::embed;
     let c = boothdex_core::settings::ai(ctx.pool).await?;
-    let (Some(base), Some(key), Some(model)) = (c.base_url, c.api_key, c.embed_model) else {
+    let (Some(_), Some(key), Some(model)) = (c.base_url.as_ref(), c.api_key.clone(), c.embed_model.clone()) else {
         return Ok("skipped: embeddings model not configured".into());
     };
     let batch: usize = param(params, "batch", 64usize).clamp(1, 256);
@@ -58,10 +58,11 @@ pub async fn embed(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
     // for trial runs
     let limit: i64 = param(params, "limit", i64::MAX);
 
+    // before the model change clears any vector: a refused base URL leaves the vectors and `embed_state` alone
+    let dest = ctx.provider.destination(&c)?;
     clear_embeddings_on_model_change(ctx, &model).await?;
 
     let total: i64 = sqlx::query_scalar("select count(*) from items where status = 'ok' and embedding is null").fetch_one(ctx.pool).await?;
-    let http = crate::ai::provider_http()?;
     // done: vectors written; sent: items sent to the provider, which bounds a trial run's `limit` even when
     // vectors are discarded because the item changed meanwhile
     let (mut done, mut sent, mut below) = (0i64, 0i64, i64::MAX);
@@ -85,8 +86,8 @@ pub async fn embed(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
             .collect();
         let results = futures_util::future::try_join_all(chunks.iter().map(|c| {
             let inputs: Vec<String> = c.iter().map(|r| r.1.clone()).collect();
-            let (http, base, key, model) = (&http, &base, &key, &model);
-            async move { embed::embed(http, base, key, model, &inputs, 4).await }
+            let (dest, key, model) = (&dest, &key, &model);
+            async move { embed::embed(dest, key, model, &inputs, 4).await }
         }))
         .await?;
         let (mut ids, mut vecs, mut fps) = (Vec::new(), Vec::new(), Vec::new());

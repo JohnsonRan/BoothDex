@@ -23,6 +23,14 @@ use sqlx::PgPool;
 
 use booth::Booth;
 use boothdex_core::jobs::JobKind;
+use boothdex_core::provider::Provider;
+
+/// The provider for tests whose stand-in is on loopback.
+#[cfg(test)]
+fn loopback_provider() -> Provider {
+    install_tls();
+    Provider::loopback(None, None).unwrap()
+}
 
 #[cfg(test)]
 async fn retry_test_server(status: axum::http::StatusCode, retry_after: Option<&'static str>) -> (String, Arc<std::sync::atomic::AtomicU64>) {
@@ -92,9 +100,9 @@ async fn housekeeping(pool: PgPool) {
     }
 }
 
-async fn execute(pool: &PgPool, booth: &Booth, id: i64, kind: &str, params: &Value, chain: bool) -> Result<()> {
+async fn execute(pool: &PgPool, booth: &Booth, provider: &Provider, id: i64, kind: &str, params: &Value, chain: bool) -> Result<()> {
     println!("job {id} {kind} started");
-    let mut ctx = jobs::Ctx::new(pool, booth, id);
+    let mut ctx = jobs::Ctx::new(pool, booth, provider, id);
     let result = jobs::run(&mut ctx, kind, params).await;
     let (ok, summary, error) = match &result {
         Ok(s) => (true, Some(s.clone()), None),
@@ -165,7 +173,7 @@ async fn start(pool: &PgPool) -> Result<()> {
     relink::queue(pool).await
 }
 
-async fn daemon(pool: PgPool, booth: Arc<Booth>) -> Result<()> {
+async fn daemon(pool: PgPool, booth: Arc<Booth>, provider: Arc<Provider>) -> Result<()> {
     start(&pool).await?;
     tokio::spawn(heartbeat(pool.clone(), booth.clone()));
     tokio::spawn(housekeeping(pool.clone()));
@@ -200,9 +208,9 @@ async fn daemon(pool: PgPool, booth: Arc<Booth>) -> Result<()> {
         .await?;
         if let Some((id, kind, params)) = claimed {
             busy.push(lane(&kind).to_owned());
-            let (pool, booth) = (pool.clone(), booth.clone());
+            let (pool, booth, provider) = (pool.clone(), booth.clone(), provider.clone());
             running.spawn(async move {
-                execute(&pool, &booth, id, &kind, &params, true)
+                execute(&pool, &booth, &provider, id, &kind, &params, true)
                     .await
                     .with_context(|| format!("job {id} ({kind})"))?;
                 Ok(kind)
@@ -229,15 +237,16 @@ async fn main() -> Result<()> {
     let pool = PgPool::connect(&std::env::var("DATABASE_URL").context("DATABASE_URL not set")?).await?;
     boothdex_core::MIGRATOR.run(&pool).await?;
     let booth = Arc::new(Booth::new()?);
+    let provider = Arc::new(Provider::new(Some(Duration::from_secs(120)))?);
     let args: Vec<String> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
-        None | Some("run") => daemon(pool, booth).await,
+        None | Some("run") => daemon(pool, booth, provider).await,
         Some("once") => {
             let kind = args.get(2).context("usage: worker once <kind> [params-json]")?;
             let params: Value = args.get(3).map(|s| serde_json::from_str(s)).transpose()?.unwrap_or_else(|| serde_json::json!({}));
             let id: i64 = sqlx::query_scalar("insert into jobs (kind, params, created_by, status, started_at) values ($1, $2, 'cli', 'running', now()) returning id")
                 .bind(kind).bind(&params).fetch_one(&pool).await.context("could not create job (is one of this kind already running?)")?;
-            execute(&pool, &booth, id, kind, &params, false).await
+            execute(&pool, &booth, &provider, id, kind, &params, false).await
         }
         Some("migrate") => Ok(()), // migrations already ran above
         Some(other) => anyhow::bail!("unknown command {other}; use `run`, `once <kind>` or `migrate`"),
