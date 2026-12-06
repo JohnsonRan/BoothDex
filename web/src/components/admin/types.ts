@@ -163,19 +163,30 @@ export const EFFORTS = [
   "xhigh",
 ] as const;
 
-/** The safe run options per kind (owner ruling): flags and counts with the worker's defaults. */
+/** The safe run options per kind (owner ruling): flags, and counts with the worker's default and the bounds the API
+ * accepts. The bounds and defaults are a copy of `PARAMS` in crates/core/src/jobs.rs, which the API checks. */
 type RunParam =
   | { name: "full" | "force"; type: "flag" }
-  | { name: "max_pages" | "batch"; type: "count"; fallback?: number };
+  | {
+      name: "max_pages" | "batch";
+      type: "count";
+      min: number;
+      max: number;
+      fallback?: number;
+    };
 export const RUN_PARAMS: Partial<Record<Kind, RunParam[]>> = {
   incremental: [
-    { name: "max_pages", type: "count", fallback: 40 },
+    { name: "max_pages", type: "count", min: 1, max: 10000, fallback: 40 },
     { name: "full", type: "flag" },
   ],
-  refresh: [{ name: "batch", type: "count", fallback: 1500 }],
-  sweep: [{ name: "max_pages", type: "count" }],
-  enrich: [{ name: "batch", type: "count", fallback: 200 }],
-  embed: [{ name: "batch", type: "count", fallback: 64 }],
+  refresh: [
+    { name: "batch", type: "count", min: 1, max: 5000, fallback: 1500 },
+  ],
+  sweep: [
+    { name: "max_pages", type: "count", min: 1, max: 10000, fallback: 10000 },
+  ],
+  enrich: [{ name: "batch", type: "count", min: 1, max: 5000, fallback: 200 }],
+  embed: [{ name: "batch", type: "count", min: 1, max: 256, fallback: 64 }],
   localize: [{ name: "force", type: "flag" }],
 };
 

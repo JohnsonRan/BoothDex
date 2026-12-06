@@ -21,7 +21,7 @@ flowchart LR
   pg -- "polls version &<br/>swaps ArcSwap snapshot" --> api["api<br/>(Roaring + Tantivy)"]
 ```
 
-`worker run` is the daemon. `worker once <kind> [params-json]` runs a single job. When a job changes the catalogue, `api` builds a new snapshot and swaps it in; the site stays up while it does.
+`worker run` is the daemon. `worker once <kind> [params-json]` runs a single job. Each kind takes only the options listed for it in `PARAMS` (`crates/core/src/jobs.rs`), each a whole number within its bounds or a flag: `/admin` and `worker once` refuse any other option or value before a job is written. When a job changes the catalogue, `api` builds a new snapshot and swaps it in; the site stays up while it does.
 
 ## Schedule
 

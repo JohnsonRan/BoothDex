@@ -140,6 +140,7 @@ export const adminZh = {
   "error.turnstileKeys": "密钥需为 1 到 200 个可打印 ASCII 字符",
   "error.turnstileUnset": "请先保存站点密钥和密钥",
   "error.noEntry": "这条留言已不存在",
+  "error.badJob": "选项超出了该任务允许的范围，请检查数值后重试",
   "error.failed": "操作失败，请重试",
   "run.submit": "加入队列",
   "param.full": "翻完全部页数",

@@ -72,6 +72,8 @@ mod ai_key;
 mod authz;
 mod enrichment;
 mod guestbook;
+#[cfg(test)]
+mod jobs_tests;
 mod sync;
 #[cfg(test)]
 mod sync_tests;
@@ -218,24 +220,12 @@ struct NewJob {
     params: Value,
 }
 
-fn valid_params(p: &Value) -> bool {
-    (p.is_null() || p.is_object()) && p.to_string().len() <= 2000 && json_storable(p)
-}
-
-fn json_storable(v: &Value) -> bool {
-    match v {
-        Value::String(s) => crate::error::storable(s),
-        Value::Array(a) => a.iter().all(json_storable),
-        Value::Object(o) => o.iter().all(|(k, v)| crate::error::storable(k) && json_storable(v)),
-        _ => true,
-    }
-}
-
+/// Options are only the kind's listed keys with scalar values (`jobs::check_params`), so no NUL and nothing large
+/// reaches the database.
 async fn create_job(State(s): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<NewJob>) -> Result<Response, ApiError> {
     let who = require_admin(&s, &headers).await?;
-    if boothdex_core::jobs::JobKind::parse(&b.kind).is_none() || !valid_params(&b.params) {
-        return Err(Refusal::BadJob.into());
-    }
+    let Some(kind) = boothdex_core::jobs::JobKind::parse(&b.kind) else { return Err(Refusal::BadJob.into()) };
+    boothdex_core::jobs::check_params(kind, &b.params).map_err(|m| Refusal::BadJob.with(m))?;
     let params = if b.params.is_null() { json!({}) } else { b.params };
     let id: Option<i64> = sqlx::query_scalar("insert into jobs (kind, params, created_by) values ($1, $2, $3) on conflict do nothing returning id")
         .bind(&b.kind)
@@ -275,11 +265,13 @@ struct ScheduleUpdate {
 
 async fn update_schedule(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(kind): Path<String>, Json(b): Json<ScheduleUpdate>) -> Result<Response, ApiError> {
     require_admin(&s, &headers).await?;
-    if boothdex_core::jobs::JobKind::parse(&kind).is_none() {
-        return Err(Refusal::NoSuchSchedule.into());
-    }
-    if b.interval_minutes.is_some_and(|m| !(5..=10080).contains(&m)) || b.params.as_ref().is_some_and(|p| !p.is_object() || !valid_params(p)) {
+    let Some(job) = boothdex_core::jobs::JobKind::parse(&kind) else { return Err(Refusal::NoSuchSchedule.into()) };
+    if b.interval_minutes.is_some_and(|m| !(5..=10080).contains(&m)) {
         return Err(Refusal::BadSchedule.into());
+    }
+    // a missing or null `params` keeps the stored ones
+    if let Some(p) = &b.params {
+        boothdex_core::jobs::check_params(job, p).map_err(|m| Refusal::BadSchedule.with(m))?;
     }
     let row: Option<Value> = sqlx::query_scalar(
         "update job_schedules set enabled = coalesce($2, enabled), interval_minutes = coalesce($3, interval_minutes),

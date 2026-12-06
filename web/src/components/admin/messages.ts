@@ -47,6 +47,7 @@ const ADMIN_ERRORS: ApiErrors<AdminKey> = {
     bad_turnstile_settings: "error.turnstileKeys",
     verification_unavailable: "error.turnstileUnset",
     no_such_entry: "error.noEntry",
+    bad_job: "error.badJob",
   },
   statuses: {
     401: "gate.signInTitle",

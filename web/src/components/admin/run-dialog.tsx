@@ -2,7 +2,7 @@
 // "Run with options": the Astryx block Dialog — Form (@astryxdesign/cli assets/templates/blocks/components/Dialog/DialogFormDialog.tsx):
 // a DialogHeader with a subtitle, the fields in LayoutContent, Cancel and the primary action in LayoutFooter.
 // Fields are only the kind's safe options (types.ts RUN_PARAMS): flags as CheckboxInput, counts as NumberInput
-// with the worker's default as the placeholder; an empty field is left out of the job's params.
+// with the worker's default as the placeholder and the API's bounds; an empty field is left out of the job's params.
 
 import { Button } from "@astryxdesign/core/Button";
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
@@ -16,7 +16,7 @@ import {
 } from "@astryxdesign/core/Layout";
 import { NumberInput } from "@astryxdesign/core/NumberInput";
 import { useState } from "react";
-import { useAdminT } from "./messages";
+import { type AdminT, useAdminT } from "./messages";
 import { type Kind, RUN_PARAMS } from "./types";
 
 export function RunDialog({
@@ -64,35 +64,13 @@ export function RunDialog({
         }
         content={
           <LayoutContent>
-            <VStack gap={4}>
-              {RUN_PARAMS[kind]?.map((p) =>
-                p.type === "flag" ? (
-                  <CheckboxInput
-                    key={p.name}
-                    label={t(`param.${p.name}`)}
-                    description={t(`param.${p.name}Desc`)}
-                    value={params[p.name] === true}
-                    onChange={(v) => set(p.name, v)}
-                  />
-                ) : (
-                  <NumberInput
-                    key={p.name}
-                    label={t(`param.${p.name}`)}
-                    placeholder={
-                      p.fallback
-                        ? t("param.default", { n: p.fallback })
-                        : undefined
-                    }
-                    // counts are whole and positive; the field commits a typed value within them
-                    min={1}
-                    isIntegerOnly
-                    value={(params[p.name] as number | undefined) ?? null}
-                    onChange={(v) => set(p.name, v)}
-                    onEntryErrorChange={(e) => reject(p.name, e !== null)}
-                  />
-                ),
-              )}
-            </VStack>
+            <RunFields
+              kind={kind}
+              t={t}
+              params={params}
+              onChange={set}
+              onEntryError={reject}
+            />
           </LayoutContent>
         }
         footer={
@@ -115,5 +93,50 @@ export function RunDialog({
         }
       />
     </Dialog>
+  );
+}
+
+/** The kind's option fields. A count commits a typed value within the bounds the API accepts. */
+export function RunFields({
+  kind,
+  t,
+  params,
+  onChange,
+  onEntryError,
+}: {
+  kind: Kind;
+  t: AdminT;
+  params: Record<string, number | boolean>;
+  onChange: (name: string, v: number | boolean | null | undefined) => void;
+  onEntryError: (name: string, isRejected: boolean) => void;
+}) {
+  return (
+    <VStack gap={4}>
+      {RUN_PARAMS[kind]?.map((p) =>
+        p.type === "flag" ? (
+          <CheckboxInput
+            key={p.name}
+            label={t(`param.${p.name}`)}
+            description={t(`param.${p.name}Desc`)}
+            value={params[p.name] === true}
+            onChange={(v) => onChange(p.name, v)}
+          />
+        ) : (
+          <NumberInput
+            key={p.name}
+            label={t(`param.${p.name}`)}
+            placeholder={
+              p.fallback ? t("param.default", { n: p.fallback }) : undefined
+            }
+            min={p.min}
+            max={p.max}
+            isIntegerOnly
+            value={(params[p.name] as number | undefined) ?? null}
+            onChange={(v) => onChange(p.name, v)}
+            onEntryErrorChange={(e) => onEntryError(p.name, e !== null)}
+          />
+        ),
+      )}
+    </VStack>
   );
 }

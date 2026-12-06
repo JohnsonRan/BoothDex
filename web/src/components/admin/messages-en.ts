@@ -149,6 +149,8 @@ export const adminEn: AdminDict = {
   "error.turnstileKeys": "Keys must be 1 to 200 printable ASCII characters",
   "error.turnstileUnset": "Save the site key and the secret key first",
   "error.noEntry": "This message no longer exists",
+  "error.badJob":
+    "These options are outside what this job accepts. Check the values and try again",
   "error.failed": "Something went wrong. Try again",
   "run.submit": "Queue",
   "param.full": "Walk every page",

@@ -226,6 +226,15 @@ async fn daemon(pool: PgPool, booth: Arc<Booth>, provider: Arc<Provider>) -> Res
     }
 }
 
+/// The job `worker once <kind> [params-json]` runs, checked as the console's requests are (`jobs::check_params`)
+/// before anything is written; no options, or `null`, are stored as `{}`.
+fn once_job(kind: &str, params: Option<&str>) -> Result<(JobKind, Value)> {
+    let kind = JobKind::parse(kind).with_context(|| format!("unknown job kind {kind}"))?;
+    let params: Value = params.map(serde_json::from_str).transpose().context("options must be JSON")?.unwrap_or(Value::Null);
+    boothdex_core::jobs::check_params(kind, &params).map_err(anyhow::Error::msg)?;
+    Ok((kind, if params.is_null() { serde_json::json!({}) } else { params }))
+}
+
 /// reqwest is built without a default crypto provider: install ring once, before any client is built.
 fn install_tls() {
     rustls::crypto::ring::default_provider().install_default().ok();
@@ -242,11 +251,10 @@ async fn main() -> Result<()> {
     match args.get(1).map(String::as_str) {
         None | Some("run") => daemon(pool, booth, provider).await,
         Some("once") => {
-            let kind = args.get(2).context("usage: worker once <kind> [params-json]")?;
-            let params: Value = args.get(3).map(|s| serde_json::from_str(s)).transpose()?.unwrap_or_else(|| serde_json::json!({}));
+            let (kind, params) = once_job(args.get(2).context("usage: worker once <kind> [params-json]")?, args.get(3).map(String::as_str))?;
             let id: i64 = sqlx::query_scalar("insert into jobs (kind, params, created_by, status, started_at) values ($1, $2, 'cli', 'running', now()) returning id")
-                .bind(kind).bind(&params).fetch_one(&pool).await.context("could not create job (is one of this kind already running?)")?;
-            execute(&pool, &booth, &provider, id, kind, &params, false).await
+                .bind(kind.as_str()).bind(&params).fetch_one(&pool).await.context("could not create job (is one of this kind already running?)")?;
+            execute(&pool, &booth, &provider, id, kind.as_str(), &params, false).await
         }
         Some("migrate") => Ok(()), // migrations already ran above
         Some(other) => anyhow::bail!("unknown command {other}; use `run`, `once <kind>` or `migrate`"),
