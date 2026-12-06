@@ -25,10 +25,12 @@ pub fn admin_names() -> Option<Vec<String>> {
 /// one `warn:` line per listed name that no account has, sorted by username; a start that changes nothing writes no
 /// row and, with every name present, no line.
 ///
-/// One statement: the role changes and the missing-name lookup commit together or not at all, so no role changes
-/// without its line, and a failure stops `api` before it serves anything.
+/// The role changes and the missing-name lookup are one statement, and its transaction commits only once every line
+/// is written and flushed: a role never changes without its line. A failure rolls the changes back, so the next start
+/// makes and logs them again, and stops `api` before it serves anything.
 pub async fn sync_admins(pool: &PgPool, names: Option<&[String]>, out: &mut impl Write) -> anyhow::Result<()> {
     let Some(names) = names else { return Ok(()) };
+    let mut tx = pool.begin().await?;
     let rows: Vec<(String, Option<bool>)> = sqlx::query_as(
         "with changed as (
            update users set is_admin = (lower(username) = any($1))
@@ -42,7 +44,7 @@ pub async fn sync_admins(pool: &PgPool, names: Option<&[String]>, out: &mut impl
          ) lines order by name collate \"C\"",
     )
     .bind(names)
-    .fetch_all(pool)
+    .fetch_all(&mut *tx)
     .await?;
     for (name, admin) in rows {
         match admin {
@@ -52,5 +54,7 @@ pub async fn sync_admins(pool: &PgPool, names: Option<&[String]>, out: &mut impl
             None => writeln!(out, "warn: ADMIN_USERNAMES lists {name}, which no account has; unlist it, register it, then list it again")?,
         }
     }
+    out.flush()?;
+    tx.commit().await?;
     Ok(())
 }

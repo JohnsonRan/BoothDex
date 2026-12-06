@@ -75,3 +75,38 @@ async fn a_start_logs_each_role_it_changes_and_nothing_else(pool: PgPool) {
     assert_eq!(lines, ["info: ADMIN_USERNAMES removed admin from Boss", "info: ADMIN_USERNAMES removed admin from Deputy"]);
     assert_eq!(flags(&rows), [("Ann", false), ("Boss", false), ("Deputy", false), ("old_admin", false)]);
 }
+
+/// A log that refuses writes, or accepts them and then refuses the flush.
+struct BrokenLog {
+    fail_on_flush: bool,
+}
+
+impl std::io::Write for BrokenLog {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if self.fail_on_flush { Ok(buf.len()) } else { Err(std::io::ErrorKind::BrokenPipe.into()) }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        if self.fail_on_flush { Err(std::io::ErrorKind::BrokenPipe.into()) } else { Ok(()) }
+    }
+}
+
+/// A role change commits only once its line is out: when the log fails, the change rolls back, and the next start
+/// makes and logs it.
+#[sqlx::test(migrations = "../core/migrations")]
+#[ignore = "requires PostgreSQL with pgvector"]
+async fn a_role_change_whose_line_cannot_be_written_is_rolled_back(pool: PgPool) {
+    sqlx::query("insert into users (username, email, display_name, password_hash, is_admin) values ('boss', 'boss@example.test', 'Boss', 'x', false), ('old', 'old@example.test', 'Old', 'x', true)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let names = parse_admin_names(Some("boss"));
+    for fail_on_flush in [false, true] {
+        assert!(sync_admins(&pool, names.as_deref(), &mut BrokenLog { fail_on_flush }).await.is_err(), "flush {fail_on_flush}");
+        let (_, rows) = sync(&pool, None).await;
+        assert_eq!(flags(&rows), [("boss", false), ("old", true)], "flush {fail_on_flush}");
+    }
+    let (lines, rows) = sync(&pool, Some("boss")).await;
+    assert_eq!(lines, ["info: ADMIN_USERNAMES made boss an admin", "info: ADMIN_USERNAMES removed admin from old"]);
+    assert_eq!(flags(&rows), [("boss", true), ("old", false)]);
+}
