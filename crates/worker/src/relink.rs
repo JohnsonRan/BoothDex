@@ -165,7 +165,7 @@ mod tests {
         .await
         .unwrap();
         let booth = crate::booth::Booth::new().unwrap();
-        let provider = crate::loopback_provider();
+        let provider = boothdex_core::provider::Provider::new(None).unwrap();
         let version = || async { sqlx::query_scalar::<_, i64>("select version from catalog_meta").fetch_one(&pool).await.unwrap() };
         let recorded = || async { Names::read(&pool).await.unwrap().added() };
         let run = || async { relink(&mut Ctx::new(&pool, &booth, &provider, job(&pool).await)).await.unwrap().map(|r| (r.added, r.finished)) };

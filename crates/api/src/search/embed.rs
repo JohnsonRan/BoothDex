@@ -30,8 +30,10 @@ pub(super) async fn semantic_vector(s: Arc<AppState>, ip: std::net::IpAddr, q: &
     let config = s.ai_config().await;
     trace.step("settings");
     let Ok(c) = config else { return EmbedPlan::Unavailable };
-    let (Some(_), Some(api_key), Some(model)) = (c.base_url.as_ref(), c.api_key.clone(), c.embed_model.clone()) else { return EmbedPlan::Off };
-    query_embedding(s, ip, q, EmbedProvider { config: c, api_key, model }, trace).await
+    if c.base_url.is_none() || c.api_key.is_none() || c.embed_model.is_none() {
+        return EmbedPlan::Off;
+    }
+    query_embedding(s, ip, q, c, trace).await
 }
 
 /// The search text the embedding is cached under: case and spacing don't change the meaning.
@@ -46,14 +48,6 @@ impl Drop for ClearInflight {
     fn drop(&mut self) {
         self.state.embed_inflight.lock().unwrap().remove(&self.key);
     }
-}
-
-/// The provider an embedding request goes to. It has no `Debug` impl so the key cannot reach a log.
-struct EmbedProvider {
-    /// where the base URL came from decides how it is checked (`Provider::destination`)
-    config: Arc<boothdex_core::settings::AiConfig>,
-    api_key: String,
-    model: String,
 }
 
 fn embed_cache_key(model: &str, text: &str) -> String {
@@ -87,22 +81,23 @@ async fn query_embedding(
     s: Arc<AppState>,
     ip: std::net::IpAddr,
     q: &str,
-    provider: EmbedProvider,
+    config: Arc<boothdex_core::settings::AiConfig>,
     trace: &mut Trace,
 ) -> EmbedPlan {
     use boothdex_core::embed;
-    let EmbedProvider { config, api_key: key, model } = provider;
+    let model = config.embed_model.as_deref().expect("checked in semantic_vector");
     let text = normalize_query(q);
-    let cache_key = embed_cache_key(&model, &text);
+    let cache_key = embed_cache_key(model, &text);
     if let Some(v) = s.embed_cache.get(&cache_key) {
         trace.step("embed_memory");
         return EmbedPlan::Vector(v);
     }
-    if let Some(v) = stored_embedding(&s.pool, &model, &text).await {
+    if let Some(v) = stored_embedding(&s.pool, model, &text).await {
         trace.step("embed_db");
         s.embed_cache.insert(cache_key, v.clone());
         // usage bookkeeping for pruning; the search doesn't wait for it
         let pool = s.pool.clone();
+        let model = model.to_owned();
         tokio::spawn(async move {
             let _ = sqlx::query("update query_embeddings set hits = hits + 1, last_used_at = now() where model = $1 and query = $2")
                 .bind(&model)
@@ -139,8 +134,9 @@ async fn query_embedding(
                 };
                 let _ = tx.send(Embedding::Asking);
                 // checked only now: a refused base URL still leaves the cached vectors above in use
+                let (key, model) = (config.api_key.as_deref().unwrap_or_default(), config.embed_model.as_deref().unwrap_or_default());
                 let vector = match state.provider.destination(&config) {
-                    Ok(dest) => embed::embed(&dest, &key, &model, &input, 1).await.and_then(|mut v| v.pop().ok_or_else(|| anyhow::anyhow!("no embedding"))),
+                    Ok(dest) => embed::embed(&dest, key, model, &input, 1).await.and_then(|mut v| v.pop().ok_or_else(|| anyhow::anyhow!("no embedding"))),
                     Err(e) => Err(e.into()),
                 };
                 match vector {
@@ -150,7 +146,7 @@ async fn query_embedding(
                         if let Err(e) = sqlx::query(
                             "insert into query_embeddings (model, query, embedding) values ($1, $2, $3::halfvec) on conflict (model, query) do nothing",
                         )
-                        .bind(&model)
+                        .bind(model)
                         .bind(&text)
                         .bind(embed::HalfVector::from_f32_slice(&v))
                         .execute(&state.pool)

@@ -24,11 +24,7 @@ async fn enrich_stand_in(pool: &PgPool, answer: impl Fn(&Value) -> String + Send
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base_url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    sqlx::query("insert into app_settings (key, value) values ('ai', $1)")
-        .bind(json!({"base_url": base_url, "model": "stand-in", "api_key": "test"}))
-        .execute(pool)
-        .await
-        .unwrap();
+    sqlx::query("insert into app_settings (key, value) values ('ai', $1)").bind(json!({"base_url": base_url, "model": "stand-in", "api_key": "test"})).execute(pool).await.unwrap();
     requests
 }
 
@@ -219,8 +215,7 @@ async fn enrich_links_items_to_the_names_migration_0032_added(pool: PgPool) {
     )
     .execute(&pool).await.unwrap();
     let job: i64 = sqlx::query_scalar("insert into jobs (kind, status, started_at) values ('enrich', 'running', now()) returning id").fetch_one(&pool).await.unwrap();
-    let booth = Booth::new().unwrap();
-    let provider = crate::loopback_provider();
+    let (booth, provider) = (Booth::new().unwrap(), crate::loopback_provider());
     assert_eq!(enrich(&mut Ctx::new(&pool, &booth, &provider, job), &json!({})).await.unwrap(), "2 avatar links added; skipped: AI provider not configured");
     let linked: Vec<(i64, String)> = sqlx::query_as("select item_id, avatar_slug from item_avatars order by 1").fetch_all(&pool).await.unwrap();
     assert_eq!(linked, [(1, "hakka".to_owned()), (2, "kumaly".to_owned())]);
