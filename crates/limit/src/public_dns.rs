@@ -12,6 +12,23 @@ use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 
 use crate::is_public;
 
+/// `PublicOnly` resolved the name, and none of its addresses were public.
+pub struct NoPublicAddress(pub String);
+
+impl std::fmt::Display for NoPublicAddress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} resolves to no public address", self.0)
+    }
+}
+
+impl std::fmt::Debug for NoPublicAddress {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, f)
+    }
+}
+
+impl std::error::Error for NoPublicAddress {}
+
 /// Every address a host name resolves to. `PublicOnly::with_lookup` takes one in place of the system resolver.
 pub type Lookup = Arc<dyn Fn(&str) -> Pin<Box<dyn Future<Output = io::Result<Vec<IpAddr>>> + Send>> + Send + Sync>;
 
@@ -58,7 +75,7 @@ impl Resolve for PublicOnly {
         let host = name.as_str().to_owned();
         Box::pin(async move {
             let Some(addrs) = keep_public(this.addresses(&host).await?) else {
-                return Err(format!("{host} resolves to no public address").into());
+                return Err(NoPublicAddress(host).into());
             };
             Ok(Box::new(addrs.into_iter().map(|ip| SocketAddr::new(ip, 0))) as Addrs)
         })

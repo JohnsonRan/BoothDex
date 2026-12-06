@@ -11,7 +11,7 @@ use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::{HeaderMap, request::Parts};
 
 mod public_dns;
-pub use public_dns::{Lookup, PublicOnly, all_public, keep_public};
+pub use public_dns::{Lookup, NoPublicAddress, PublicOnly, all_public, keep_public};
 
 /// Published Cloudflare edge ranges (https://www.cloudflare.com/ips-v4, /ips-v6).
 /// shortcut: static list; refresh if Cloudflare announces new edge prefixes.

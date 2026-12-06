@@ -15,6 +15,17 @@ pub const DIMS: usize = 1024;
 /// Qwen3-Embedding style instruction; only queries get it, documents are embedded as they are.
 pub const QUERY_PREFIX: &str = "Instruct: Given a search query for VRChat avatar assets sold on BOOTH, retrieve matching product listings\nQuery: ";
 
+fn refused_address(e: &reqwest::Error) -> bool {
+    let mut cur: Option<&(dyn std::error::Error + 'static)> = Some(e);
+    while let Some(err) = cur {
+        if err.is::<boothdex_limit::NoPublicAddress>() {
+            return true;
+        }
+        cur = err.source();
+    }
+    false
+}
+
 /// One request for several inputs; `attempts` > 1 retries 429/5xx and network errors with backoff.
 pub async fn embed(dest: &Destination, api_key: &str, model: &str, inputs: &[String], attempts: u32) -> Result<Vec<Vec<f32>>> {
     let body = json!({ "model": model, "input": inputs, "dimensions": DIMS, "encoding_format": "float" });
@@ -30,6 +41,7 @@ pub async fn embed(dest: &Destination, api_key: &str, model: &str, inputs: &[Str
                 let status = r.status();
                 bail!("provider answered {status}: {}", r.text().await.unwrap_or_default().chars().take(300).collect::<String>());
             }
+            Err(e) if refused_address(&e) => bail!("provider unreachable: {:#}", anyhow::Error::from(e)),
             Err(e) => last = format!("provider unreachable: {:#}", anyhow::Error::from(e)),
         }
     }

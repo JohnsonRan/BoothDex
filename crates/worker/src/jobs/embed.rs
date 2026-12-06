@@ -26,6 +26,15 @@ pub(super) const EMBED_ROWS_SELECT: &str = concat!(
              where status = 'ok' and embedding is null and id < $1 order by id desc limit $2"
 );
 
+const ALL_EMBED_ROWS_SELECT: &str = concat!(
+    "select id, title, booth_tags, translations->'en'->>'title', bio,
+                    ",
+    embedding_fingerprint!(),
+    "
+             from items
+             where status = 'ok' and id < $1 order by id desc limit $2"
+);
+
 pub(super) const EMBEDDING_UPDATE: &str = concat!(
     "update items i set embedding = v.e
     from unnest($1::bigint[], $2::halfvec[], $3::text[]) as v(id, e, fp)
@@ -58,17 +67,28 @@ pub async fn embed(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
     // for trial runs
     let limit: i64 = param(params, "limit", i64::MAX);
 
-    // before the model change clears any vector: a refused base URL leaves the vectors and `embed_state` alone
+    // validate the destination first; when the model changes, keep old vectors and `embed_state` until the first
+    // new-model batch succeeds through the checked client (a hostname refused by PublicOnly then erases nothing)
     let dest = ctx.provider.destination(&c)?;
-    clear_embeddings_on_model_change(ctx, &model).await?;
+    let previous: Option<String> = sqlx::query_scalar("select value->>'model' from app_settings where key = 'embed_state'")
+        .fetch_optional(ctx.pool)
+        .await?
+        .flatten();
+    let mut model_changed = previous.as_deref() != Some(model.as_str());
+    let mut pending_clear = previous.is_some() && model_changed;
 
-    let total: i64 = sqlx::query_scalar("select count(*) from items where status = 'ok' and embedding is null").fetch_one(ctx.pool).await?;
+    let total: i64 = if pending_clear {
+        sqlx::query_scalar("select count(*) from items where status = 'ok'").fetch_one(ctx.pool).await?
+    } else {
+        sqlx::query_scalar("select count(*) from items where status = 'ok' and embedding is null").fetch_one(ctx.pool).await?
+    };
     // done: vectors written; sent: items sent to the provider, which bounds a trial run's `limit` even when
     // vectors are discarded because the item changed meanwhile
     let (mut done, mut sent, mut below) = (0i64, 0i64, i64::MAX);
     loop {
         // keyset paging: an item the provider can't embed is not fetched again in this run
-        let rows: Vec<EmbedRow> = sqlx::query_as(EMBED_ROWS_SELECT)
+        let query = if pending_clear { ALL_EMBED_ROWS_SELECT } else { EMBED_ROWS_SELECT };
+        let rows: Vec<EmbedRow> = sqlx::query_as(query)
             .bind(below)
             .bind(((batch * concurrency) as i64).min(limit - sent))
             .fetch_all(ctx.pool)
@@ -98,7 +118,25 @@ pub async fn embed(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
                 fps.push(fp.clone());
             }
         }
-        let written = sqlx::query(EMBEDDING_UPDATE).bind(&ids).bind(&vecs).bind(&fps).execute(ctx.pool).await?.rows_affected();
+        let written = if model_changed {
+            let mut tx = ctx.pool.begin().await?;
+            let cleared = if pending_clear {
+                Some(sqlx::query("update items set embedding = null where embedding is not null").execute(&mut *tx).await?.rows_affected())
+            } else {
+                None
+            };
+            save_embed_state(&mut *tx, &model).await?;
+            let written = sqlx::query(EMBEDDING_UPDATE).bind(&ids).bind(&vecs).bind(&fps).execute(&mut *tx).await?.rows_affected();
+            tx.commit().await?;
+            if let Some(n) = cleared {
+                ctx.log(&format!("model changed from {} to {model}: cleared {n} embeddings", previous.as_deref().unwrap_or("-"))).await?;
+            }
+            pending_clear = false;
+            model_changed = false;
+            written
+        } else {
+            sqlx::query(EMBEDDING_UPDATE).bind(&ids).bind(&vecs).bind(&fps).execute(ctx.pool).await?.rows_affected()
+        };
         done += written as i64;
         if !ctx.progress(done, Some(total.min(limit)), &format!("embed: {done} of {}", total.min(limit)), false).await? {
             ctx.log("cancelled").await?;
@@ -108,23 +146,19 @@ pub async fn embed(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
             break;
         }
     }
-    prune_query_embeddings(ctx, &model).await?;
+    if model_changed && !pending_clear {
+        save_embed_state(ctx.pool, &model).await?;
+    }
+    if !pending_clear {
+        prune_query_embeddings(ctx, &model).await?;
+    }
     Ok(format!("{done} items embedded with {model}"))
 }
 
-/// Vectors from another model aren't comparable: start over when the model changes.
-async fn clear_embeddings_on_model_change(ctx: &Ctx<'_>, model: &str) -> Result<()> {
-    let previous: Option<String> = sqlx::query_scalar("select value->>'model' from app_settings where key = 'embed_state'").fetch_optional(ctx.pool).await?.flatten();
-    if previous.as_deref() == Some(model) {
-        return Ok(());
-    }
-    if previous.is_some() {
-        let n = sqlx::query("update items set embedding = null where embedding is not null").execute(ctx.pool).await?.rows_affected();
-        ctx.log(&format!("model changed from {} to {model}: cleared {n} embeddings", previous.as_deref().unwrap_or("-"))).await?;
-    }
+async fn save_embed_state<'e, E: sqlx::PgExecutor<'e>>(exec: E, model: &str) -> Result<()> {
     sqlx::query("insert into app_settings (key, value) values ('embed_state', $1) on conflict (key) do update set value = excluded.value, updated_at = now()")
         .bind(serde_json::json!({ "model": model }))
-        .execute(ctx.pool)
+        .execute(exec)
         .await?;
     Ok(())
 }
