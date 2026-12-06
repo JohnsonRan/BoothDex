@@ -180,10 +180,7 @@ async fn main() -> Result<()> {
         .await?;
     boothdex_core::MIGRATOR.run(&pool).await?;
     let admin_names = admin::admin_names();
-    for name in admin::apply_admin_names(&pool, admin_names.as_deref()).await? {
-        // registration refuses a listed name, so a typo or a name listed before its account exists stays unused
-        eprintln!("warn: ADMIN_USERNAMES lists {name}, which no account has; unlist it, register it, then list it again");
-    }
+    admin::sync_admins(&pool, admin_names.as_deref(), &mut std::io::stdout()).await?;
     // AI configured through environment variables: translate the taxonomy on first start
     admin::queue_localize_if_needed(&pool, &boothdex_core::settings::ai(&pool).await?).await?;
     let state = Arc::new(build_state(pool, admin_names).await?);

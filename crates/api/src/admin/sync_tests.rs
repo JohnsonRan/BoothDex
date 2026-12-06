@@ -1,0 +1,77 @@
+//! `ADMIN_USERNAMES` at startup: the roles it sets and the lines it writes.
+
+use sqlx::PgPool;
+
+use super::sync::{parse_admin_names, sync_admins};
+
+#[test]
+fn the_list_keeps_its_order_and_drops_blanks_case_and_repeats() {
+    assert_eq!(parse_admin_names(None), None);
+    assert_eq!(parse_admin_names(Some("")), Some(vec![]));
+    assert_eq!(parse_admin_names(Some(" , ,")), Some(vec![]));
+    assert_eq!(parse_admin_names(Some(" Zed, boss ,ZED,,Ann")), Some(vec!["zed".into(), "boss".into(), "ann".into()]));
+}
+
+/// The lines one sync writes, and every account's row version and flag after it. An `update` of a row writes a new
+/// version even when the value stays the same, so an unchanged `xmin` shows that no row was written.
+async fn sync(pool: &PgPool, list: Option<&str>) -> (Vec<String>, Vec<(String, String, bool)>) {
+    let mut out = Vec::new();
+    sync_admins(pool, parse_admin_names(list).as_deref(), &mut out).await.unwrap();
+    let lines = String::from_utf8(out).unwrap().lines().map(str::to_owned).collect();
+    let rows = sqlx::query_as("select username, xmin::text, is_admin from users order by username collate \"C\"").fetch_all(pool).await.unwrap();
+    (lines, rows)
+}
+
+fn flags(rows: &[(String, String, bool)]) -> Vec<(&str, bool)> {
+    rows.iter().map(|(name, _, admin)| (name.as_str(), *admin)).collect()
+}
+
+const GHOST: &str = "warn: ADMIN_USERNAMES lists ghost, which no account has; unlist it, register it, then list it again";
+
+#[sqlx::test(migrations = "../core/migrations")]
+#[ignore = "requires PostgreSQL with pgvector"]
+async fn a_start_logs_each_role_it_changes_and_nothing_else(pool: PgPool) {
+    sqlx::query(
+        "insert into users (username, email, display_name, password_hash, is_admin) values
+           ('Ann', 'ann@example.test', 'Ann', 'x', false), ('Boss', 'boss@example.test', 'Boss', 'x', false),
+           ('Deputy', 'deputy@example.test', 'Deputy', 'x', false), ('old_admin', 'old@example.test', 'Old', 'x', true)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (_, before) = sync(&pool, None).await;
+
+    // unset: flags kept, no row written, nothing written
+    let (lines, rows) = sync(&pool, None).await;
+    assert!(lines.is_empty(), "{lines:?}");
+    assert_eq!(rows, before);
+
+    // promotions, the revocation and the missing name, each once, sorted by username
+    let (lines, changed) = sync(&pool, Some(" boss, DEPUTY ,boss,ghost,Ghost")).await;
+    assert_eq!(
+        lines,
+        [
+            "info: ADMIN_USERNAMES made Boss an admin",
+            "info: ADMIN_USERNAMES made Deputy an admin",
+            GHOST,
+            "info: ADMIN_USERNAMES removed admin from old_admin",
+        ]
+    );
+    assert_eq!(flags(&changed), [("Ann", false), ("Boss", true), ("Deputy", true), ("old_admin", false)]);
+    assert_eq!(changed[0].1, before[0].1, "Ann was not an admin and stays one row version");
+
+    // the same list again: no row written and no info line; the missing name still warns
+    let (lines, rows) = sync(&pool, Some(" boss, DEPUTY ,boss,ghost,Ghost")).await;
+    assert_eq!(lines, [GHOST]);
+    assert_eq!(rows, changed);
+
+    // the same admins with every name present: nothing at all
+    let (lines, rows) = sync(&pool, Some("deputy,boss")).await;
+    assert!(lines.is_empty(), "{lines:?}");
+    assert_eq!(rows, changed);
+
+    // set but empty: every admin revoked, each logged
+    let (lines, rows) = sync(&pool, Some("")).await;
+    assert_eq!(lines, ["info: ADMIN_USERNAMES removed admin from Boss", "info: ADMIN_USERNAMES removed admin from Deputy"]);
+    assert_eq!(flags(&rows), [("Ann", false), ("Boss", false), ("Deputy", false), ("old_admin", false)]);
+}

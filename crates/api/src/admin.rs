@@ -57,22 +57,7 @@ impl SysMetrics {
     }
 }
 
-/// Lowercased `ADMIN_USERNAMES`; None when the variable isn't set (admin flags are then left as they are).
-pub fn admin_names() -> Option<Vec<String>> {
-    let list = std::env::var("ADMIN_USERNAMES").ok()?;
-    Some(list.split(',').map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()).collect())
-}
-
-/// Makes exactly the accounts named in `names` admin, and returns the listed names that no account has.
-pub async fn apply_admin_names(pool: &PgPool, names: Option<&[String]>) -> anyhow::Result<Vec<String>> {
-    let Some(names) = names else { return Ok(Vec::new()) };
-    sqlx::query("update users set is_admin = lower(username) = any($1)").bind(names).execute(pool).await?;
-    let missing = sqlx::query_scalar("select n from unnest($1::text[]) n where not exists (select 1 from users where lower(username) = n)")
-        .bind(names)
-        .fetch_all(pool)
-        .await?;
-    Ok(missing)
-}
+pub use sync::{admin_names, sync_admins};
 
 /// The admin's username; every handler of `routes()` starts here.
 async fn require_admin(s: &AppState, headers: &HeaderMap) -> Result<String, ApiError> {
@@ -87,6 +72,9 @@ mod ai_key;
 mod authz;
 mod enrichment;
 mod guestbook;
+mod sync;
+#[cfg(test)]
+mod sync_tests;
 mod trends;
 mod turnstile;
 mod users;

@@ -258,7 +258,7 @@ mod tests {
         assert_eq!(answer(sign_up("carl", "carl@example.test").await).await.0, StatusCode::CREATED);
         assert_eq!(accounts().await.unwrap(), [("boss".into(), false), ("carl".into(), false)]);
 
-        assert_eq!(crate::admin::apply_admin_names(&pool, Some(&admins)).await.unwrap(), ["ghost"]);
+        crate::admin::sync_admins(&pool, Some(&admins), &mut std::io::sink()).await.unwrap();
         assert_eq!(accounts().await.unwrap(), [("boss".into(), true), ("carl".into(), false)]);
     }
 
