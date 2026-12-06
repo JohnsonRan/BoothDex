@@ -140,14 +140,14 @@ paths:
         - name: without
           in: query
           description: |
-            Groups of filter parameter names, comma-separated within a group, at most 8 groups. When the search
+            Groups of filter parameter names, comma-separated within a group, at most 9 groups. When the search
             finds nothing, `wider_counts` holds what it finds without each group, in order.
             A group naming `kind` counts the route's own view in place of the avatar bodies.
           style: form
           explode: true
           schema:
             type: array
-            maxItems: 8
+            maxItems: 9
             items: { type: string, examples: ["category", "price_min,price_max"] }
       responses:
         "200":
@@ -843,14 +843,14 @@ paths:
         - name: without
           in: query
           description: |
-            Groups of filter parameter names, comma-separated within a group, at most 8 groups. When the search
+            Groups of filter parameter names, comma-separated within a group, at most 9 groups. When the search
             finds nothing, `wider_counts` holds what it finds without each group, in order.
             A group naming `kind` counts the route's own view in place of the avatar bodies.
           style: form
           explode: true
           schema:
             type: array
-            maxItems: 8
+            maxItems: 9
             items: { type: string, examples: ["category", "price_min,price_max"] }
       responses:
         "200":
@@ -981,14 +981,14 @@ paths:
         - name: without
           in: query
           description: |
-            Groups of filter parameter names, comma-separated within a group, at most 8 groups. When the search
+            Groups of filter parameter names, comma-separated within a group, at most 9 groups. When the search
             finds nothing, `wider_counts` holds what it finds without each group, in order.
             A group naming `kind` counts the route's own view in place of the avatar bodies.
           style: form
           explode: true
           schema:
             type: array
-            maxItems: 8
+            maxItems: 9
             items: { type: string, examples: ["category", "price_min,price_max"] }
       responses:
         "200":

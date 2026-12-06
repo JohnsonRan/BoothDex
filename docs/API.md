@@ -72,7 +72,7 @@ The searches and their facets, but not the feed, also take these:
 | `expand=false` | Leaves out the BOOTH tags that translate the query (`expanded_with`); the words still match the tag dictionary's words |
 | `typo=false` | Reads no word as a misspelt avatar; a name spelt right still counts |
 | `head` (searches only) | Returns records for the first `head` items of the page only; the paging fields stay those of the whole page |
-| `without` (facets only) | A group of filter names, repeated for each group, at most 8. A search that finds nothing then also returns `wider_counts`: what it finds without each group, in order. A group naming `kind` counts the route's own view in place of the avatar bodies |
+| `without` (facets only) | A group of filter names, repeated for each group, at most 9. A search that finds nothing then also returns `wider_counts`: what it finds without each group, in order. A group naming `kind` counts the route's own view in place of the avatar bodies |
 
 ## Search response fields
 

@@ -13,8 +13,8 @@ const MAX_LIST: usize = 10;
 /// `OWNED_MAX`).
 pub(crate) const MAX_AVATARS: usize = 50;
 const MAX_IDS: usize = 100;
-/// One `without` group per clause of the site's filter row.
-const MAX_WITHOUT: usize = 8;
+/// One `without` group per clause of the site's filter row, and one for the avatar-body view.
+const MAX_WITHOUT: usize = 9;
 const MAX_VALUE_CHARS: usize = 100;
 const PER_PAGE: usize = 20;
 
@@ -186,7 +186,7 @@ impl Query {
         }
     }
 
-    /// `without`: groups of filter names, `,` between the names of a group, at most 8 groups. A name outside `FILTERS`
+    /// `without`: groups of filter names, `,` between the names of a group, at most 9 groups. A name outside `FILTERS`
     /// is dropped, and its group stays in place so the counts keep the order.
     pub(crate) fn without_groups(&self) -> Vec<Vec<&'static str>> {
         let known = |name: &str| FILTERS.iter().find(|f| **f == name.trim()).copied();
