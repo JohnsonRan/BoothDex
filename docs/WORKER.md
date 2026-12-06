@@ -21,7 +21,7 @@ flowchart LR
   pg -- "polls version &<br/>swaps ArcSwap snapshot" --> api["api<br/>(Roaring + Tantivy)"]
 ```
 
-`worker run` is the daemon. `worker once <kind> [params-json]` runs a single job. When a job changes the catalogue, `api` builds a new snapshot and swaps it in; the site stays up while it does.
+`worker run` is the daemon. `worker once <kind> [params-json]` runs a single job. Each kind takes only the options listed for it in `PARAMS` (`crates/core/src/jobs.rs`), each a whole number within its bounds or a flag: `/admin` and `worker once` refuse any other option or value before a job is written. A job stored before these bounds, or a schedule's options, runs with each value at its nearest bound, and with the default for a value that is not a whole number; the stored row is left as it is. When a job changes the catalogue, `api` builds a new snapshot and swaps it in; the site stays up while it does.
 
 ## Schedule
 
@@ -41,7 +41,7 @@ flowchart LR
 
 Any OpenAI-compatible API works, with configurable reasoning effort. Without a provider, newly crawled items lack smart categories, avatar-fit links and translated titles.
 
-`enrich` processes items in batches of 200 and chains itself until the backlog is empty. For each new item it:
+`enrich` processes items in batches of 200 and chains itself until the backlog is empty. Each link of the chain is bounded by its `batch` (at most 5,000) and `concurrency` (at most 16); the chain has no total cap. It ends when the backlog is empty, a batch has no success, or an admin cancels it, and an item leaves the backlog after 3 failures. For each new item it:
 
 - adds the smart categories, content rating and features;
 - links the avatars the item fits, by name ([Avatar links](#avatar-links));

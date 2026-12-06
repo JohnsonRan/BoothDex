@@ -18,8 +18,18 @@ pub struct Booth {
 
 impl Booth {
     pub fn new() -> Result<Self> {
+        Self::with_http(BoothClient::new(6, Duration::from_secs(30))?)
+    }
+
+    /// Booth served by a local stand-in at `origin`, one try per request.
+    #[cfg(test)]
+    pub fn stand_in(origin: &str) -> Result<Self> {
+        Self::with_http(BoothClient::stand_in(origin, 1, Duration::from_secs(10))?)
+    }
+
+    fn with_http(http: BoothClient) -> Result<Self> {
         Ok(Self {
-            http: BoothClient::new(6, Duration::from_secs(30))?,
+            http,
             img: Regex::new(r#"https://booth\.pximg\.net/(?:c/[^/"'\s]+/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i/(\d+)/([^"'\s)?]+)"#)?,
             pager: Regex::new(r"[?&]page=(\d+)")?,
         })
@@ -27,7 +37,7 @@ impl Booth {
 
     /// One newest-first search page as raw HTML, plus the last page number.
     pub async fn listing_html(&self, tag: &str, page: u32) -> Result<(String, u32)> {
-        let url = format!("https://booth.pm/ja/items?tags%5B%5D={}&sort=new&page={page}", urlencode(tag));
+        let url = format!("{}/ja/items?tags%5B%5D={}&sort=new&page={page}", self.http.origin(), urlencode(tag));
         let html = self.http.get(&url).await?.unwrap_or_default();
         let last = self.pager.captures_iter(&html).filter_map(|c| c[1].parse::<u32>().ok()).max().unwrap_or(page);
         Ok((html, last))

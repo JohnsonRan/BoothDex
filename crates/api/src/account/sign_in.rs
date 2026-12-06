@@ -245,7 +245,7 @@ mod tests {
         let admins = vec!["boss".to_owned(), "ghost".to_owned()];
         // built the way `main` builds it, which hands the list to registration
         crate::install_tls();
-        let state = Arc::new(crate::build_state(pool.clone(), Some(admins.clone())).await.unwrap());
+        let state = Arc::new(crate::build_state(pool.clone(), Some(admins.clone()), None).await.unwrap());
         let sign_up = |username: &str, email: &str| {
             let form = Register { display_name: "A".into(), username: username.into(), email: email.into(), password: "0123456789".into(), keep: false, token: String::new() };
             register(State(state.clone()), crate::limit::ClientIp([198, 51, 100, 20].into()), HeaderMap::new(), Json(form))
@@ -258,7 +258,7 @@ mod tests {
         assert_eq!(answer(sign_up("carl", "carl@example.test").await).await.0, StatusCode::CREATED);
         assert_eq!(accounts().await.unwrap(), [("boss".into(), false), ("carl".into(), false)]);
 
-        assert_eq!(crate::admin::apply_admin_names(&pool, Some(&admins)).await.unwrap(), ["ghost"]);
+        crate::admin::sync_admins(&pool, Some(&admins), &mut std::io::sink()).await.unwrap();
         assert_eq!(accounts().await.unwrap(), [("boss".into(), true), ("carl".into(), false)]);
     }
 

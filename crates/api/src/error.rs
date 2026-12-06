@@ -47,6 +47,10 @@ pub(crate) enum Refusal {
     UnknownSavedSearch,
     NoSuchUser,
     AdminCannotBeDisabled,
+    /// another admin's password, reset by an admin who is not first in `ADMIN_USERNAMES`
+    AdminCannotBeReset,
+    /// an admin's reset of their own password, which signs them out of the console showing it
+    OwnPasswordInSettings,
     NoSuchJob,
     BadJob,
     JobAlreadyActive,
@@ -104,6 +108,8 @@ impl Refusal {
             Self::UnknownSavedSearch => (S::NOT_FOUND, "Unknown saved search."),
             Self::NoSuchUser => (S::NOT_FOUND, "No such user"),
             Self::AdminCannotBeDisabled => (S::CONFLICT, "Admins can't be disabled."),
+            Self::AdminCannotBeReset => (S::FORBIDDEN, "Only the first admin in ADMIN_USERNAMES can reset another admin's password."),
+            Self::OwnPasswordInSettings => (S::FORBIDDEN, "Change your own password in Settings."),
             Self::NoSuchJob => (S::NOT_FOUND, "No such job"),
             Self::BadJob => (S::BAD_REQUEST, "Unknown kind or invalid params"),
             Self::JobAlreadyActive => (S::CONFLICT, "A job of this kind is already queued or running"),

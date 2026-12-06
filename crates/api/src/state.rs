@@ -125,6 +125,13 @@ impl AppState {
         Ok(c)
     }
 
+    /// The first name in `ADMIN_USERNAMES`: the one admin who may reset another admin's password. None while the
+    /// variable is unset or empty. A first name without an account means no primary admin; the next name never stands
+    /// in, so changing the primary admin takes an edit of the list and a restart.
+    pub(crate) fn primary_admin(&self) -> Option<&str> {
+        self.admin_names.as_ref()?.first().map(String::as_str)
+    }
+
     pub(crate) fn snap(&self) -> arc_swap::Guard<Arc<Snapshot>> {
         self.snap.load()
     }

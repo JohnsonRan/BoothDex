@@ -3,11 +3,12 @@
 use std::collections::HashMap;
 
 use anyhow::Result;
+use boothdex_core::jobs::{JobKind, flag_param, int_param};
 use serde_json::Value;
 use sqlx::PgPool;
 
 use super::avatar_kit::{AvatarKit, load_avatars};
-use super::{Ctx, bump_catalog, param};
+use super::{Ctx, bump_catalog};
 
 /// Listed items a BOOTH tag must be on before `localize` gives it a dictionary row: production had 31,775 such tags,
 /// 95% of tag uses (2026-11-20).
@@ -29,7 +30,7 @@ pub async fn localize(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
     let Some(ai) = crate::ai::Ai::from_config(&boothdex_core::settings::ai(ctx.pool).await?, ctx.provider)? else {
         return Ok("skipped: AI provider not configured".into());
     };
-    let force: bool = param(params, "force", false);
+    let force = flag_param(JobKind::Localize, params, "force");
     let (written, unique, asked, finished) = localize_names(ctx, &ai, force).await?;
     if written > 0 {
         bump_catalog(ctx.pool).await?;
@@ -46,7 +47,7 @@ pub async fn localize(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
     if force || !finished {
         return Ok(names);
     }
-    let tags = localize_tags(ctx, &ai, param(params, "max_tags", 400i64)).await?;
+    let tags = localize_tags(ctx, &ai, int_param(JobKind::Localize, params, "max_tags")).await?;
     Ok(format!("{names}; {tags}"))
 }
 

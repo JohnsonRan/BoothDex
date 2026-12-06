@@ -42,9 +42,9 @@ pub(super) async fn start_session(
 
     match verified_hash {
         Some(expected_hash) => {
-            // Row lock on `users` serializes with admin `reset_password` and disable (both `UPDATE users`, then delete sessions):
+            // Row lock on `users` serializes with admin `reset_password` and disable (both lock the row, then delete sessions):
             // if the admin commits first, `FOR UPDATE` sees the new hash or disabled_at and rejects;
-            // if login locks first, the admin's UPDATE blocks until login commits, and then its DELETE removes this session.
+            // if login locks first, the admin's lock waits until login commits, and then its DELETE removes this session.
             let mut tx = pool.begin().await?;
             let current_hash: Option<String> = sqlx::query_scalar(
                 "select password_hash from users where id = $1 and disabled_at is null for update",

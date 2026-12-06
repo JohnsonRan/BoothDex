@@ -6,6 +6,10 @@ mod embed;
 mod enrich;
 mod localize;
 #[cfg(test)]
+mod ai_params_tests;
+#[cfg(test)]
+mod crawl_params_tests;
+#[cfg(test)]
 mod enrich_tests;
 #[cfg(test)]
 mod localize_extra_tests;
@@ -70,10 +74,6 @@ impl<'a> Ctx<'a> {
 fn chrono_now() -> String {
     let s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     format!("[{:02}:{:02}:{:02}Z]", (s / 3600) % 24, (s / 60) % 60, s % 60)
-}
-
-pub(crate) fn param<T: serde::de::DeserializeOwned>(p: &Value, key: &str, default: T) -> T {
-    p.get(key).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or(default)
 }
 
 pub async fn bump_catalog(pool: &PgPool) -> Result<()> {

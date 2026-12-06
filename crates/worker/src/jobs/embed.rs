@@ -1,10 +1,11 @@
 //! Semantic-search embedding job, model-change invalidation and query-embedding cache pruning.
 
 use anyhow::Result;
+use boothdex_core::jobs::{JobKind, int_param};
 use serde_json::Value;
 use sqlx::PgPool;
 
-use super::{Ctx, param};
+use super::Ctx;
 
 /// Hash of the text an item's embedding is made from, over unqualified `items` columns: the embed job takes it when it
 /// reads an item and writes the vector only while it still matches. A macro, so the queries stay static strings.
@@ -62,10 +63,10 @@ pub async fn embed(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
     let (Some(_), Some(key), Some(model)) = (c.base_url.as_ref(), c.api_key.clone(), c.embed_model.clone()) else {
         return Ok("skipped: embeddings model not configured".into());
     };
-    let batch: usize = param(params, "batch", 64usize).clamp(1, 256);
-    let concurrency: usize = param(params, "concurrency", 8usize).clamp(1, 16);
+    let batch = int_param(JobKind::Embed, params, "batch") as usize;
+    let concurrency = int_param(JobKind::Embed, params, "concurrency") as usize;
     // for trial runs
-    let limit: i64 = param(params, "limit", i64::MAX);
+    let limit = int_param(JobKind::Embed, params, "limit");
 
     // validate the destination first; when the model changes, keep old vectors and `embed_state` until the first
     // new-model batch succeeds through the checked client (a hostname refused by PublicOnly then erases nothing)
