@@ -8,3 +8,6 @@ publish.workspace = true
 [dependencies]
 # tokio: ConnectInfo, the peer address the extractor reads
 axum = { version = "0.8", default-features = false, features = ["tokio"] }
+# the resolver trait `PublicOnly` implements; each client that uses it brings its own TLS and protocol features
+reqwest = { version = "0.13", default-features = false }
+tokio = { workspace = true, features = ["net"] }

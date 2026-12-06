@@ -103,7 +103,7 @@ pub async fn enrich(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
     let relinked = relinked.map(|r| format!("{r}; ")).unwrap_or_default();
     // scheduled hourly by default; without a provider there is nothing to do, which isn't a failure
     let cfg = boothdex_core::settings::ai(ctx.pool).await?;
-    let Some(ai) = crate::ai::Ai::from_config(&cfg)? else {
+    let Some(ai) = crate::ai::Ai::from_config(&cfg, ctx.provider)? else {
         return Ok(format!("{relinked}skipped: AI provider not configured"));
     };
     let batch: i64 = param(params, "batch", 200);

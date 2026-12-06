@@ -393,29 +393,9 @@ fn key_follows_url(before: &AiConfig, after: &AiConfig, key_entered: bool) -> Re
     }
 }
 
-/// A base URL as /admin takes it: http(s) with a host, and nothing that would change what the appended endpoint path
-/// (`/models`, `/embeddings`, `/chat/completions`) points at: no query, fragment or credentials.
-fn provider_url(u: &str) -> Option<reqwest::Url> {
-    let url = reqwest::Url::parse(u).ok()?;
-    let plain = url.username().is_empty() && url.password().is_none() && url.query().is_none() && url.fragment().is_none();
-    (u.len() <= 300 && matches!(url.scheme(), "http" | "https") && url.host().is_some() && plain).then_some(url)
-}
-
-/// Whether every address the URL's host resolves to is public, so a base URL entered in /admin cannot aim the API's
-/// and the worker's requests, which carry the key, at this host, its network or a cloud metadata service. AI_BASE_URL
-/// is not checked: whoever sets the environment runs the containers, and may point it at a provider on their network.
-async fn resolves_publicly(u: &str) -> bool {
-    let Some(url) = provider_url(u) else { return false };
-    let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else { return false };
-    // an IPv6 host comes bracketed; lookup_host takes an address literal as it is, without asking DNS
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    let addrs: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host, port)).await.map(Iterator::collect).unwrap_or_default();
-    !addrs.is_empty() && addrs.iter().all(|a| boothdex_limit::is_public(a.ip()))
-}
-
 /// `env` is injected for testability, as in `settings::resolve`.
 async fn save_ai(s: &AppState, b: AiSettings, env: impl Fn(&str) -> Option<String>) -> Result<AiConfig, ApiError> {
-    let url_ok = b.base_url.as_deref().is_none_or(|u| provider_url(u.trim()).is_some());
+    let url_ok = b.base_url.as_deref().is_none_or(|u| boothdex_core::provider::base_url(u.trim()).is_some());
     let effort = b.reasoning_effort.as_deref().map(settings::reasoning_effort);
     let storable = [&b.base_url, &b.model, &b.embed_model, &b.api_key].iter().all(|f| f.as_deref().is_none_or(crate::error::storable));
     if !url_ok || !storable || [&b.model, &b.embed_model].iter().any(|m| m.as_deref().is_some_and(|m| m.len() > 100)) || b.api_key.as_deref().is_some_and(|k| k.len() > 500) || effort == Some(None) {
@@ -428,8 +408,9 @@ async fn save_ai(s: &AppState, b: AiSettings, env: impl Fn(&str) -> Option<Strin
     // The form shows that field read-only and sends the environment's value, so the save goes on without it.
     if let Some(u) = b.base_url.filter(|_| !before.base_url_from_env) {
         let u = u.trim().trim_end_matches('/');
-        // only a new address is resolved: the form sends the saved one back with every save
-        if s.ai_url_must_be_public && before.base_url.as_deref() != Some(u) && !resolves_publicly(u).await {
+        // only a new address is resolved: the form sends the saved one back with every save. Requests check the
+        // address again on every connection (`Provider::destination`).
+        if before.base_url.as_deref() != Some(u) && !s.provider.admits(u).await {
             return Err(Refusal::BadAiSettings.into());
         }
         v["base_url"] = json!(u);
@@ -505,17 +486,18 @@ pub async fn queue_localize_if_needed(pool: &PgPool, c: &AiConfig) -> Result<(),
 async fn test_ai(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
     require_admin(&s, &headers).await?;
     let c = settings::ai(&s.pool).await?;
-    let (Some(base), Some(key)) = (c.base_url.as_deref(), c.api_key.as_deref()) else {
+    let (Some(_), Some(key)) = (c.base_url.as_deref(), c.api_key.as_deref()) else {
         return Err(Refusal::AiNotConfigured.into());
     };
-    let res = s.http.get(format!("{base}/models")).bearer_auth(key).timeout(Duration::from_secs(10)).send().await;
+    let dest = s.provider.destination(&c).map_err(|e| Refusal::ProviderFailed.with(format!("{e}")))?;
+    let res = dest.get(&["models"]).bearer_auth(key).timeout(Duration::from_secs(10)).send().await;
     match res {
         Ok(r) if r.status().is_success() => {
             let body: Value = r.json().await.unwrap_or(Value::Null);
             let models: Vec<&str> = body["data"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str()).take(50).collect();
             let model = c.model.as_deref().unwrap_or_default();
             let embed_error = match c.embed_model.as_deref() {
-                Some(m) => boothdex_core::embed::embed(&s.http, base, key, m, &["test".into()], 1).await.err().map(|e| format!("{e:#}")),
+                Some(m) => boothdex_core::embed::embed(&dest, key, m, &["test".into()], 1).await.err().map(|e| format!("{e:#}")),
                 None => None,
             };
             Ok(Json(json!({ "ok": true, "models": models, "model_found": model.is_empty() || models.is_empty() || models.contains(&model), "embed_error": embed_error }))

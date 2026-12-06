@@ -1,5 +1,5 @@
-//! Client IP extraction, the public-address check for outbound requests, and in-memory token-bucket rate limiting,
-//! shared by the API and imgproxy.
+//! Client IP extraction, the public-address check and resolver for outbound requests, and in-memory token-bucket rate
+//! limiting, shared by the API, the worker and imgproxy.
 
 use std::collections::HashMap;
 use std::convert::Infallible;
@@ -9,6 +9,9 @@ use std::time::Instant;
 
 use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::{HeaderMap, request::Parts};
+
+mod public_dns;
+pub use public_dns::{Lookup, NoPublicAddress, PublicOnly, all_public, keep_public};
 
 /// Published Cloudflare edge ranges (https://www.cloudflare.com/ips-v4, /ips-v6).
 /// shortcut: static list; refresh if Cloudflare announces new edge prefixes.

@@ -433,10 +433,12 @@ name = "boothdex-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "boothdex-limit",
  "chrono",
  "percent-encoding",
  "pgvector",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "sqlx",
@@ -448,6 +450,8 @@ name = "boothdex-limit"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "reqwest",
+ "tokio",
 ]
 
 [[package]]

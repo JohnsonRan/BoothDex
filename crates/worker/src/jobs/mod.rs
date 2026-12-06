@@ -12,6 +12,8 @@ mod localize_extra_tests;
 #[cfg(test)]
 mod localize_tests;
 #[cfg(test)]
+mod provider_tests;
+#[cfg(test)]
 mod tests;
 
 use std::time::{Duration, Instant};
@@ -22,10 +24,13 @@ use sqlx::PgPool;
 
 use crate::booth::Booth;
 use boothdex_core::jobs::JobKind;
+use boothdex_core::provider::Provider;
 
 pub struct Ctx<'a> {
     pub pool: &'a PgPool,
     pub booth: &'a Booth,
+    /// the AI provider's clients (`Ai::from_config`, the embed job)
+    pub provider: &'a Provider,
     pub id: i64,
     /// set by a job with work left over: the daemon queues the same kind again once this run has succeeded
     /// (not from inside the job, where the one-live-job-per-kind index would refuse it)
@@ -34,8 +39,8 @@ pub struct Ctx<'a> {
 }
 
 impl<'a> Ctx<'a> {
-    pub fn new(pool: &'a PgPool, booth: &'a Booth, id: i64) -> Self {
-        Self { pool, booth, id, again: false, last_write: None }
+    pub fn new(pool: &'a PgPool, booth: &'a Booth, provider: &'a Provider, id: i64) -> Self {
+        Self { pool, booth, provider, id, again: false, last_write: None }
     }
 
     /// Records progress (throttled to one write per 2 s unless `force`); returns false once cancel was requested.

@@ -26,7 +26,7 @@ const TAG_MAX_FAILURES: i32 = 3;
 /// instead of holding the AI lane, which enrichment shares, for hours.
 pub async fn localize(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
     // scheduled daily; without a provider there is nothing to do, which isn't a failure
-    let Some(ai) = crate::ai::Ai::from_config(&boothdex_core::settings::ai(ctx.pool).await?)? else {
+    let Some(ai) = crate::ai::Ai::from_config(&boothdex_core::settings::ai(ctx.pool).await?, ctx.provider)? else {
         return Ok("skipped: AI provider not configured".into());
     };
     let force: bool = param(params, "force", false);

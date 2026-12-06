@@ -85,7 +85,8 @@ async fn localize_stops_when_the_provider_refuses_a_tag_request(pool: PgPool) {
     stand_in_provider(&pool, |_, _| Err((401, "invalid api key".into()))).await;
     let job: i64 = sqlx::query_scalar("insert into jobs (kind, status, started_at) values ('localize', 'running', now()) returning id").fetch_one(&pool).await.unwrap();
     let booth = Booth::new().unwrap();
-    let err = localize(&mut Ctx::new(&pool, &booth, job), &json!({})).await.unwrap_err();
+    let provider = crate::loopback_provider();
+    let err = localize(&mut Ctx::new(&pool, &booth, &provider, job), &json!({})).await.unwrap_err();
     assert!(err.downcast_ref::<crate::ai::ProviderError>().is_some_and(|e| e.0.contains("401")), "{err:#}");
     let (rows, failures): (i64, i64) = sqlx::query_as("select (select count(*) from booth_tag_translations), (select count(*) from booth_tag_failures)").fetch_one(&pool).await.unwrap();
     assert_eq!((rows, failures), (0, 0));

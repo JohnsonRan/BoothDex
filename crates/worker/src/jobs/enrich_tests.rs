@@ -24,11 +24,7 @@ async fn enrich_stand_in(pool: &PgPool, answer: impl Fn(&Value) -> String + Send
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base_url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    sqlx::query("insert into app_settings (key, value) values ('ai', $1)")
-        .bind(json!({"base_url": base_url, "model": "stand-in", "api_key": "test"}))
-        .execute(pool)
-        .await
-        .unwrap();
+    sqlx::query("insert into app_settings (key, value) values ('ai', $1)").bind(json!({"base_url": base_url, "model": "stand-in", "api_key": "test"})).execute(pool).await.unwrap();
     requests
 }
 
@@ -75,7 +71,8 @@ async fn enrich_names_the_listings_avatars_and_keeps_them_in_titles(pool: PgPool
     let job: i64 = sqlx::query_scalar("insert into jobs (kind, status, started_at) values ('enrich', 'running', now()) returning id").fetch_one(&pool).await.unwrap();
     crate::relink::record_current(&pool).await;
     let booth = Booth::new().unwrap();
-    assert_eq!(enrich(&mut Ctx::new(&pool, &booth, job), &json!({})).await.unwrap(), "1 enriched, 0 failed of 1");
+    let provider = crate::loopback_provider();
+    assert_eq!(enrich(&mut Ctx::new(&pool, &booth, &provider, job), &json!({})).await.unwrap(), "1 enriched, 0 failed of 1");
 
     let requests = requests.lock().unwrap().clone();
     assert_eq!(requests.len(), 1);
@@ -127,7 +124,8 @@ async fn enrich_corrects_failing_titles_once_and_writes_only_those_that_pass(poo
     let job: i64 = sqlx::query_scalar("insert into jobs (kind, status, started_at) values ('enrich', 'running', now()) returning id").fetch_one(&pool).await.unwrap();
     crate::relink::record_current(&pool).await;
     let booth = Booth::new().unwrap();
-    assert_eq!(enrich(&mut Ctx::new(&pool, &booth, job), &json!({"concurrency": 1})).await.unwrap(), "3 enriched, 0 failed of 3");
+    let provider = crate::loopback_provider();
+    assert_eq!(enrich(&mut Ctx::new(&pool, &booth, &provider, job), &json!({"concurrency": 1})).await.unwrap(), "3 enriched, 0 failed of 3");
 
     let requests = requests.lock().unwrap().clone();
     assert_eq!(requests.len(), 6);
@@ -155,12 +153,13 @@ async fn enrich_links_items_to_added_avatar_names_before_any_ai_request(pool: Pg
     sqlx::query("insert into items (id, title, author_name, author_uri, is_adult, status, scraped_at, needs_enrichment) values (1, '【ぬぺぽ対応】服', 's', 'u', false, 'ok', now(), true), (2, 'nothing', 's', 'u', false, 'ok', now(), true)")
         .execute(&pool).await.unwrap();
     let booth = Booth::new().unwrap();
+    let provider = crate::loopback_provider();
     let enrich_job = |params: Value| {
-        let (pool, booth) = (&pool, &booth);
+        let (pool, booth, provider) = (&pool, &booth, &provider);
         async move {
             sqlx::query("update jobs set status = 'succeeded' where status = 'running'").execute(pool).await.unwrap();
             let id: i64 = sqlx::query_scalar("insert into jobs (kind, status, started_at) values ('enrich', 'running', now()) returning id").fetch_one(pool).await.unwrap();
-            enrich(&mut Ctx::new(pool, booth, id), &params).await.unwrap()
+            enrich(&mut Ctx::new(pool, booth, provider, id), &params).await.unwrap()
         }
     };
     let linked = || async { sqlx::query_as::<_, (i64, String)>("select item_id, avatar_slug from item_avatars order by 1").fetch_all(&pool).await.unwrap() };
@@ -175,7 +174,7 @@ async fn enrich_links_items_to_added_avatar_names_before_any_ai_request(pool: Pg
     sqlx::query("update avatars set aliases = aliases || '{ぬぺ}' where slug = 'shinano'").execute(&pool).await.unwrap();
     sqlx::query("update jobs set status = 'succeeded' where status = 'running'").execute(&pool).await.unwrap();
     let id: i64 = sqlx::query_scalar("insert into jobs (kind, status, started_at) values ('enrich', 'cancelling', now()) returning id").fetch_one(&pool).await.unwrap();
-    assert_eq!(enrich(&mut Ctx::new(&pool, &booth, id), &json!({})).await.unwrap(), "cancelled while linking avatars, 1 links added");
+    assert_eq!(enrich(&mut Ctx::new(&pool, &booth, &provider, id), &json!({})).await.unwrap(), "cancelled while linking avatars, 1 links added");
 }
 
 #[sqlx::test(migrations = "../core/migrations")]
@@ -190,7 +189,8 @@ async fn enrich_links_an_alias_without_holding_it_in_titles(pool: PgPool) {
         .execute(&pool).await.unwrap();
     let job: i64 = sqlx::query_scalar("insert into jobs (kind, status, started_at) values ('enrich', 'running', now()) returning id").fetch_one(&pool).await.unwrap();
     let booth = Booth::new().unwrap();
-    assert_eq!(enrich(&mut Ctx::new(&pool, &booth, job), &json!({})).await.unwrap(), "1 enriched, 0 failed of 1");
+    let provider = crate::loopback_provider();
+    assert_eq!(enrich(&mut Ctx::new(&pool, &booth, &provider, job), &json!({})).await.unwrap(), "1 enriched, 0 failed of 1");
     assert_eq!(requests.lock().unwrap().len(), 1);
     let (translations, avatars): (Value, Vec<String>) =
         sqlx::query_as("select translations, array(select avatar_slug from item_avatars where item_id = 1) from items where id = 1").fetch_one(&pool).await.unwrap();
@@ -215,8 +215,8 @@ async fn enrich_links_items_to_the_names_migration_0032_added(pool: PgPool) {
     )
     .execute(&pool).await.unwrap();
     let job: i64 = sqlx::query_scalar("insert into jobs (kind, status, started_at) values ('enrich', 'running', now()) returning id").fetch_one(&pool).await.unwrap();
-    let booth = Booth::new().unwrap();
-    assert_eq!(enrich(&mut Ctx::new(&pool, &booth, job), &json!({})).await.unwrap(), "2 avatar links added; skipped: AI provider not configured");
+    let (booth, provider) = (Booth::new().unwrap(), crate::loopback_provider());
+    assert_eq!(enrich(&mut Ctx::new(&pool, &booth, &provider, job), &json!({})).await.unwrap(), "2 avatar links added; skipped: AI provider not configured");
     let linked: Vec<(i64, String)> = sqlx::query_as("select item_id, avatar_slug from item_avatars order by 1").fetch_all(&pool).await.unwrap();
     assert_eq!(linked, [(1, "hakka".to_owned()), (2, "kumaly".to_owned())]);
     let pending: bool = sqlx::query_scalar(
@@ -263,7 +263,7 @@ async fn enrich_keeps_first_reply_passing_zh_and_never_promotes_failing_zh(pool:
     .execute(&pool).await.unwrap();
     let job: i64 = sqlx::query_scalar("insert into jobs (kind, status, started_at) values ('enrich', 'running', now()) returning id").fetch_one(&pool).await.unwrap();
     crate::relink::record_current(&pool).await;
-    assert_eq!(enrich(&mut Ctx::new(&pool, &Booth::new().unwrap(), job), &json!({"concurrency": 1})).await.unwrap(), "3 enriched, 0 failed of 3");
+    assert_eq!(enrich(&mut Ctx::new(&pool, &Booth::new().unwrap(), &crate::loopback_provider(), job), &json!({"concurrency": 1})).await.unwrap(), "3 enriched, 0 failed of 3");
     assert_eq!(requests.lock().unwrap().len(), 6);
     let zh = |id: i64| sqlx::query_scalar::<_, Value>("select translations->'zh' from items where id = $1").bind(id).fetch_one(&pool);
     assert_eq!(zh(1).await.unwrap(), json!({"title": "【マヌカ対応】荷叶边连衣裙"}));

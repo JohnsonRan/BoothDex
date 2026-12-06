@@ -5,6 +5,10 @@ version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# `Provider::loopback` and `Provider::with_lookup` for the api's and the worker's tests; a release build leaves it off
+test-util = []
+
 [dependencies]
 chrono.workspace = true
 serde.workspace = true
@@ -12,6 +16,12 @@ serde_json.workspace = true
 pgvector.workspace = true
 sqlx.workspace = true
 anyhow.workspace = true
+boothdex-limit.workspace = true
 percent-encoding = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "gzip", "json", "http2", "charset"] }
 tokio = { workspace = true, features = ["time"] }
+
+[dev-dependencies]
+# reqwest is built with `rustls-no-provider`: the tests install ring before they build a client
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+tokio = { workspace = true, features = ["io-util", "net", "time"] }

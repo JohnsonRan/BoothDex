@@ -13,12 +13,12 @@ pub use prompts::*;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
+use boothdex_core::provider::{Destination, Provider};
 use boothdex_core::settings::AiConfig;
 use serde_json::{Value, json};
 
 pub struct Ai {
-    http: reqwest::Client,
-    base_url: String,
+    dest: Destination,
     model: String,
     api_key: String,
     reasoning_effort: &'static str,
@@ -36,19 +36,13 @@ impl std::fmt::Display for ProviderError {
 
 impl std::error::Error for ProviderError {}
 
-/// The client for requests to the AI provider. The API checks that a base URL entered in /admin resolves to public
-/// addresses only, so this client follows no redirect, which would send the request on to an address nobody checked,
-/// and uses no proxy, which would resolve the host itself.
-pub(crate) fn provider_http() -> reqwest::Result<reqwest::Client> {
-    reqwest::Client::builder().timeout(Duration::from_secs(120)).redirect(reqwest::redirect::Policy::none()).no_proxy().build()
-}
-
 impl Ai {
-    /// `None` when the provider isn't configured (base URL, model and key are all needed).
-    pub fn from_config(c: &AiConfig) -> Result<Option<Self>> {
-        let (Some(base_url), Some(model), Some(api_key)) = (c.base_url.clone(), c.model.clone(), c.api_key.clone()) else { return Ok(None) };
-        let http = provider_http()?;
-        Ok(Some(Self { http, base_url, model, api_key, reasoning_effort: c.reasoning_effort }))
+    /// `None` when the provider isn't configured (base URL, model and key are all needed); an error when `provider`
+    /// does not allow its base URL.
+    pub fn from_config(c: &AiConfig, provider: &Provider) -> Result<Option<Self>> {
+        let (Some(_), Some(model), Some(api_key)) = (c.base_url.as_ref(), c.model.clone(), c.api_key.clone()) else { return Ok(None) };
+        let dest = provider.destination(c)?;
+        Ok(Some(Self { dest, model, api_key, reasoning_effort: c.reasoning_effort }))
     }
 
     pub(crate) fn body(&self, messages: Value, response_format: Value) -> Value {
@@ -100,7 +94,7 @@ impl Ai {
     /// Sends one request; retries 429/5xx with backoff. The inner `Err` is a request the provider refused outright.
     async fn send(&self, body: &Value) -> Result<std::result::Result<Value, Refusal>> {
         for attempt in 0..5u32 {
-            let res = self.http.post(format!("{}/chat/completions", self.base_url)).bearer_auth(&self.api_key).json(body).send().await;
+            let res = self.dest.post(&["chat", "completions"]).bearer_auth(&self.api_key).json(body).send().await;
             match res {
                 Ok(r) if r.status().is_success() => {
                     let v: Value = r.json().await?;
@@ -122,7 +116,8 @@ impl Ai {
                     eprintln!("ai request: {e}");
                     tokio::time::sleep(Duration::from_secs(2u64.pow(attempt + 1))).await;
                 }
-                Err(e) => return Err(ProviderError(format!("provider unreachable: {e}")).into()),
+                // the cause chain says why, such as an address `Provider` refused
+                Err(e) => return Err(ProviderError(format!("provider unreachable: {:#}", anyhow::Error::from(e))).into()),
             }
         }
         Err(ProviderError("provider kept failing (rate limit or server errors)".into()).into())

@@ -7,27 +7,41 @@ use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 pub use pgvector::HalfVector;
 
+use crate::provider::Destination;
+
 /// Matches `items.embedding halfvec(1024)`. Requested with `dimensions`; models that can't shorten their output fail.
 pub const DIMS: usize = 1024;
 
 /// Qwen3-Embedding style instruction; only queries get it, documents are embedded as they are.
 pub const QUERY_PREFIX: &str = "Instruct: Given a search query for VRChat avatar assets sold on BOOTH, retrieve matching product listings\nQuery: ";
 
+fn refused_address(e: &reqwest::Error) -> bool {
+    let mut cur: Option<&(dyn std::error::Error + 'static)> = Some(e);
+    while let Some(err) = cur {
+        if err.is::<boothdex_limit::NoPublicAddress>() {
+            return true;
+        }
+        cur = err.source();
+    }
+    false
+}
+
 /// One request for several inputs; `attempts` > 1 retries 429/5xx and network errors with backoff.
-pub async fn embed(http: &reqwest::Client, base_url: &str, api_key: &str, model: &str, inputs: &[String], attempts: u32) -> Result<Vec<Vec<f32>>> {
+pub async fn embed(dest: &Destination, api_key: &str, model: &str, inputs: &[String], attempts: u32) -> Result<Vec<Vec<f32>>> {
     let body = json!({ "model": model, "input": inputs, "dimensions": DIMS, "encoding_format": "float" });
     let mut last = String::new();
     for attempt in 0..attempts.max(1) {
         if attempt > 0 {
             tokio::time::sleep(Duration::from_secs(2u64.pow(attempt))).await;
         }
-        match http.post(format!("{base_url}/embeddings")).bearer_auth(api_key).json(&body).send().await {
+        match dest.post(&["embeddings"]).bearer_auth(api_key).json(&body).send().await {
             Ok(r) if r.status().is_success() => return parse(&r.json().await?, inputs.len()),
             Ok(r) if r.status() == 429 || r.status().is_server_error() => last = format!("provider answered {}", r.status()),
             Ok(r) => {
                 let status = r.status();
                 bail!("provider answered {status}: {}", r.text().await.unwrap_or_default().chars().take(300).collect::<String>());
             }
+            Err(e) if refused_address(&e) => bail!("provider unreachable: {:#}", anyhow::Error::from(e)),
             Err(e) => last = format!("provider unreachable: {:#}", anyhow::Error::from(e)),
         }
     }
@@ -120,5 +134,25 @@ mod tests {
         assert!(t.starts_with("Short Hair\nhair, VRChat\na b a b"));
         assert!(t.chars().count() < 1600);
         assert_eq!(document_text("髪", Some("Hair"), &[], ""), "髪\nHair");
+    }
+
+    #[tokio::test]
+    async fn embed_fails_fast_when_dns_refuses_every_address() {
+        use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let lookups = Arc::new(AtomicUsize::new(0));
+        let counted = lookups.clone();
+        let lookup: crate::provider::Lookup = Arc::new(move |_| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Ok(vec![std::net::IpAddr::from([127, 0, 0, 1])]) })
+        });
+        let cfg = crate::settings::resolve(&json!({ "base_url": "http://rebind.test/v1" }), |_| None);
+        let dest = crate::provider::Provider::with_lookup(None, lookup).unwrap().destination(&cfg).unwrap();
+        let err = tokio::time::timeout(Duration::from_secs(1), embed(&dest, "k", "m", &["q".into()], 4))
+            .await
+            .expect("must not sleep for retry backoff")
+            .unwrap_err();
+        assert!(format!("{err:#}").contains("resolves to no public address"), "{err:#}");
+        assert_eq!(lookups.load(Ordering::SeqCst), 1);
     }
 }

@@ -85,7 +85,8 @@ pub(super) async fn localize_job(pool: &PgPool, params: Value) -> String {
     crate::install_tls();
     let job: i64 = sqlx::query_scalar("insert into jobs (kind, status, started_at) values ('localize', 'running', now()) returning id").fetch_one(pool).await.unwrap();
     let booth = Booth::new().unwrap();
-    let mut ctx = Ctx::new(pool, &booth, job);
+    let provider = crate::loopback_provider();
+    let mut ctx = Ctx::new(pool, &booth, &provider, job);
     let summary = localize(&mut ctx, &params).await.unwrap();
     sqlx::query("update jobs set status = 'succeeded' where id = $1").bind(job).execute(pool).await.unwrap();
     summary
