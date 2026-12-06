@@ -96,8 +96,18 @@ fn values_are_trimmed_and_empty_ones_left_out() {
 }
 
 #[test]
+fn an_empty_first_value_reads_as_the_default() {
+    let q = Query::parse("semantic=&semantic=false&sort=+&sort=price&page=&page=3&tag=&tag=a");
+    assert!(q.flag("semantic", true));
+    assert!(q.sort().is_none());
+    assert_eq!(q.paging(), (1, 20));
+    assert_eq!(q.list("tag"), ["a"]);
+    assert_eq!(Query::parse(&format!("avatar=&{}", repeated("avatar", 51))).list("avatar").len(), 50);
+}
+
+#[test]
 fn a_list_keeps_its_first_values_up_to_its_cap() {
-    for (name, cap) in [("tag", 10), ("shop", 10), ("feature", 10), ("avatar", 50), ("id", 100), ("without", 8)] {
+    for (name, cap) in [("tag", 10), ("shop", 10), ("feature", 10), ("avatar", 50), ("id", 100), ("without", 9)] {
         assert_eq!(Query::parse(&repeated(name, cap)).list(name).len(), cap, "{name}");
         let over = Query::parse(&repeated(name, cap + 1));
         assert_eq!(over.list(name), values(cap).collect::<Vec<_>>(), "{name}");
@@ -111,8 +121,10 @@ fn a_list_keeps_its_first_values_up_to_its_cap() {
 fn without_reads_groups_in_order_and_only_filter_names() {
     let q = Query::parse("category=a&without=category&without=price_min,price_max&without=q,page,nonsense&without=feature");
     assert_eq!(q.without_groups(), [vec!["category"], vec!["price_min", "price_max"], vec![], vec!["feature"]]);
-    assert_eq!(Query::parse(&repeated("without", 12)).without_groups().len(), 8);
+    assert_eq!(Query::parse(&repeated("without", 12)).without_groups().len(), 9);
     assert!(Query::parse("q=category").without_groups().is_empty());
+    assert_eq!(Query::parse("kind=avatar&without=kind").without_groups(), [vec!["kind"]]);
+    assert!(matches!(Query::parse("kind=avatar").without(&["kind"]).filters().view, View::Items));
     let q = Query::parse("q=a&price_min=5&category=x&price_max=9&category=y");
     assert_eq!(q.without(&["price_min", "price_max"]), Query::parse("q=a&category=x&category=y"));
 }

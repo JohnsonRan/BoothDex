@@ -14,7 +14,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { preloadSignIn, useAccount } from "@/components/account/session";
 import {
-  CLAUSE_CLEAR,
+  WIDER_CLEAR,
   type Wider,
 } from "@/components/catalog/filter/clause-text";
 import {
@@ -132,7 +132,7 @@ export function EmptyResults({
                       tooltip={label}
                       icon={<Icon icon="close" />}
                       endContent={<Badge label={n} />}
-                      onClick={() => apply(CLAUSE_CLEAR[key])}
+                      onClick={() => apply(WIDER_CLEAR[key])}
                     >
                       {label}
                     </Button>

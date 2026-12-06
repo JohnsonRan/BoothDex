@@ -9,12 +9,13 @@ use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use super::spec_tests::{check, operations, query_parameters};
+use super::spec_tests::{check, check_request, operations, query_parameters, takes_body};
 use crate::AppState;
 
-/// A body each operation's own check reads, so a request without a session reaches it.
-fn body(method: &Method, path: &str) -> Value {
-    match (method.as_str(), path) {
+/// A body each operation's own check reads, so a request without a session reaches it; none for an operation the
+/// spec lists no `requestBody` for.
+fn body(method: &Method, path: &str) -> Option<Value> {
+    let body = match (method.as_str(), path) {
         ("DELETE", "/me") => json!({ "password": "x" }),
         ("PUT", "/me/password") => json!({ "current": "x", "new": "0123456789" }),
         ("PUT", "/me/avatars") => json!({ "slugs": [] }),
@@ -22,7 +23,8 @@ fn body(method: &Method, path: &str) -> Value {
         ("POST", "/me/saved-searches") => json!({ "name": "n", "query": "" }),
         ("PATCH", "/me/saved-searches/{id}") => json!({ "name": "n" }),
         _ => json!({}),
-    }
+    };
+    takes_body(method, path).then_some(body)
 }
 
 /// Names the query parameters the handler read (`Query::list`) in `x-read`.
@@ -48,11 +50,14 @@ async fn send(base: &str, method: Method, path: &str, headers: &[(&str, &str)], 
     for (name, value) in headers {
         request = request.header(*name, *value);
     }
-    if let Some(body) = body {
-        request = request.json(&body);
+    if let Some(body) = &body {
+        request = request.json(body);
     }
     let r = request.send().await.unwrap();
     let (status, media) = (r.status(), r.headers().get("content-type").map(|m| m.to_str().unwrap().to_owned()));
+    if let (Some(body), true) = (&body, base.ends_with("/api/v1")) {
+        check_request(&method, path, status, "application/json", &body.to_string());
+    }
     let read = r.headers().get("x-read").map_or("", |r| r.to_str().unwrap()).split(',').filter(|n| !n.is_empty()).map(str::to_owned).collect();
     let text = r.text().await.unwrap();
     if base.ends_with("/api/v1") {
@@ -72,7 +77,7 @@ async fn every_operation_of_the_spec_is_routed_and_reads_its_parameters(pool: Pg
         let mut misread = Vec::new();
         for (method, path, _) in operations() {
             let concrete = path.replace("{id}", "1");
-            let (status, answer, read) = send(&base, method.clone(), &concrete, &[("cookie", "session=tok-a")], Some(body(&method, &path))).await;
+            let (status, answer, read) = send(&base, method.clone(), &concrete, &[("cookie", "session=tok-a")], body(&method, &path)).await;
             assert!(!["not_found", "method_not_allowed"].contains(&answer["code"].as_str().unwrap_or_default()), "{method} {path}: {status} {answer}");
             let listed = query_parameters(&method, &path);
             misread.extend(read.difference(&listed).map(|name| format!("{method} {path} reads `{name}`, which the spec does not list")));
@@ -132,7 +137,7 @@ async fn every_account_operation_needs_a_session(pool: PgPool) {
         let secured: Vec<_> = operations().into_iter().filter(|(_, _, secured)| *secured).collect();
         assert!(secured.len() >= 20, "read {} operations", secured.len());
         for (method, path, _) in secured {
-            let (status, answer, _) = send(&base, method.clone(), &path.replace("{id}", "1"), &[], Some(body(&method, &path))).await;
+            let (status, answer, _) = send(&base, method.clone(), &path.replace("{id}", "1"), &[], body(&method, &path)).await;
             assert_eq!((status, answer["code"].as_str()), (StatusCode::UNAUTHORIZED, Some("sign_in_required")), "{method} {path}");
         }
     })

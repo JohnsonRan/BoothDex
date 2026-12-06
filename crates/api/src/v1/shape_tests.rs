@@ -33,17 +33,21 @@ impl Site {
         Self { base, http: reqwest::Client::new(), session: Default::default() }
     }
 
-    /// The answer to `method` `path`, which must be one the spec gives (spec_tests.rs, `check`).
+    /// The answer to `method` `path`, which must be one the spec gives, as must a body it accepted (spec_tests.rs,
+    /// `check` and `check_request`).
     pub(super) async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> Answer {
         let mut request = self.http.request(method.clone(), format!("{}{path}", self.base));
         if let Some(cookie) = self.session.lock().unwrap().clone() {
             request = request.header("cookie", cookie);
         }
-        if let Some(body) = body {
-            request = request.json(&body);
+        if let Some(body) = &body {
+            request = request.json(body);
         }
         let r = request.send().await.unwrap();
         let (status, headers) = (r.status(), r.headers().clone());
+        if let Some(body) = &body {
+            super::spec_tests::check_request(&method, path, status, "application/json", &body.to_string());
+        }
         if let Some(cookie) = headers.get("set-cookie").and_then(|c| c.to_str().unwrap().strip_prefix("session=")) {
             let token = cookie.split(';').next().unwrap();
             *self.session.lock().unwrap() = (!token.is_empty()).then(|| format!("session={token}"));
@@ -115,6 +119,8 @@ async fn the_catalogue_answers_in_the_specs_shapes(pool: PgPool) {
         let facets = site.get("/items/facets?category=none&without=category&without=free").await;
         assert_eq!(keys(&facets.body), ["booth_categories", "categories", "features", "wider_counts"]);
         assert_eq!(facets.body["wider_counts"], json!([3, 0]));
+        // without `kind` the search counts the items view, which leaves the avatar bodies out
+        assert_eq!(site.get("/items/facets?kind=avatar&without=kind").await.body["wider_counts"], json!([3]));
 
         let batch = site.get("/items/batch?id=2&id=1&id=99").await;
         let ids: Vec<&Value> = batch.body["items"].as_array().unwrap().iter().map(|i| &i["id"]).collect();
@@ -161,6 +167,7 @@ async fn an_account_answers_in_the_specs_shapes(pool: PgPool) {
         let prefs = prefs.header("content-type", "application/merge-patch+json").body(r#"{"ui":"ja"}"#).send().await.unwrap();
         let (status, media) = (prefs.status(), prefs.headers().get("content-type").map(|m| m.to_str().unwrap().to_owned()));
         let prefs = prefs.text().await.unwrap();
+        super::spec_tests::check_request(&Method::PATCH, "/me/preferences", status, "application/merge-patch+json", r#"{"ui":"ja"}"#);
         super::spec_tests::check(&Method::PATCH, "/me/preferences", status, media.as_deref(), &prefs);
         assert_eq!(serde_json::from_str::<Value>(&prefs).unwrap(), json!({ "ui": "ja" }));
 

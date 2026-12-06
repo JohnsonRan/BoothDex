@@ -13,14 +13,14 @@ const MAX_LIST: usize = 10;
 /// `OWNED_MAX`).
 pub(crate) const MAX_AVATARS: usize = 50;
 const MAX_IDS: usize = 100;
-/// One `without` group per clause of the site's filter row.
-const MAX_WITHOUT: usize = 8;
+/// One `without` group per clause of the site's filter row, and one for the avatar-body view.
+const MAX_WITHOUT: usize = 9;
 const MAX_VALUE_CHARS: usize = 100;
 const PER_PAGE: usize = 20;
 
 /// The filter parameters a `without` group may name. The text, the order and the page never change in a wider search,
 /// so its text and meaning-based matches are the original search's.
-const FILTERS: [&str; 19] = [
+const FILTERS: [&str; 20] = [
     "avatar",
     "shop",
     "category",
@@ -40,6 +40,7 @@ const FILTERS: [&str; 19] = [
     "published_before",
     "gender",
     "avatar_support",
+    "kind",
 ];
 
 fn cap(name: &str) -> usize {
@@ -51,7 +52,8 @@ fn cap(name: &str) -> usize {
     }
 }
 
-/// A query's values by name, in the order sent: each trimmed to at most 100 characters, empty ones left out.
+/// A query's values by name, in the order sent: each trimmed to at most 100 characters. Empty values are left out,
+/// except a name's first, so that a single-valued name reads an empty first value as its default.
 #[derive(Default, Debug, PartialEq)]
 pub(crate) struct Query(Vec<(String, Vec<String>)>);
 
@@ -60,11 +62,8 @@ impl Query {
         let mut names: Vec<(String, Vec<String>)> = Vec::new();
         for (name, value) in form_urlencoded::parse(query.as_bytes()) {
             let value: String = value.trim().chars().take(MAX_VALUE_CHARS).collect();
-            if value.is_empty() {
-                continue;
-            }
             match names.iter_mut().find(|(n, _)| *n == name) {
-                Some((_, values)) if values.len() < cap(&name) => values.push(value),
+                Some((_, values)) if !value.is_empty() && kept(values).len() < cap(&name) => values.push(value),
                 Some(_) => {}
                 None => names.push((name.into_owned(), vec![value])),
             }
@@ -73,14 +72,19 @@ impl Query {
     }
 
     /// Every read of a parameter comes through here.
-    pub(crate) fn list(&self, name: &str) -> &[String] {
+    fn values(&self, name: &str) -> &[String] {
         #[cfg(test)]
         let _ = READ.try_with(|read| read.borrow_mut().insert(name.to_owned()));
         self.0.iter().find(|(n, _)| n == name).map_or(&[], |(_, values)| values.as_slice())
     }
 
+    pub(crate) fn list(&self, name: &str) -> &[String] {
+        kept(self.values(name))
+    }
+
+    /// The first value; `None` when it is empty.
     pub(crate) fn get(&self, name: &str) -> Option<&str> {
-        self.list(name).first().map(String::as_str)
+        self.values(name).first().map(String::as_str).filter(|v| !v.is_empty())
     }
 
     pub(crate) fn num<T: std::str::FromStr>(&self, name: &str) -> Option<T> {
@@ -182,7 +186,7 @@ impl Query {
         }
     }
 
-    /// `without`: groups of filter names, `,` between the names of a group, at most 8 groups. A name outside `FILTERS`
+    /// `without`: groups of filter names, `,` between the names of a group, at most 9 groups. A name outside `FILTERS`
     /// is dropped, and its group stays in place so the counts keep the order.
     pub(crate) fn without_groups(&self) -> Vec<Vec<&'static str>> {
         let known = |name: &str| FILTERS.iter().find(|f| **f == name.trim()).copied();
@@ -192,6 +196,14 @@ impl Query {
     /// This query with the parameters in `names` left out.
     pub(crate) fn without(&self, names: &[&str]) -> Self {
         Self(self.0.iter().filter(|(n, _)| !names.contains(&n.as_str())).cloned().collect())
+    }
+}
+
+/// A list's values, without an empty first one.
+fn kept(values: &[String]) -> &[String] {
+    match values {
+        [first, rest @ ..] if first.is_empty() => rest,
+        _ => values,
     }
 }
 

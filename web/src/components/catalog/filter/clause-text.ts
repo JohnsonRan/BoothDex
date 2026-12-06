@@ -148,8 +148,17 @@ export function clauseTexts(
   return out;
 }
 
+/** What the empty state can drop (results.tsx): a clause of the row, or the avatar-body view (`view`). */
+export type WiderKey = ClauseKey | "view";
+
+/** What dropping each sets: a clause's clear, or the items view in place of the avatar bodies. */
+export const WIDER_CLEAR: Record<WiderKey, Partial<Filters>> = {
+  ...CLAUSE_CLEAR,
+  view: { view: "items" },
+};
+
 /** A search one clause wider than the current one: the clause dropped, its text, and how many items it finds. */
-export type Wider = { key: ClauseKey; label: string; count: number };
+export type Wider = { key: WiderKey; label: string; count: number };
 
 const paramNames = (f: Filters) =>
   new Set(
@@ -158,21 +167,26 @@ const paramNames = (f: Filters) =>
       .map((kv) => kv.split("=")[0]),
   );
 
-/** Each set clause the row shows, with the search parameters that clearing it removes: the search's `without=` groups. */
-export function clauseParams(f: Filters): [ClauseKey, string[]][] {
+/** Each set clause the row shows, then the avatar-body view, with the search parameters that dropping it removes:
+ *  the search's `without=` groups. */
+export function clauseParams(f: Filters): [WiderKey, string[]][] {
   const has = paramNames(f);
   // as `clauseTexts`: the category belongs to the items view, the gender to the avatars view
   const hidden: ClauseKey = f.view === "avatars" ? "sc" : "gender";
-  return (Object.keys(CLAUSE_CLEAR) as ClauseKey[]).flatMap((key) => {
-    if (key === hidden) return [];
-    const left = paramNames({ ...f, ...CLAUSE_CLEAR[key] });
+  const keys: WiderKey[] = (Object.keys(CLAUSE_CLEAR) as ClauseKey[]).filter(
+    (key) => key !== hidden,
+  );
+  if (f.view === "avatars") keys.push("view");
+  return keys.flatMap((key) => {
+    const left = paramNames({ ...f, ...WIDER_CLEAR[key] });
     const gone = [...has].filter((name) => !left.has(name));
-    return gone.length ? [[key, gone] as [ClauseKey, string[]]] : [];
+    return gone.length ? [[key, gone] as [WiderKey, string[]]] : [];
   });
 }
 
-/** The row's set clauses with what the search finds without each (`counts`: the answer to `clauseParams`' groups,
- *  in their order), those that find something, the most items first; ties keep the row's order. */
+/** The row's set clauses, and the avatar-body view, with what the search finds without each (`counts`: the answer to
+ *  `clauseParams`' groups, in their order), those that find something, the most items first; ties keep the row's
+ *  order. */
 export function widerSearches(
   f: Filters,
   names: ClauseNames,
@@ -180,7 +194,9 @@ export function widerSearches(
   counts: readonly number[],
 ): Wider[] {
   const byKey = new Map(clauseParams(f).map(([key], i) => [key, counts[i]]));
-  return (Object.entries(clauseTexts(f, names, t)) as [ClauseKey, string][])
+  const labels: Partial<Record<WiderKey, string>> = clauseTexts(f, names, t);
+  if (f.view === "avatars") labels.view = t("view.avatars");
+  return (Object.entries(labels) as [WiderKey, string][])
     .map(([key, label]) => ({ key, label, count: byKey.get(key) ?? 0 }))
     .filter((w) => w.count > 0)
     .sort((a, b) => b.count - a.count);

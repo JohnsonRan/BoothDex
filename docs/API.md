@@ -5,7 +5,7 @@ The public HTTP API of `api`, version 1, reached through `web` under `/api/v1`. 
 ## Conventions
 
 - Paths are under `/api/v1`, on the site's own origin. JSON names are `snake_case`.
-- A list parameter repeats its name: `avatar=shinano&avatar=kipfel`. It keeps its first 10 values; `avatar` keeps 50 and `id` 100. A parameter that takes one value reads its first one, and a value outside its schema reads as its default.
+- A list parameter repeats its name: `avatar=shinano&avatar=kipfel`. It keeps its first 10 values; `avatar` keeps 50 and `id` 100. A parameter that takes one value reads its first one, and a value outside its schema, an empty one included, reads as its default.
 - Paged lists take `page`, from 1, and `per_page`.
 - Every error is `application/problem+json` ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)) with a stable `code`.
 - A request over a rate limit is refused with `429` and `Retry-After`. When a Turnstile check lifts the limit, the problem's `code` is `verification_offered` and `site_key` holds the key for `POST /auth/verification`.
@@ -72,7 +72,7 @@ The searches and their facets, but not the feed, also take these:
 | `expand=false` | Leaves out the BOOTH tags that translate the query (`expanded_with`); the words still match the tag dictionary's words |
 | `typo=false` | Reads no word as a misspelt avatar; a name spelt right still counts |
 | `head` (searches only) | Returns records for the first `head` items of the page only; the paging fields stay those of the whole page |
-| `without` (facets only) | A group of filter names, repeated for each group, at most 8. A search that finds nothing then also returns `wider_counts`: what it finds without each group, in order |
+| `without` (facets only) | A group of filter names, repeated for each group, at most 9. A search that finds nothing then also returns `wider_counts`: what it finds without each group, in order. A group naming `kind` counts the route's own view in place of the avatar bodies |
 
 ## Search response fields
 
