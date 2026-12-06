@@ -72,10 +72,6 @@ fn chrono_now() -> String {
     format!("[{:02}:{:02}:{:02}Z]", (s / 3600) % 24, (s / 60) % 60, s % 60)
 }
 
-pub(crate) fn param<T: serde::de::DeserializeOwned>(p: &Value, key: &str, default: T) -> T {
-    p.get(key).and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or(default)
-}
-
 pub async fn bump_catalog(pool: &PgPool) -> Result<()> {
     link_relisted(pool).await?;
     boothdex_core::bump_catalog_version(pool).await?;

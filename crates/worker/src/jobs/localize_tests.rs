@@ -4,7 +4,6 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 
 use super::Ctx;
-use super::localize::localize;
 use crate::booth::Booth;
 
 /// What the stand-in provider answers a tag request (its body, the asked tags in id order): the reply's content, or
@@ -81,13 +80,14 @@ pub(super) fn by_id(tags: &[String], answers: &[(&str, &str)]) -> String {
     format!("{{{}}}", entries.join(", "))
 }
 
+/// A localize job stored with `params` and run the way the worker runs a claimed job (`jobs::run`).
 pub(super) async fn localize_job(pool: &PgPool, params: Value) -> String {
     crate::install_tls();
-    let job: i64 = sqlx::query_scalar("insert into jobs (kind, status, started_at) values ('localize', 'running', now()) returning id").fetch_one(pool).await.unwrap();
+    let job: i64 = sqlx::query_scalar("insert into jobs (kind, params, status, started_at) values ('localize', $1, 'running', now()) returning id").bind(&params).fetch_one(pool).await.unwrap();
     let booth = Booth::new().unwrap();
     let provider = crate::loopback_provider();
     let mut ctx = Ctx::new(pool, &booth, &provider, job);
-    let summary = localize(&mut ctx, &params).await.unwrap();
+    let summary = super::run(&mut ctx, "localize", &params).await.unwrap();
     sqlx::query("update jobs set status = 'succeeded' where id = $1").bind(job).execute(pool).await.unwrap();
     summary
 }
@@ -131,6 +131,8 @@ async fn localize_gives_missing_tags_a_row_and_keeps_every_row_there(pool: PgPoo
     let version = || async { sqlx::query_scalar::<_, i64>("select version from catalog_meta").fetch_one(&pool).await.unwrap() };
     let before = version().await;
     assert_eq!(localize_job(&pool, json!({"max_tags": 0})).await, "0 names translated to Chinese (0 unique strings); no new tags");
+    // a stored value below the bounds runs at the nearest bound, here none, instead of failing the query
+    assert_eq!(localize_job(&pool, json!({"max_tags": -1})).await, "0 names translated to Chinese (0 unique strings); no new tags");
     assert!(requests.lock().unwrap().is_empty());
     assert_eq!(version().await, before);
     let summary = localize_job(&pool, json!({})).await;

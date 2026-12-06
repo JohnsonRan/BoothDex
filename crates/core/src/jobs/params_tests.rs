@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Bound, JobKind, PARAMS, UNLIMITED, check_params};
+use super::{Bound, JobKind, PARAMS, UNLIMITED, check_params, flag_param, int_param};
 
 fn check(kind: &str, params: Value) -> Result<(), String> {
     check_params(JobKind::parse(kind).unwrap(), &params)
@@ -85,4 +85,38 @@ fn an_unlisted_option_is_refused_without_repeating_its_name() {
         let refused = check(kind, json!({ key: 1 })).unwrap_err();
         assert_eq!(refused, format!("unknown option for {kind}"));
     }
+}
+
+#[test]
+fn a_stored_option_runs_within_its_bounds() {
+    let int = |kind: &str, params: Value, key: &str| int_param(JobKind::parse(kind).unwrap(), &params, key);
+    assert_eq!(int("refresh", json!({}), "batch"), 1_500);
+    assert_eq!(int("refresh", json!({ "batch": 99 }), "batch"), 99);
+    assert_eq!(int("refresh", json!({ "batch": 0 }), "batch"), 1);
+    assert_eq!(int("refresh", json!({ "batch": 99_999 }), "batch"), 5_000);
+    assert_eq!(int("refresh", json!({ "delay_ms": -5 }), "delay_ms"), 300);
+    assert_eq!(int("refresh", serde_json::from_str(r#"{"batch": 18446744073709551615}"#).unwrap(), "batch"), 5_000);
+    for unreadable in [json!("40"), json!(40.0), Value::Null, json!([1]), json!(true)] {
+        assert_eq!(int("embed", json!({ "batch": unreadable }), "batch"), 64, "{unreadable}");
+    }
+    assert_eq!(int("localize", json!({ "max_tags": -1 }), "max_tags"), 0);
+    // sweep walks at most 10,000 pages, whatever is stored
+    for stored in [json!({}), json!({ "max_pages": "x" }), json!({ "max_pages": 4_294_967_295u64 })] {
+        assert_eq!(int("sweep", stored.clone(), "max_pages"), 10_000, "{stored}");
+    }
+    // an omitted limit stays unlimited; a stored one is bounded
+    assert_eq!(int("details", json!({}), "limit"), UNLIMITED);
+    assert_eq!(int("embed", json!({ "limit": 5_000_000 }), "limit"), 1_000_000);
+    assert_eq!(int("details", json!({ "limit": 0 }), "limit"), 0);
+
+    let flag = |kind: &str, params: Value, key: &str| flag_param(JobKind::parse(kind).unwrap(), &params, key);
+    assert!(flag("incremental", json!({ "full": true }), "full"));
+    assert!(!flag("incremental", json!({ "full": "true" }), "full"));
+    assert!(!flag("localize", json!({}), "force"));
+}
+
+#[test]
+#[should_panic(expected = "tag is not a number option of incremental")]
+fn a_job_reading_an_unlisted_option_is_a_mistake() {
+    int_param(JobKind::Incremental, &json!({}), "tag");
 }

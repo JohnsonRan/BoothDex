@@ -101,6 +101,25 @@ pub fn check_params(kind: JobKind, params: &serde_json::Value) -> Result<(), Str
     Ok(())
 }
 
+/// A whole-number option as a job runs with it. Stored options are never rewritten, so a row from before `PARAMS`, or
+/// an `enrich` chain that copies its parent's, can hold anything: the default stands in for an absent or unreadable
+/// value, and the nearest bound for one outside the bounds. Panics on a key the kind does not list, which is a mistake
+/// in the job's code.
+pub fn int_param(kind: JobKind, params: &serde_json::Value, key: &str) -> i64 {
+    let Some(Bound::Int { min, max, default }) = bound(kind, key) else { panic!("{key} is not a number option of {}", kind.as_str()) };
+    // a whole number past i64 is past every bound
+    match params.get(key).and_then(|v| v.as_i64().or_else(|| v.as_u64().map(|_| i64::MAX))) {
+        Some(v) => v.clamp(min, max),
+        None => default,
+    }
+}
+
+/// A flag option as a job runs with it: false unless it is stored as `true`. Panics on a key the kind does not list.
+pub fn flag_param(kind: JobKind, params: &serde_json::Value, key: &str) -> bool {
+    assert_eq!(bound(kind, key), Some(Bound::Flag), "{key} is not a flag of {}", kind.as_str());
+    params.get(key).and_then(serde_json::Value::as_bool).unwrap_or(false)
+}
+
 #[cfg(test)]
 mod params_tests;
 

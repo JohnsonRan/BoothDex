@@ -45,6 +45,7 @@ meanwhile.
 | Home page first load, gzip -9: CSS | 52,000 B | 51,481 B over 3 reads with TopNav view links (`TopNavItem`, `MobileNav` below `lg`) and recent local-sync banner, against 51,463 B on HEAD with the same dump (2026-11-26, local `next start` with the API, load not recorded). Before that: 51,231 B over 3 reads with the no-image state, against 50,880 B with the reduce-motion switch before it (2026-11-15, local `next start` with the API, load not recorded) | `bun run check:size` in `web/` (lab) |
 | Source file size, p90 of this repository (pass bar) | 274 lines | 274 lines: nearest-rank p90 of the 272 tracked `.rs`, `.ts`, `.tsx`, `.mjs`, `.cjs`, `.css`, `.sql`, `.sh` and `.py` files (2026-11-12, `wc -l`) | review |
 | Commit subject length | 72 characters | a setting, not measured | review (no commit hook) |
+| Job options per kind | `PARAMS` in `crates/core/src/jobs.rs`: the options each job kind takes, their bounds and defaults | a setting, not measured; owner defaults 2026-12-06 | `cargo test --workspace -- --include-ignored` (`crates/core/src/jobs/params_tests.rs`, `crates/api/src/admin/jobs_tests.rs`, `crates/worker/tests/once_cli.rs`) |
 
 A test suite that runs past its limit is made faster before tests are added. The budgets for the
 home page are set in `web/tools/size.mjs`, which records each measurement and each owner ruling

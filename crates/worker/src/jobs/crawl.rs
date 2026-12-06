@@ -4,10 +4,14 @@ use std::time::Duration;
 
 use anyhow::Result;
 use boothdex_core::booth::{mark_delisted, store_item};
+use boothdex_core::jobs::{JobKind, flag_param, int_param};
 use serde_json::Value;
 use sqlx::PgPool;
 
-use super::{Ctx, bump_catalog, param};
+use super::{Ctx, bump_catalog};
+
+/// The BOOTH tag whose listing the crawl walks (owner ruling 2026-12-06: no longer an option).
+const TAG: &str = "VRChat";
 
 /// Listing pages show at most 4 images, so a listing gallery never replaces a full one taken from the item page.
 pub(super) const LISTING_IMAGES_UPSERT: &str = "insert into booth_images (item_id, images, complete)
@@ -17,15 +21,15 @@ pub(super) const LISTING_IMAGES_UPSERT: &str = "insert into booth_images (item_i
 /// Newest-first listing walk: stores image links for every item seen, ingests unknown items, stops once caught up.
 /// Bootstrapping an empty catalogue: `{"max_pages": 5000, "full": true}`; resume an interrupted one with `start_page`.
 pub async fn incremental(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
-    let max_pages: u32 = param(params, "max_pages", 40);
-    let start_page: u32 = param(params, "start_page", 1u32).max(1);
-    let full: bool = param(params, "full", false);
-    let tag: String = param(params, "tag", "VRChat".to_owned());
-    let delay = Duration::from_millis(param(params, "delay_ms", 700));
+    let int = |key| int_param(JobKind::Incremental, params, key);
+    // bounded to 1..=10,000, so they fit a u32
+    let (max_pages, start_page) = (int("max_pages") as u32, int("start_page") as u32);
+    let full = flag_param(JobKind::Incremental, params, "full");
+    let delay = Duration::from_millis(int("delay_ms") as u64);
     let (mut new_items, mut revived, mut seen) = (0i64, 0u64, 0i64);
     let mut caught_up = false;
     for page in start_page..=max_pages {
-        let (rows, last) = ctx.booth.listing(&tag, page).await?;
+        let (rows, last) = ctx.booth.listing(TAG, page).await?;
         seen += rows.len() as i64;
         let ids: Vec<i64> = rows.iter().map(|r| r.0).collect();
         let imgs: Vec<String> = rows.iter().map(|r| serde_json::to_string(&r.1).unwrap()).collect();
@@ -90,8 +94,8 @@ async fn fetch_each(ctx: &mut Ctx<'_>, ids: Vec<i64>, delay: Duration, label: &s
 
 /// Items that never got Booth image links (not on the tag listing): fetch item pages.
 pub async fn details(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
-    let delay = Duration::from_millis(param(params, "delay_ms", 500));
-    let limit: i64 = param(params, "limit", i64::MAX);
+    let delay = Duration::from_millis(int_param(JobKind::Details, params, "delay_ms") as u64);
+    let limit = int_param(JobKind::Details, params, "limit");
     let ids = sqlx::query_scalar("select i.id from items i where i.status = 'ok' and not exists (select 1 from booth_images b where b.item_id = i.id) order by i.id desc limit $1")
         .bind(limit)
         .fetch_all(ctx.pool)
@@ -101,8 +105,8 @@ pub async fn details(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
 
 /// Re-check listed items in order of heat x staleness (see the refresh_priority view): prices, likes, tags, delistings.
 pub async fn refresh(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
-    let delay = Duration::from_millis(param(params, "delay_ms", 700));
-    let batch: i64 = param(params, "batch", 1500);
+    let delay = Duration::from_millis(int_param(JobKind::Refresh, params, "delay_ms") as u64);
+    let batch = int_param(JobKind::Refresh, params, "batch");
     let ids = sqlx::query_scalar("select id from refresh_priority order by priority desc limit $1").bind(batch).fetch_all(ctx.pool).await?;
     fetch_each(ctx, ids, delay, "refresh").await
 }
@@ -111,15 +115,15 @@ pub async fn refresh(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
 /// Refreshes listed price, image links and "still on sale" for everything cheaply; items that have
 /// dropped off the listing get one item-page check to confirm whether they were delisted.
 pub async fn sweep(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
-    let tag: String = param(params, "tag", "VRChat".to_owned());
-    let delay = Duration::from_millis(param(params, "delay_ms", 800));
-    let max_confirm: i64 = param(params, "max_confirm", 3000);
+    let int = |key| int_param(JobKind::Sweep, params, key);
+    let delay = Duration::from_millis(int("delay_ms") as u64);
+    let max_confirm = int("max_confirm");
     // for trial runs; a partial walk skips the delisting check, since unseen items prove nothing
-    let max_pages: u32 = param(params, "max_pages", u32::MAX);
+    let max_pages = int("max_pages") as u32;
     let started: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("select now()").fetch_one(ctx.pool).await?;
     let (mut page, mut last, mut seen, mut touched) = (1u32, 1u32, 0u64, 0u64);
     loop {
-        let (html, l) = ctx.booth.listing_html(&tag, page).await?;
+        let (html, l) = ctx.booth.listing_html(TAG, page).await?;
         last = last.max(l);
         let cards = crate::booth::parse_cards(&html);
         if cards.is_empty() {
@@ -145,7 +149,7 @@ pub async fn sweep(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
         }
         SweepWalk::Complete => {}
     }
-    let missing = unseen_by_walk(ctx.pool, started, &tag, max_confirm).await?;
+    let missing = unseen_by_walk(ctx.pool, started, TAG, max_confirm).await?;
     ctx.log(&format!("listing walk done: {seen} seen, {touched} known items updated; confirming {} missing items", missing.len())).await?;
     let confirm = fetch_each(ctx, missing, delay, "sweep confirm").await?;
     bump_catalog(ctx.pool).await?;

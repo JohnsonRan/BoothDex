@@ -1,12 +1,13 @@
 //! AI enrichment job: classification, title translation with one correction round, and avatar linking.
 
 use anyhow::Result;
+use boothdex_core::jobs::{JobKind, flag_param, int_param};
 use serde_json::Value;
 use sqlx::PgPool;
 
 use super::avatar_kit::{AvatarKit, load_avatars};
 use super::embed::queue_embed;
-use super::{Ctx, bump_catalog, param};
+use super::{Ctx, bump_catalog};
 
 pub(super) const ENRICH_ITEMS_SELECT: &str = "select id, title, bio, booth_category, price_jpy, booth_tags, variations, translations
          from items where needs_enrichment and status = 'ok' and enrich_failures < $2 order by id desc limit $1";
@@ -97,7 +98,7 @@ pub async fn enrich(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
         None => None,
     };
     // queued at startup while the enrich schedule is off (relink::queue): no AI request
-    if param(params, "relink_only", false) {
+    if flag_param(JobKind::Enrich, params, "relink_only") {
         return Ok(relinked.unwrap_or_else(|| "no avatar names added".into()));
     }
     let relinked = relinked.map(|r| format!("{r}; ")).unwrap_or_default();
@@ -106,8 +107,8 @@ pub async fn enrich(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
     let Some(ai) = crate::ai::Ai::from_config(&cfg, ctx.provider)? else {
         return Ok(format!("{relinked}skipped: AI provider not configured"));
     };
-    let batch: i64 = param(params, "batch", 200);
-    let concurrency: usize = param(params, "concurrency", 4usize).clamp(1, 16);
+    let batch = int_param(JobKind::Enrich, params, "batch");
+    let concurrency = int_param(JobKind::Enrich, params, "concurrency") as usize;
 
     let kit = enrich_kit(ctx.pool).await?;
     let items: Vec<crate::ai::EnrichItem> = sqlx::query_as(ENRICH_ITEMS_SELECT).bind(batch).bind(boothdex_core::ENRICH_ATTEMPTS).fetch_all(ctx.pool).await?;
