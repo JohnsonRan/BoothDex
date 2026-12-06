@@ -21,13 +21,14 @@ pub fn admin_names() -> Option<Vec<String>> {
     parse_admin_names(std::env::var("ADMIN_USERNAMES").ok().as_deref())
 }
 
-/// Makes exactly the accounts named in `names` admin. Writes one `info:` line per account it promotes or revokes and
-/// one `warn:` line per listed name that no account has, sorted by username; a start that changes nothing writes no
-/// row and, with every name present, no line.
+/// Makes exactly the accounts named in `names` admin. Before the role changes commit it writes one `info:` line per
+/// account it is about to promote or revoke and one `warn:` line per listed name that no account has, sorted by
+/// username; after the commit it writes one `info:` line per change made. A start that changes nothing writes no row
+/// and, with every name present, no line.
 ///
-/// The role changes and the missing-name lookup are one statement, and its transaction commits only once every line
-/// is written and flushed: a role never changes without its line. A failure rolls the changes back, so the next start
-/// makes and logs them again, and stops `api` before it serves anything.
+/// The role changes and the missing-name lookup are one statement in one transaction. A failure to write or flush the
+/// first lines, or a failed commit, rolls the changes back and stops `api` before it serves anything, with no line
+/// that reports a change as made: only the lines written after the commit say a role changed.
 pub async fn sync_admins(pool: &PgPool, names: Option<&[String]>, out: &mut impl Write) -> anyhow::Result<()> {
     let Some(names) = names else { return Ok(()) };
     let mut tx = pool.begin().await?;
@@ -46,15 +47,23 @@ pub async fn sync_admins(pool: &PgPool, names: Option<&[String]>, out: &mut impl
     .bind(names)
     .fetch_all(&mut *tx)
     .await?;
-    for (name, admin) in rows {
+    for (name, admin) in &rows {
         match admin {
-            Some(true) => writeln!(out, "info: ADMIN_USERNAMES made {name} an admin")?,
-            Some(false) => writeln!(out, "info: ADMIN_USERNAMES removed admin from {name}")?,
+            Some(true) => writeln!(out, "info: ADMIN_USERNAMES changing {name} to admin")?,
+            Some(false) => writeln!(out, "info: ADMIN_USERNAMES removing admin from {name}")?,
             // registration refuses a listed name, so a typo or a name listed before its account exists stays unused
             None => writeln!(out, "warn: ADMIN_USERNAMES lists {name}, which no account has; unlist it, register it, then list it again")?,
         }
     }
     out.flush()?;
     tx.commit().await?;
+    for (name, admin) in &rows {
+        match admin {
+            Some(true) => writeln!(out, "info: ADMIN_USERNAMES made {name} an admin")?,
+            Some(false) => writeln!(out, "info: ADMIN_USERNAMES removed admin from {name}")?,
+            None => {}
+        }
+    }
+    out.flush()?;
     Ok(())
 }

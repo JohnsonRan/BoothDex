@@ -46,14 +46,17 @@ async fn a_start_logs_each_role_it_changes_and_nothing_else(pool: PgPool) {
     assert!(lines.is_empty(), "{lines:?}");
     assert_eq!(rows, before);
 
-    // promotions, the revocation and the missing name, each once, sorted by username
+    // promotions, the revocation and the missing name, each once, sorted by username; then each change as made
     let (lines, changed) = sync(&pool, Some(" boss, DEPUTY ,boss,ghost,Ghost")).await;
     assert_eq!(
         lines,
         [
+            "info: ADMIN_USERNAMES changing Boss to admin",
+            "info: ADMIN_USERNAMES changing Deputy to admin",
+            GHOST,
+            "info: ADMIN_USERNAMES removing admin from old_admin",
             "info: ADMIN_USERNAMES made Boss an admin",
             "info: ADMIN_USERNAMES made Deputy an admin",
-            GHOST,
             "info: ADMIN_USERNAMES removed admin from old_admin",
         ]
     );
@@ -72,7 +75,15 @@ async fn a_start_logs_each_role_it_changes_and_nothing_else(pool: PgPool) {
 
     // set but empty: every admin revoked, each logged
     let (lines, rows) = sync(&pool, Some("")).await;
-    assert_eq!(lines, ["info: ADMIN_USERNAMES removed admin from Boss", "info: ADMIN_USERNAMES removed admin from Deputy"]);
+    assert_eq!(
+        lines,
+        [
+            "info: ADMIN_USERNAMES removing admin from Boss",
+            "info: ADMIN_USERNAMES removing admin from Deputy",
+            "info: ADMIN_USERNAMES removed admin from Boss",
+            "info: ADMIN_USERNAMES removed admin from Deputy",
+        ]
+    );
     assert_eq!(flags(&rows), [("Ann", false), ("Boss", false), ("Deputy", false), ("old_admin", false)]);
 }
 
@@ -91,8 +102,8 @@ impl std::io::Write for BrokenLog {
     }
 }
 
-/// A role change commits only once its line is out: when the log fails, the change rolls back, and the next start
-/// makes and logs it.
+/// A role change commits only once the line announcing it is out: when the log fails, the change rolls back, and the
+/// next start makes and logs it.
 #[sqlx::test(migrations = "../core/migrations")]
 #[ignore = "requires PostgreSQL with pgvector"]
 async fn a_role_change_whose_line_cannot_be_written_is_rolled_back(pool: PgPool) {
@@ -107,6 +118,35 @@ async fn a_role_change_whose_line_cannot_be_written_is_rolled_back(pool: PgPool)
         assert_eq!(flags(&rows), [("boss", false), ("old", true)], "flush {fail_on_flush}");
     }
     let (lines, rows) = sync(&pool, Some("boss")).await;
-    assert_eq!(lines, ["info: ADMIN_USERNAMES made boss an admin", "info: ADMIN_USERNAMES removed admin from old"]);
+    assert_eq!(
+        lines,
+        [
+            "info: ADMIN_USERNAMES changing boss to admin",
+            "info: ADMIN_USERNAMES removing admin from old",
+            "info: ADMIN_USERNAMES made boss an admin",
+            "info: ADMIN_USERNAMES removed admin from old",
+        ]
+    );
     assert_eq!(flags(&rows), [("boss", true), ("old", false)]);
+}
+
+/// A commit that PostgreSQL refuses leaves the roles as they were, and no line reports a change as made.
+#[sqlx::test(migrations = "../core/migrations")]
+#[ignore = "requires PostgreSQL with pgvector"]
+async fn a_refused_commit_reports_no_role_change_as_made(pool: PgPool) {
+    sqlx::raw_sql(
+        "insert into users (username, email, display_name, password_hash, is_admin) values ('boss', 'boss@example.test', 'Boss', 'x', false), ('old', 'old@example.test', 'Old', 'x', true);
+         create function refuse_commit() returns trigger language plpgsql as $$ begin raise exception 'commit refused'; end $$;
+         create constraint trigger refuse_commit after update on users deferrable initially deferred for each row execute function refuse_commit();",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut out = Vec::new();
+    let error = sync_admins(&pool, parse_admin_names(Some("boss")).as_deref(), &mut out).await.unwrap_err();
+    assert!(format!("{error:#}").contains("commit refused"), "{error:#}");
+    let lines: Vec<String> = String::from_utf8(out).unwrap().lines().map(str::to_owned).collect();
+    assert_eq!(lines, ["info: ADMIN_USERNAMES changing boss to admin", "info: ADMIN_USERNAMES removing admin from old"]);
+    let (_, rows) = sync(&pool, None).await;
+    assert_eq!(flags(&rows), [("boss", false), ("old", true)]);
 }

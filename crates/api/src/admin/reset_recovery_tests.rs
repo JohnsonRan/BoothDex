@@ -75,14 +75,14 @@ async fn a_sole_admin_is_reset_through_a_temporary_account(pool: PgPool) {
     assert!(!crate::account::registration_open(&pool).await.unwrap());
 
     let (state, lines) = start(&pool, Some("rescue, boss")).await;
-    assert_eq!(lines, ["info: ADMIN_USERNAMES made rescue an admin"]);
+    assert_eq!(lines, ["info: ADMIN_USERNAMES changing rescue to admin", "info: ADMIN_USERNAMES made rescue an admin"]);
     let (status, body) = reset_as(&state, cookie(&token), "boss").await;
     assert_eq!(status, 200);
     only_the_new_password_opens(&state, "boss", body["password"].as_str().unwrap()).await;
 
     // the list restored; the temporary account, a member again, deletes itself
     let (state, lines) = start(&pool, Some("boss")).await;
-    assert_eq!(lines, ["info: ADMIN_USERNAMES removed admin from rescue"]);
+    assert_eq!(lines, ["info: ADMIN_USERNAMES removing admin from rescue", "info: ADMIN_USERNAMES removed admin from rescue"]);
     let form = serde_json::from_value(json!({ "password": "rescue-password-1" })).unwrap();
     assert_eq!(answer(v1::delete_me(State(state.clone()), IP, cookie(&token), Json(form)).await).await.0, 204);
     assert_eq!(admins(&pool).await, ["boss"]);
