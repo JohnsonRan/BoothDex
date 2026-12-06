@@ -137,6 +137,9 @@ export const adminZh = {
   "error.provider": "无法连接服务商，或服务商拒绝了请求",
   "error.noUser": "找不到这个用户",
   "error.adminDisable": "管理员由服务器的 ADMIN_USERNAMES 决定，不能在这里禁用",
+  "error.adminReset":
+    "只有 ADMIN_USERNAMES 中的第一位管理员能重置其他管理员的密码",
+  "error.ownPassword": "请在设置中修改自己的密码",
   "error.turnstileKeys": "密钥需为 1 到 200 个可打印 ASCII 字符",
   "error.turnstileUnset": "请先保存站点密钥和密钥",
   "error.noEntry": "这条留言已不存在",

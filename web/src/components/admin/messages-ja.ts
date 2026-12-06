@@ -145,6 +145,9 @@ export const adminJa: AdminDict = {
   "error.noUser": "このユーザーは見つかりません",
   "error.adminDisable":
     "管理者はサーバーの ADMIN_USERNAMES で決まるため、ここでは無効にできません",
+  "error.adminReset":
+    "他の管理者のパスワードをリセットできるのは ADMIN_USERNAMES の最初の管理者だけです",
+  "error.ownPassword": "自分のパスワードは設定から変更してください",
   "error.turnstileKeys":
     "キーは 1～200 文字の印刷可能な ASCII 文字で入力してください",
   "error.turnstileUnset": "先にサイトキーとシークレットキーを保存してください",

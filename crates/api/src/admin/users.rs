@@ -170,7 +170,7 @@ mod tests {
         assert!(!disabled);
         assert!(!state.throttle.blocked("ann"));
         lock();
-        let reset = crate::admin::reset_password(State(state.clone()), boss.clone(), Json(crate::admin::ResetPassword { username: "ANN".into() }));
+        let reset = crate::admin::reset::reset_password(State(state.clone()), boss.clone(), Json(crate::admin::reset::ResetPassword { username: "ANN".into() }));
         assert_eq!(status(reset.await), StatusCode::OK);
         assert!(!state.throttle.blocked("ann"));
 

@@ -74,6 +74,11 @@ mod enrichment;
 mod guestbook;
 #[cfg(test)]
 mod jobs_tests;
+mod reset;
+#[cfg(test)]
+mod reset_recovery_tests;
+#[cfg(test)]
+mod reset_tests;
 mod sync;
 #[cfg(test)]
 mod sync_tests;
@@ -488,50 +493,12 @@ async fn test_ai(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<R
     }
 }
 
-#[derive(Deserialize)]
-struct ResetPassword {
-    username: String,
-}
-
-/// 16 characters from an alphabet without look-alikes (no 0/O, 1/l/I), ~92 bits of entropy.
-fn random_password() -> anyhow::Result<String> {
-    const ALPHABET: &[u8] = b"abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    let mut raw = [0u8; 16];
-    getrandom::fill(&mut raw).map_err(|e| anyhow::anyhow!("rng: {e}"))?;
-    // modulo bias over 56 symbols from a byte is < 0.5% per symbol; acceptable for a one-time password
-    Ok(raw.iter().map(|b| ALPHABET[*b as usize % ALPHABET.len()] as char).collect())
-}
-
-/// Sets a random password for a user, signs them out everywhere and lifts their sign-in lockout. The password is
-/// returned once, to the admin, who passes it on; it is never stored in plain text.
-async fn reset_password(State(s): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<ResetPassword>) -> Result<Response, ApiError> {
-    let who = require_admin(&s, &headers).await?;
-    // no stored name holds a NUL
-    if !crate::error::storable(&b.username) {
-        return Err(Refusal::NoSuchUser.into());
-    }
-    let password = random_password()?;
-    let hash = account::hash_password(password.clone()).await?;
-    let mut tx = s.pool.begin().await?;
-    let user: Option<(i64, String)> = sqlx::query_as("update users set password_hash = $2 where lower(username) = lower($1) returning id, username")
-        .bind(b.username.trim())
-        .bind(hash)
-        .fetch_optional(&mut *tx)
-        .await?;
-    let Some((id, username)) = user else { return Err(Refusal::NoSuchUser.into()) };
-    let sessions = sqlx::query("delete from sessions where user_id = $1").bind(id).execute(&mut *tx).await?.rows_affected();
-    tx.commit().await?;
-    s.throttle.clear(&username.to_lowercase());
-    println!("admin {who} reset the password of {username}");
-    Ok(Json(json!({ "username": username, "password": password, "sessions_revoked": sessions })).into_response())
-}
-
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/admin/users", get(users::list))
         .route("/api/admin/users/{id}", get(users::get).patch(users::patch))
         .route("/api/admin/users/{id}/sessions/{session}", axum::routing::delete(users::remove_session))
-        .route("/api/admin/users/reset-password", post(reset_password))
+        .route("/api/admin/users/reset-password", post(reset::reset_password))
         .route("/api/admin/settings", get(get_settings))
         .route("/api/admin/settings/registration", put(put_registration))
         .route("/api/admin/settings/ai", put(put_ai))
@@ -555,8 +522,6 @@ pub fn routes() -> Router<Arc<AppState>> {
 
 #[cfg(test)]
 mod tests {
-    use super::random_password;
-
     /// PostgreSQL text and jsonb cannot hold a NUL: each admin input refuses one before the statement would fail.
     #[sqlx::test(migrations = "../core/migrations")]
     #[ignore = "requires PostgreSQL with pgvector"]
@@ -595,7 +560,7 @@ mod tests {
         };
         assert_eq!(status(schedule("refresh\0", json!({})).await), StatusCode::NOT_FOUND);
         assert_eq!(status(schedule("refresh", json!({ "a\0": 1 })).await), StatusCode::BAD_REQUEST);
-        let reset = super::reset_password(State(state.clone()), h.clone(), Json(super::ResetPassword { username: "bo\0ss".into() }));
+        let reset = super::reset::reset_password(State(state.clone()), h.clone(), Json(super::reset::ResetPassword { username: "bo\0ss".into() }));
         assert_eq!(status(reset.await), StatusCode::NOT_FOUND);
         let ai = serde_json::from_value(json!({ "api_key": "sk-secret\0" })).unwrap();
         assert_eq!(status(super::put_ai(State(state.clone()), h.clone(), Json(ai)).await), StatusCode::BAD_REQUEST);
@@ -708,15 +673,6 @@ mod tests {
             assert!(!rest.contains("event:"), "{revoke}: {rest}");
             server.abort();
         }
-    }
-
-    #[test]
-    fn random_passwords_are_long_and_distinct() {
-        let a = random_password().unwrap();
-        let b = random_password().unwrap();
-        assert_eq!(a.chars().count(), 16);
-        assert_ne!(a, b);
-        assert!(a.chars().all(|c| c.is_ascii_alphanumeric() && !"0O1lI".contains(c)));
     }
 
     /// What the console refuses a visitor, and its job buttons and forms, with: the status and the message.

@@ -146,6 +146,9 @@ export const adminEn: AdminDict = {
   "error.noUser": "No such user",
   "error.adminDisable":
     "Admins are set by ADMIN_USERNAMES on the server and can't be disabled here",
+  "error.adminReset":
+    "Only the first admin in ADMIN_USERNAMES can reset another admin's password",
+  "error.ownPassword": "Change your own password in Settings",
   "error.turnstileKeys": "Keys must be 1 to 200 printable ASCII characters",
   "error.turnstileUnset": "Save the site key and the secret key first",
   "error.noEntry": "This message no longer exists",
