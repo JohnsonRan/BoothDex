@@ -279,6 +279,35 @@ async fn check_refused_provider(pool: PgPool) {
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }
 
+/// When `embed_state` records an older model than the query vector's model (for example after a refused model switch
+/// kept the old item vectors), semantic search does not compare vectors from different models.
+#[sqlx::test(migrations = "../core/migrations")]
+#[ignore = "requires PostgreSQL with pgvector"]
+async fn semantic_search_skips_item_vectors_from_another_model(pool: PgPool) {
+    multi_thread(async move {
+        for key in ["AI_BASE_URL", "AI_API_KEY", "AI_EMBED_MODEL"] {
+            assert!(std::env::var(key).ok().is_none_or(|v| v.trim().is_empty()), "unset {key}: this test uses stored settings");
+        }
+        let mut vector = vec![0.0; boothdex_core::embed::DIMS];
+        vector[0] = 1.0;
+        let half = boothdex_core::embed::HalfVector::from_f32_slice(&vector);
+        sqlx::query("insert into items (id, title, author_name, author_uri, is_adult, status, scraped_at, embedding)
+                     values (1, 'ボブカット', 'creator', 'https://example.test', false, 'ok', now(), $1::halfvec)")
+            .bind(&half).execute(&pool).await.unwrap();
+        sqlx::query("insert into app_settings (key, value) values ('embed_state', '{\"model\": \"old-model\"}'),
+                     ('ai', '{\"base_url\": \"http://127.0.0.1:9\", \"api_key\": \"test\", \"embed_model\": \"new-model\"}')")
+            .execute(&pool).await.unwrap();
+        sqlx::query("insert into query_embeddings (model, query, embedding) values ('new-model', 'silky strands', $1::halfvec)")
+            .bind(&half).execute(&pool).await.unwrap();
+        let catalog = Catalog::build(db::load_docs(&pool).await.unwrap(), 0, None).unwrap();
+        let state = app(pool, catalog, Lookup::new(Vec::new()));
+
+        let mismatched = search_json(&state, "q=silky%20strands").await;
+        assert_eq!((&mismatched["semantic"], &mismatched["total"]), (&json!("unavailable"), &json!(0)), "{mismatched}");
+    })
+    .await;
+}
+
 #[sqlx::test(migrations = "../core/migrations")]
 #[ignore = "requires PostgreSQL with pgvector"]
 async fn a_reload_while_a_request_reads_the_database_leaves_it_on_its_snapshot(pool: PgPool) {

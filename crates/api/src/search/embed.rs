@@ -18,7 +18,7 @@ pub(crate) enum Embedding {
 }
 
 pub(super) enum EmbedPlan {
-    Vector(Vec<f32>),
+    Vector(Vec<f32>, String),
     Off,
     Skipped,
     Unavailable,
@@ -85,27 +85,26 @@ async fn query_embedding(
     trace: &mut Trace,
 ) -> EmbedPlan {
     use boothdex_core::embed;
-    let model = config.embed_model.as_deref().expect("checked in semantic_vector");
+    let model = config.embed_model.clone().expect("checked in semantic_vector");
     let text = normalize_query(q);
-    let cache_key = embed_cache_key(model, &text);
+    let cache_key = embed_cache_key(&model, &text);
     if let Some(v) = s.embed_cache.get(&cache_key) {
         trace.step("embed_memory");
-        return EmbedPlan::Vector(v);
+        return EmbedPlan::Vector(v, model);
     }
-    if let Some(v) = stored_embedding(&s.pool, model, &text).await {
+    if let Some(v) = stored_embedding(&s.pool, &model, &text).await {
         trace.step("embed_db");
         s.embed_cache.insert(cache_key, v.clone());
-        // usage bookkeeping for pruning; the search doesn't wait for it
         let pool = s.pool.clone();
-        let model = model.to_owned();
+        let model_owned = model.clone();
         tokio::spawn(async move {
             let _ = sqlx::query("update query_embeddings set hits = hits + 1, last_used_at = now() where model = $1 and query = $2")
-                .bind(&model)
+                .bind(&model_owned)
                 .bind(&text)
                 .execute(&pool)
                 .await;
         });
-        return EmbedPlan::Vector(v);
+        return EmbedPlan::Vector(v, model);
     }
     let mut rx = {
         let mut inflight = s.embed_inflight.lock().unwrap();
@@ -113,7 +112,7 @@ async fn query_embedding(
             existing.clone()
         } else if let Some(v) = s.embed_cache.get(&cache_key) {
             trace.step("embed_memory");
-            return EmbedPlan::Vector(v);
+            return EmbedPlan::Vector(v, model);
         } else if s.limits.embed_ip.take(ip).is_err() || s.limits.embed_global.take_global().is_err() {
             // per-IP checked first so one noisy IP never drains the global uncached budget; search falls back to words
             trace.step("embed_failed");
@@ -176,14 +175,14 @@ async fn query_embedding(
     match done {
         Ok(Some(v)) => {
             trace.step("embed_provider");
-            EmbedPlan::Vector(v)
+            EmbedPlan::Vector(v, model)
         }
         Ok(None) => {
             trace.step("embed_failed");
             EmbedPlan::Unavailable
         }
         Err(_) => {
-            let (step, plan) = plan_on_timeout(&rx.borrow());
+            let (step, plan) = plan_on_timeout(&rx.borrow(), &model);
             trace.step(step);
             if step == "embed_timeout" {
                 eprintln!("query embedding: still waiting after 2.5 s; searching by words only this time");
@@ -195,27 +194,26 @@ async fn query_embedding(
 
 /// Decides the embed plan when `wait_for` times out: if the embedding finished right as the deadline fired, use it
 /// instead of discarding the vector and showing an unavailable note.
-fn plan_on_timeout(state: &Embedding) -> (&'static str, EmbedPlan) {
+fn plan_on_timeout(state: &Embedding, model: &str) -> (&'static str, EmbedPlan) {
     match state {
-        Embedding::Done(Some(v)) => ("embed_provider", EmbedPlan::Vector(v.clone())),
+        Embedding::Done(Some(v)) => ("embed_provider", EmbedPlan::Vector(v.clone(), model.to_owned())),
         Embedding::Done(None) => ("embed_failed", EmbedPlan::Unavailable),
-        // with the provider, the request fills both caches for the same search a moment later; still waiting for a
-        // slot, it gives up at about this time and nothing comes
         Embedding::Asking => ("embed_timeout", EmbedPlan::Pending),
         Embedding::Queued => ("embed_timeout", EmbedPlan::Unavailable),
     }
 }
 
-/// Listed items nearest to the vector, cut where they stop resembling the best match. With models named,
-/// only items fitting one of them: searched among those directly, as the 200 nearest of the whole catalogue
-/// hold only a few that fit.
-pub(super) async fn nearest(s: &AppState, vector: &[f32], models: &[String]) -> Option<Vec<i64>> {
+/// Listed items nearest to the vector, cut where they stop resembling the best match. Checks `embed_state` in the same
+/// snapshot so a query vector from a new model is never compared against item vectors from an older model.
+pub(super) async fn nearest(s: &AppState, vector: &[f32], model: &str, models: &[String]) -> Option<Vec<i64>> {
     let mut tx = s.pool.begin().await.ok()?;
-    // HNSW returns at most ef_search rows; the default 40 is too few to fill a few pages
+    sqlx::query("set transaction isolation level repeatable read").execute(&mut *tx).await.ok()?;
+    let item_model: Option<String> = sqlx::query_scalar("select value->>'model' from app_settings where key = 'embed_state'").fetch_optional(&mut *tx).await.ok()?.flatten();
+    if item_model.as_deref().is_some_and(|m| m != model) {
+        return None;
+    }
     sqlx::query("set local hnsw.ef_search = 200").execute(&mut *tx).await.ok()?;
     if !models.is_empty() {
-        // iterative scan: the index keeps going until enough fitting items turn up instead of filtering its
-        // first 200 candidates (Shinano: ~50 ms, vs ~300 ms for an exact scan of its 17k items)
         sqlx::query("set local hnsw.iterative_scan = relaxed_order").execute(&mut *tx).await.ok()?;
     }
     let mut rows: Vec<(i64, f64)> = nearest_query(vector, models)
@@ -263,9 +261,9 @@ mod tests {
 
     #[test]
     fn timeout_keeps_a_vector_that_landed_at_the_deadline() {
-        assert!(matches!(plan_on_timeout(&Embedding::Done(Some(vec![1.0]))), ("embed_provider", EmbedPlan::Vector(v)) if v == [1.0]));
-        assert!(matches!(plan_on_timeout(&Embedding::Done(None)), ("embed_failed", EmbedPlan::Unavailable)));
-        assert!(matches!(plan_on_timeout(&Embedding::Asking), ("embed_timeout", EmbedPlan::Pending)));
-        assert!(matches!(plan_on_timeout(&Embedding::Queued), ("embed_timeout", EmbedPlan::Unavailable)));
+        assert!(matches!(plan_on_timeout(&Embedding::Done(Some(vec![1.0])), "m"), ("embed_provider", EmbedPlan::Vector(v, m)) if v == [1.0] && m == "m"));
+        assert!(matches!(plan_on_timeout(&Embedding::Done(None), "m"), ("embed_failed", EmbedPlan::Unavailable)));
+        assert!(matches!(plan_on_timeout(&Embedding::Asking, "m"), ("embed_timeout", EmbedPlan::Pending)));
+        assert!(matches!(plan_on_timeout(&Embedding::Queued, "m"), ("embed_timeout", EmbedPlan::Unavailable)));
     }
 }

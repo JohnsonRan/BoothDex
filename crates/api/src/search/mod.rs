@@ -94,8 +94,8 @@ pub(crate) async fn run(s: &Arc<AppState>, ip: std::net::IpAddr, headers: &axum:
     let _permit = s.acquire_search().await?;
     trace.step("queue");
     let (semantic, semantic_status) = match embed_plan {
-        EmbedPlan::Vector(vector) => {
-            let ids = nearest(s, &vector, &models).await;
+        EmbedPlan::Vector(vector, model) => {
+            let ids = nearest(s, &vector, &model, &models).await;
             trace.step("neighbours");
             match ids {
                 Some(ids) => (Some(ids), SemanticStatus::Used),
