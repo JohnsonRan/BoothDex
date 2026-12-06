@@ -33,20 +33,25 @@ const HISTORIES: &[(&str, &[Part])] = &[
     ("manuka dresses, casual, hats", &[(Some("manuka"), DRESSES, 14), (Some("manuka"), CASUAL, 13), (Some("manuka"), HATS, 13)]),
     ("world props", &[(None, PROPS, 40)]),
     ("manuka dresses + world props", &[(Some("manuka"), DRESSES, 28), (None, PROPS, 12)]),
+    ("world props + manuka dresses", &[(None, PROPS, 28), (Some("manuka"), DRESSES, 12)]),
 ];
 
 /// The share of the top `n` that fits one of the history's avatars, has no avatar, or fits none of them; the share in
-/// one of its leaf categories and in one of their parents; the number of shops.
+/// one of its leaf categories and in one of their parents; the share that matches one slice in both its avatar (no
+/// avatar for a `None` slice) and its leaf category; the number of shops.
 struct Measure {
     fit: f32,
     universal: f32,
     misfit: f32,
     leaf: f32,
     parent: f32,
+    joint: f32,
     shops: usize,
 }
 
-fn measure(catalog: &Catalog, top: &[u32], avatars: &FxHashSet<&str>, leaves: &FxHashSet<&str>) -> Measure {
+fn measure(catalog: &Catalog, top: &[u32], parts: &[Part]) -> Measure {
+    let avatars: FxHashSet<&str> = parts.iter().filter_map(|p| p.0).collect();
+    let leaves: FxHashSet<&str> = parts.iter().map(|p| p.1).collect();
     let parents: FxHashSet<&str> = leaves.iter().map(|l| l.split_once("--").map_or(*l, |(p, _)| p)).collect();
     let share = |hit: &dyn Fn(u32) -> bool| top.iter().filter(|&&d| hit(d)).count() as f32 / top.len().max(1) as f32;
     let avatar_names = |d: u32| catalog.profile.avatars_of(d).iter().map(|&a| catalog.profile.avatar_name(a)).collect::<Vec<_>>();
@@ -57,6 +62,10 @@ fn measure(catalog: &Catalog, top: &[u32], avatars: &FxHashSet<&str>, leaves: &F
         misfit: share(&|d| !avatar_names(d).is_empty() && !avatar_names(d).iter().any(|a| avatars.contains(a))),
         leaf: share(&|d| cat_names(d).iter().any(|c| leaves.contains(c))),
         parent: share(&|d| cat_names(d).iter().any(|c| parents.contains(c))),
+        joint: share(&|d| {
+            let (avs, cats) = (avatar_names(d), cat_names(d));
+            parts.iter().any(|&(a, leaf, _)| cats.contains(&leaf) && a.map_or(avs.is_empty(), |a| avs.contains(&a)))
+        }),
         shops: top.iter().map(|&d| catalog.shop_of(d)).collect::<FxHashSet<_>>().len(),
     }
 }
@@ -81,12 +90,12 @@ fn ordered(rec: &Recommendations) -> Vec<u32> {
     docs
 }
 
-fn report(mode: &str, catalog: &Catalog, docs: &[u32], avatars: &FxHashSet<&str>, leaves: &FxHashSet<&str>) {
+fn report(mode: &str, catalog: &Catalog, docs: &[u32], parts: &[Part]) {
     for n in [30, 100] {
-        let m = measure(catalog, &docs[..docs.len().min(n)], avatars, leaves);
+        let m = measure(catalog, &docs[..docs.len().min(n)], parts);
         println!(
-            "  {mode:<7} top{n:<3}  fit {:.2}  universal {:.2}  misfit {:.2}  leaf {:.2}  parent {:.2}  shops {}",
-            m.fit, m.universal, m.misfit, m.leaf, m.parent, m.shops
+            "  {mode:<7} top{n:<3}  fit {:.2}  universal {:.2}  misfit {:.2}  leaf {:.2}  parent {:.2}  joint {:.2}  shops {}",
+            m.fit, m.universal, m.misfit, m.leaf, m.parent, m.joint, m.shops
         );
     }
 }
@@ -109,8 +118,6 @@ async fn for_you_calibration_on_a_catalogue() {
         let docs: Vec<u32> = parts.iter().flat_map(|&part| pick(catalog, part, &safe)).collect();
         let seeds: Vec<Seed> = docs.iter().map(|&doc| Seed { doc, item_id: catalog.ids[doc as usize], weight: 1.0 }).collect();
         let allowed = &safe - &docs.iter().copied().collect::<RoaringBitmap>();
-        let avatars: FxHashSet<&str> = parts.iter().filter_map(|p| p.0).collect();
-        let leaves: FxHashSet<&str> = parts.iter().map(|p| p.1).collect();
 
         let ids: Vec<i64> = seeds.iter().map(|s| s.item_id).collect();
         let vectors: Vec<(i64, HalfVector)> = sqlx::query_as("select id, embedding from items where id = any($1) and embedding is not null")
@@ -139,7 +146,7 @@ async fn for_you_calibration_on_a_catalogue() {
         let hybrid = score::rank_with_profile(catalog, &profile, &recalled, &shares, &hits, now);
 
         println!("{name} ({} seeds with vectors, {} clusters, {neighbours} neighbours)", embedded.len(), clusters.len());
-        report("signals", catalog, &ordered(&signals), &avatars, &leaves);
-        report("hybrid", catalog, &ordered(&hybrid), &avatars, &leaves);
+        report("signals", catalog, &ordered(&signals), parts);
+        report("hybrid", catalog, &ordered(&hybrid), parts);
     }
 }
