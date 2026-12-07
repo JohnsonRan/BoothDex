@@ -13,7 +13,7 @@ mod saved_tests;
 #[cfg(test)]
 mod shape_tests;
 #[cfg(test)]
-mod spec_tests;
+pub(crate) mod spec_tests;
 #[cfg(test)]
 mod tests;
 
@@ -25,6 +25,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 
+use crate::account::passkey;
 use crate::limit::ClientIp;
 use crate::{ApiError, AppState, gallery, guestbook};
 
@@ -71,6 +72,13 @@ pub(crate) fn routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/me/saved-searches/{id}", patch(account::rename_saved_search).delete(account::remove_saved_search))
         .route("/me/sessions", get(account::sessions))
         .route("/me/sessions/{id}", delete(account::remove_session))
+        // step-up and passkeys (account/passkey/); a body that carries a credential is held to `BODY_LIMIT`
+        .route("/me/reauth", get(passkey::reauth::status).post(passkey::reauth::finish).layer(credential_limit()))
+        .route("/me/reauth/options", post(passkey::reauth::options))
+        .route("/me/reauth/password", post(passkey::reauth::password))
+        .route("/me/passkeys", get(passkey::manage::list).post(passkey::register::finish).layer(credential_limit()))
+        .route("/me/passkeys/options", post(passkey::register::options))
+        .route("/me/passkeys/{id}", patch(passkey::manage::rename).delete(passkey::manage::remove))
         .route_layer(axum::middleware::from_fn_with_state(state, crate::account::account_write_rate_limit));
     let routes = Router::new()
         // public: the search, its facets, item records and galleries, the feed and the search helps
@@ -82,6 +90,10 @@ pub(crate) fn routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/items/{id}/images", get(gallery::gallery))
         .route("/search/suggestions", get(catalogue::suggestions))
         .route("/search/related", get(catalogue::related))
+        // public: passkey sign-in, outside the account writes' limit: the challenge draws from `passkey_options`, the
+        // sign-in from `auth`
+        .route("/auth/passkey/options", post(passkey::login::options))
+        .route("/auth/passkey/login", post(passkey::login::login).layer(credential_limit()))
         // public: a Turnstile check that lifts the stricter limits for a while
         .route("/auth/verification", post(account::verify))
         // public: anyone reads and posts
@@ -93,6 +105,11 @@ pub(crate) fn routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
 
 pub(crate) async fn add_guestbook_entry(State(s): State<Arc<AppState>>, ClientIp(ip): ClientIp, Json(b): Json<guestbook::NewEntry>) -> Result<Response, ApiError> {
     Ok((StatusCode::CREATED, Json(guestbook::add(&s, ip, b).await?)).into_response())
+}
+
+/// The body limit of the routes that carry a WebAuthn credential.
+fn credential_limit() -> axum::extract::DefaultBodyLimit {
+    axum::extract::DefaultBodyLimit::max(passkey::BODY_LIMIT)
 }
 
 /// `application/yaml` is YAML's registered media type (RFC 9512).

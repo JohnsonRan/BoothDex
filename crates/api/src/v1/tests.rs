@@ -22,9 +22,24 @@ fn body(method: &Method, path: &str) -> Option<Value> {
         ("POST", "/me/views") => json!({ "views": [] }),
         ("POST", "/me/saved-searches") => json!({ "name": "n", "query": "" }),
         ("PATCH", "/me/saved-searches/{id}") => json!({ "name": "n" }),
+        ("POST", "/auth/passkey/login") => json!({ "challenge_id": "x", "credential": assertion() }),
+        ("POST", "/me/reauth") => json!({ "challenge_id": "x", "credential": assertion() }),
+        ("POST", "/me/reauth/password") => json!({ "password": "x" }),
+        ("POST", "/me/passkeys") => json!({ "challenge_id": "x", "name": "n", "credential": registration() }),
+        ("PATCH", "/me/passkeys/{id}") => json!({ "name": "n" }),
         _ => json!({}),
     };
     takes_body(method, path).then_some(body)
+}
+
+/// An assertion of the shape `PublicKeyCredential.toJSON()` gives, which the passkey routes read and then refuse.
+pub(super) fn assertion() -> Value {
+    json!({ "id": "AA", "type": "public-key", "response": { "clientDataJSON": "AA", "authenticatorData": "AA", "signature": "AA" } })
+}
+
+/// A new credential of the shape `PublicKeyCredential.toJSON()` gives.
+pub(super) fn registration() -> Value {
+    json!({ "id": "AA", "type": "public-key", "response": { "clientDataJSON": "AA", "attestationObject": "AA" } })
 }
 
 /// Names the query parameters the handler read (`Query::list`) in `x-read`.
@@ -190,6 +205,9 @@ async fn each_route_draws_from_its_bucket() {
         (Method::GET, "/search/related?q=x", None, single(&l.related)),
         (Method::POST, "/auth/login", Some(login), single(&l.auth)),
         (Method::POST, "/auth/register", Some(register), single(&l.auth)),
+        (Method::POST, "/auth/passkey/options", None, single(&l.passkey_options)),
+        (Method::POST, "/auth/passkey/login", Some(json!({ "challenge_id": "x", "credential": assertion() })), single(&l.auth)),
+        (Method::POST, "/me/reauth/options", None, single(&l.account)),
         (Method::POST, "/guestbook/entries", Some(entry), single(&l.guestbook)),
         (Method::PUT, "/me/favorites/1", None, single(&l.account)),
         (Method::POST, "/auth/logout", None, single(&l.account)),

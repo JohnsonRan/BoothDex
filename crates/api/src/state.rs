@@ -54,6 +54,10 @@ pub(crate) struct AppState {
     pub(crate) turnstile_save: tokio::sync::Mutex<()>,
     /// signs the passes of this process (pass.rs); a restart makes a new one
     pub(crate) pass_key: pass::PassKey,
+    /// the passkey relying party from `site_url`; `None` turns passkeys off (account/passkey/)
+    pub(crate) webauthn: Option<account::passkey::RelyingParty>,
+    /// passkey ceremonies in flight and the permits for their verifications
+    pub(crate) ceremonies: account::passkey::Ceremonies,
 }
 
 impl AppState {
@@ -73,6 +77,7 @@ impl AppState {
             builder = builder.timeout(t);
         }
         let http = builder.build()?;
+        let webauthn = account::passkey::RelyingParty::from_site_url(&site_url);
         Ok(Self {
             pool,
             snap: arc_swap::ArcSwap::from_pointee(snap),
@@ -100,6 +105,8 @@ impl AppState {
             turnstile: Default::default(),
             turnstile_save: tokio::sync::Mutex::new(()),
             pass_key: pass::PassKey::new()?,
+            webauthn,
+            ceremonies: Default::default(),
         })
     }
 
@@ -192,6 +199,7 @@ pub(crate) fn test_state_with(avatars: super::Lookup) -> std::sync::Arc<super::A
                 guestbook: super::limit::RateLimiter::new(3.0 / 600.0, 3.0, 64),
                 verify: super::limit::RateLimiter::new(1.0 / 60.0, 5.0, 64),
                 unforwarded_log: super::limit::RateLimiter::new(1.0 / 60.0, 1.0, 1),
+                passkey_options: super::limit::RateLimiter::new(0.5, 2.0, 64),
             },
             "http://127.0.0.1:3000".into(),
             None,

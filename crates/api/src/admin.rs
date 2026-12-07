@@ -59,17 +59,25 @@ impl SysMetrics {
 
 pub use sync::{admin_names, sync_admins};
 
-/// The admin's username; every handler of `routes()` starts here.
+/// The admin's username; every read of `routes()` starts here, and every write through `require_admin_fresh`.
 async fn require_admin(s: &AppState, headers: &HeaderMap) -> Result<String, ApiError> {
     let Some(u) = account::current_user(&s.pool, headers).await? else { return Err(Refusal::SignInRequired.into()) };
     let row: (bool, String) = sqlx::query_as("select is_admin, username from users where id = $1").bind(u.id).fetch_one(&s.pool).await?;
     if row.0 { Ok(row.1) } else { Err(Refusal::AdminsOnly.into()) }
 }
 
+/// The admin's username when the session stepped up within 10 minutes, by passkey once the admin has one (security
+/// review H4; account/passkey/step_up.rs). Every write of `routes()` starts here, before it changes anything or calls
+/// an upstream; reads start at `require_admin`.
+async fn require_admin_fresh(s: &AppState, headers: &HeaderMap) -> Result<String, ApiError> {
+    let who = require_admin(s, headers).await?;
+    account::passkey::step_up::require_admin_fresh(s, headers, who).await
+}
+
 #[cfg(test)]
 mod ai_key;
 #[cfg(test)]
-mod authz;
+pub(crate) mod authz;
 mod enrichment;
 mod guestbook;
 #[cfg(test)]
@@ -228,7 +236,7 @@ struct NewJob {
 /// Options are only the kind's listed keys with scalar values (`jobs::check_params`), so no NUL and nothing large
 /// reaches the database.
 async fn create_job(State(s): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<NewJob>) -> Result<Response, ApiError> {
-    let who = require_admin(&s, &headers).await?;
+    let who = require_admin_fresh(&s, &headers).await?;
     let Some(kind) = boothdex_core::jobs::JobKind::parse(&b.kind) else { return Err(Refusal::BadJob.into()) };
     boothdex_core::jobs::check_params(kind, &b.params).map_err(|m| Refusal::BadJob.with(m))?;
     let params = if b.params.is_null() { json!({}) } else { b.params };
@@ -245,7 +253,7 @@ async fn create_job(State(s): State<Arc<AppState>>, headers: HeaderMap, Json(b):
 }
 
 async fn cancel_job(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(id): Path<i64>) -> Result<Response, ApiError> {
-    require_admin(&s, &headers).await?;
+    require_admin_fresh(&s, &headers).await?;
     // queued jobs are dropped at once; running ones stop at their next progress check
     let status: Option<String> = sqlx::query_scalar(
         "update jobs set status = case when status = 'queued' then 'cancelled' else 'cancelling' end,
@@ -269,7 +277,7 @@ struct ScheduleUpdate {
 }
 
 async fn update_schedule(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(kind): Path<String>, Json(b): Json<ScheduleUpdate>) -> Result<Response, ApiError> {
-    require_admin(&s, &headers).await?;
+    require_admin_fresh(&s, &headers).await?;
     let Some(job) = boothdex_core::jobs::JobKind::parse(&kind) else { return Err(Refusal::NoSuchSchedule.into()) };
     if b.interval_minutes.is_some_and(|m| !(5..=10080).contains(&m)) {
         return Err(Refusal::BadSchedule.into());
@@ -296,7 +304,7 @@ async fn update_schedule(State(s): State<Arc<AppState>>, headers: HeaderMap, Pat
 }
 
 async fn reload(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
-    require_admin(&s, &headers).await?;
+    require_admin_fresh(&s, &headers).await?;
     // bump so the reloader rebuilds even if nothing changed
     boothdex_core::bump_catalog_version(&s.pool).await?;
     s.reload.notify_one();
@@ -349,7 +357,7 @@ struct Registration {
 }
 
 async fn put_registration(State(s): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<Registration>) -> Result<Response, ApiError> {
-    let who = require_admin(&s, &headers).await?;
+    let who = require_admin_fresh(&s, &headers).await?;
     sqlx::query("insert into app_settings (key, value) values ('registration', $1) on conflict (key) do update set value = excluded.value, updated_at = now()")
         .bind(json!({ "open": b.open }))
         .execute(&s.pool)
@@ -359,7 +367,7 @@ async fn put_registration(State(s): State<Arc<AppState>>, headers: HeaderMap, Js
 }
 
 async fn put_ai(State(s): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<AiSettings>) -> Result<Response, ApiError> {
-    require_admin(&s, &headers).await?;
+    require_admin_fresh(&s, &headers).await?;
     let config = save_ai(&s, b, |k| std::env::var(k).ok()).await?;
     Ok(Json(public_ai(&config)).into_response())
 }
@@ -469,7 +477,7 @@ pub async fn queue_localize_if_needed(pool: &PgPool, c: &AiConfig) -> Result<(),
 /// Calls `GET {base_url}/models` with the stored key, so the admin can check the endpoint before enabling enrichment;
 /// with an embeddings model set, also embeds one word to check that model (access, 1024-dimension support).
 async fn test_ai(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
-    require_admin(&s, &headers).await?;
+    require_admin_fresh(&s, &headers).await?;
     let c = settings::ai(&s.pool).await?;
     let (Some(_), Some(key)) = (c.base_url.as_deref(), c.api_key.as_deref()) else {
         return Err(Refusal::AiNotConfigured.into());
@@ -538,7 +546,7 @@ mod tests {
             .fetch_one(&pool)
             .await
             .unwrap();
-        sqlx::query("insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + interval '1 day')")
+        sqlx::query("insert into sessions (token_hash, user_id, expires_at, reauth_at, reauth_method) values ($1, $2, now() + interval '1 day', now(), 'password')")
             .bind(account::token_hash("tok-boss"))
             .bind(boss)
             .execute(&pool)
@@ -692,7 +700,7 @@ mod tests {
             .fetch_one(&pool)
             .await
             .unwrap();
-        sqlx::query("insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + interval '1 day')")
+        sqlx::query("insert into sessions (token_hash, user_id, expires_at, reauth_at, reauth_method) values ($1, $2, now() + interval '1 day', now(), 'password')")
             .bind(account::token_hash("tok-boss"))
             .bind(boss)
             .execute(&pool)

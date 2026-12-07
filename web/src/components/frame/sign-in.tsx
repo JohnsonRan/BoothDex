@@ -1,20 +1,13 @@
 "use client";
 // Sign in and create an account, adapted from the Astryx page template login-card (@astryxdesign/cli assets/templates/pages/login-card):
 // its heading and description (page.tsx:104-107), large fields, a full-width primary button; inside a Dialog the
-// centring frame and the card are dropped, and BoothDex has no third-party providers, so neither the divider nor
-// the provider buttons are used. The heading and description are the Dialog's DialogHeader, as the dialog block
-// DialogWithSubtitle (@astryxdesign/cli assets/templates/blocks/DialogWithSubtitle.tsx:21-27) has them, with its close button: a form
-// dialog is not dismissed from its scrim, so on a touch screen that button is the way out. Tabs switch between the two forms. Requests and fields are master's
-// (account-menu.tsx): sign-in keeps the session (`keep: true`); errors from the server arrive as a toast.
-// The admin gate opens it sign-in only, under its own heading (`gate`); so does a closed registration, which the
-// dialog asks about each time it opens (the server refuses sign-up either way). Under the register button, the
-// template's terms line (page.tsx:196-209) links the terms and the privacy policy, which open in a dialog over this
-// one (legal-dialog.tsx), so the form stays as filled.
-// While the registration answer names a Turnstile site key, both forms carry the widget between the fields and the
-// button, for the action the API checks ("sign-in" or "register"); a submit waits for that answer, asking once more
-// when it failed, and then for the visitor to pass, unless the widget's script did not load or no answer came, when
-// the server decides (it lets a request through while Cloudflare is out of reach); sign-in-gate.ts. The widget is
-// reset after every attempt, since Cloudflare takes each token once.
+// centring frame and the card are dropped. The heading and description are the Dialog's DialogHeader, as the dialog
+// block DialogWithSubtitle (@astryxdesign/cli assets/templates/blocks/DialogWithSubtitle.tsx:21-27) has them, with its
+// close button. Tabs switch between the two forms; sign-in keeps the session (`keep: true`); errors arrive as a toast.
+// When the server advertises `passkeys: true` in `/api/v1/auth/registration`, sign-in offers a secondary passkey
+// button (whenever `window.PublicKeyCredential` exists) and arms Conditional UI autofill (when
+// `capabilities.conditionalGet === true`). Password submit, explicit passkey click, and Conditional UI share one
+// `createSubmitFlight` so at most one cookie-setting POST is ever in flight and pending WebAuthn calls abort cleanly.
 
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
@@ -40,8 +33,15 @@ import {
   verificationRefused,
 } from "@/components/verification/messages";
 import { VerificationField } from "@/components/verification/verification-field";
-import { api, errorKey } from "@/lib/api";
+import { ApiError, api, errorKey } from "@/lib/api";
+import type { Ceremony } from "@/lib/api-types";
 import { API_ERRORS, type MessageKey } from "@/lib/messages";
+import {
+  getPasskeyAssertion,
+  hasWebAuthn,
+  supportsConditionalGet,
+  webauthnErrorName,
+} from "@/lib/passkey";
 import { rich } from "@/lib/rich";
 import { type TurnstileState, useTurnstile } from "@/lib/turnstile";
 import {
@@ -96,7 +96,7 @@ const INPUT: Record<
   Field,
   { label: MessageKey; type?: "password" | "email"; auto?: string }
 > = {
-  login: { label: "account.login", auto: "username" },
+  login: { label: "account.login", auto: "username webauthn" },
   password: { label: "account.password", type: "password" },
   display_name: { label: "account.displayName", auto: "nickname" },
   username: { label: "account.username", auto: "username" },
@@ -123,25 +123,32 @@ export function SignInDialog({
   const [values, setValues] = useState<Partial<Record<Field, string>>>({});
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [canRegister, setCanRegister] = useState(true);
   const [siteKey, setSiteKey] = useState<string | null>(null);
+  const [passkeysEnabled, setPasskeysEnabled] = useState(false);
+  const [rearmTick, setRearmTick] = useState(0);
   const refs = useRef<Partial<Record<Field, HTMLInputElement | null>>>({});
   const verification = useRef<VerificationHandle>(null);
+  const passkeyAbort = useRef<AbortController | null>(null);
   const value = (f: Field) => values[f] ?? "";
-  // this open's registration answer, which a submit waits for; the opens so far; and the two-phase submit controller
-  // (cancels a registration wait on close/mode change, keeps an issued account POST single-flight until it settles)
+  // this open's registration answer, which a submit waits for; the opens so far; and the single-flight controller
   const answer = useRef<Promise<Registration | null>>(Promise.resolve(null));
   const opens = useRef(0);
   const flight = useRef(createSubmitFlight());
 
+  const abortPasskey = () => {
+    passkeyAbort.current?.abort();
+    passkeyAbort.current = null;
+  };
+
   const apply = (a: Registration | null) => {
-    // unknown: keep offering registration, without the widget
+    // unknown: keep offering registration, without the widget or passkeys
     setSiteKey(a?.site_key ?? null);
     setCanRegister(a?.open ?? true);
+    setPasskeysEnabled(a?.passkeys === true);
     if (a && !a.open) setMode("login");
   };
-  // every answer of this open goes into the dialog, whether or not the submit that asked is still waiting for it; an
-  // answer of an earlier open changes nothing
   const ask = () => {
     const open = opens.current;
     const p = askRegistration(() =>
@@ -151,26 +158,109 @@ export function SignInDialog({
     p.then((a) => opens.current === open && apply(a));
     return p;
   };
-  // the gate asks too, for the site key only: it never offers registration
   // biome-ignore lint/correctness/useExhaustiveDependencies: asked once per open; ask only sets state
   useEffect(() => {
     opens.current++;
+    abortPasskey();
     if (!isOpen) {
-      // unmount the widget while closed so a rotated key or recovered script failure starts clean on the next open
       setSiteKey(null);
+      setPasskeysEnabled(false);
       return;
     }
     ask();
   }, [isOpen]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: renumbered on each change of either
   useEffect(() => {
+    abortPasskey();
     setBusy(flight.current.onFormChange());
+    if (isOpen && mode === "login") {
+      // focus the login input when the dedicated sign-in form opens so Conditional UI autofill surfaces cleanly
+      queueMicrotask(() => refs.current.login?.focus());
+    }
   }, [isOpen, mode]);
+
+  const finishPasskeyLogin = async (
+    challengeId: string,
+    credential: Record<string, unknown>,
+    attempt: NonNullable<ReturnType<typeof flight.current.begin>>,
+  ) => {
+    if (!attempt.enterPost()) return;
+    try {
+      await api("/api/v1/auth/passkey/login", {
+        method: "POST",
+        json: { challenge_id: challengeId, credential, keep: true },
+      });
+      toast({ body: t("account.signedIn"), uniqueID: "auth" });
+      setValues({});
+      setChecked(false);
+      onSignedIn();
+    } catch (err) {
+      if (!attempt.still()) return;
+      const key =
+        err instanceof ApiError && err.code === "bad_credentials"
+          ? "passkey.failed"
+          : errorKey(err, API_ERRORS, "passkey.failed");
+      toast({ type: "error", body: t(key), uniqueID: "auth" });
+    }
+  };
+
+  // Conditional UI autofill: armed strictly when the server enables passkeys and `capabilities.conditionalGet === true`.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-armed only on open/mode/passkeys/rearmTick changes
+  useEffect(() => {
+    if (!isOpen || mode !== "login" || !passkeysEnabled || !hasWebAuthn()) {
+      return;
+    }
+    const open = opens.current;
+    const ac = new AbortController();
+    passkeyAbort.current = ac;
+    (async () => {
+      if (!(await supportsConditionalGet())) return;
+      if (ac.signal.aborted || opens.current !== open) return;
+      let ceremony: Ceremony;
+      try {
+        ceremony = await api<Ceremony>("/api/v1/auth/passkey/options", {
+          method: "POST",
+          signal: ac.signal,
+        });
+      } catch {
+        return;
+      }
+      if (ac.signal.aborted || opens.current !== open) return;
+      let credential: Record<string, unknown>;
+      try {
+        credential = await getPasskeyAssertion(ceremony.options, {
+          mediation: "conditional",
+          signal: ac.signal,
+        });
+      } catch (err) {
+        const name = webauthnErrorName(err);
+        if (name === "AbortError" || name === "NotAllowedError") return;
+        return;
+      }
+      if (ac.signal.aborted || opens.current !== open) return;
+      const attempt = flight.current.begin();
+      if (!attempt) return;
+      setBusy(true);
+      setPasskeyBusy(true);
+      try {
+        await finishPasskeyLogin(ceremony.challenge_id, credential, attempt);
+      } finally {
+        setPasskeyBusy(false);
+        if (attempt.finish()) setBusy(false);
+      }
+    })();
+    return () => {
+      ac.abort();
+      if (passkeyAbort.current === ac) passkeyAbort.current = null;
+    };
+  }, [isOpen, mode, passkeysEnabled, rearmTick]);
+
   const errorOf = (f: Field) =>
     checked ? problem(mode, f, value(f)) : undefined;
 
   const submit = async () => {
     if (flight.current.busy()) return;
+    abortPasskey();
     setChecked(true);
     const bad = FIELDS[mode].find((f) => problem(mode, f, value(f)));
     if (bad) {
@@ -186,7 +276,6 @@ export function SignInDialog({
         ask,
         still: attempt.still,
       });
-      // a registration the answer says is closed is not sent either
       if (waited === "cancelled" || !attempt.still()) return;
       if (mode === "register" && waited.answer?.open === false) {
         toast({
@@ -236,7 +325,56 @@ export function SignInDialog({
     }
   };
 
+  const signInWithPasskey = async () => {
+    if (flight.current.busy()) return;
+    abortPasskey();
+    const attempt = flight.current.begin();
+    if (!attempt) return;
+    const ac = new AbortController();
+    passkeyAbort.current = ac;
+    setBusy(true);
+    setPasskeyBusy(true);
+    let cancelled = false;
+    try {
+      const ceremony = await api<Ceremony>("/api/v1/auth/passkey/options", {
+        method: "POST",
+        signal: ac.signal,
+      });
+      if (!attempt.still()) return;
+      const credential = await getPasskeyAssertion(ceremony.options, {
+        signal: ac.signal,
+      });
+      if (!attempt.still()) return;
+      await finishPasskeyLogin(ceremony.challenge_id, credential, attempt);
+    } catch (err) {
+      const name = webauthnErrorName(err);
+      if (name === "AbortError" || name === "NotAllowedError") {
+        cancelled = true;
+      } else if (attempt.still()) {
+        toast({
+          type: "error",
+          body: t(
+            name === "NotSupportedError"
+              ? "passkey.unsupportedAlg"
+              : errorKey(err, API_ERRORS, "passkey.failed"),
+          ),
+          uniqueID: "auth",
+        });
+      }
+    } finally {
+      if (passkeyAbort.current === ac) passkeyAbort.current = null;
+      const stillOpen = attempt.still();
+      setPasskeyBusy(false);
+      if (attempt.finish()) setBusy(false);
+      if (cancelled && stillOpen) {
+        setRearmTick((n) => n + 1);
+      }
+    }
+  };
+
   const label = mode === "login" ? t("account.signIn") : t("account.register");
+  const showPasskeyButton =
+    mode === "login" && passkeysEnabled && hasWebAuthn();
   return (
     <>
       <Dialog isOpen={isOpen} onOpenChange={onOpenChange} purpose="form">
@@ -324,9 +462,7 @@ export function SignInDialog({
                             label={t(name)}
                             htmlName={f}
                             isRequired
-                            // a submit sends the values it started with, so they cannot change while it waits or sends
                             isReadOnly={busy}
-                            // the rule stays readable while typing (template form-wizard, page.tsx:453)
                             description={
                               f === "username" && mode === "register"
                                 ? t("account.usernameRule")
@@ -356,16 +492,33 @@ export function SignInDialog({
                         handle={verification}
                       />
                     )}
-                    <HStack>
-                      <Button
-                        type="submit"
-                        label={label}
-                        variant="primary"
-                        size="lg"
-                        width="100%"
-                        isLoading={busy}
-                      />
-                    </HStack>
+                    <VStack gap={2} hAlign="stretch">
+                      <HStack>
+                        <Button
+                          type="submit"
+                          label={label}
+                          variant="primary"
+                          size="lg"
+                          width="100%"
+                          isLoading={busy && !passkeyBusy}
+                          isDisabled={busy}
+                        />
+                      </HStack>
+                      {showPasskeyButton && (
+                        <HStack>
+                          <Button
+                            type="button"
+                            label={t("passkey.signIn")}
+                            variant="secondary"
+                            size="lg"
+                            width="100%"
+                            isLoading={passkeyBusy}
+                            isDisabled={busy}
+                            onClick={signInWithPasskey}
+                          />
+                        </HStack>
+                      )}
+                    </VStack>
                     {mode === "register" && (
                       <Text
                         type="supporting"

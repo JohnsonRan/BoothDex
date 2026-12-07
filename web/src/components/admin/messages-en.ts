@@ -224,7 +224,7 @@ export const adminEn: AdminDict = {
   "reset.submit": "Reset password",
   "reset.confirmTitle": "Reset the password of {name}?",
   "reset.confirmDesc":
-    "The user is signed out on every device and the old password stops working at once.",
+    "The user is signed out on every device, and their old password and passkeys stop working at once.",
   "reset.result": "New password for {name}",
   "reset.revoked": "{n} sessions signed out",
   "reset.copy": "Copy",
@@ -325,4 +325,7 @@ export const adminEn: AdminDict = {
   "givenUp.retriedOne": "The next AI processing run retries this item",
   "givenUp.stale": "Nothing left to retry; the list is up to date",
   "givenUp.empty": "AI processing hasn't given up on any item",
+  "error.reauthRequired": "Fresh identity verification is required to continue",
+  "error.passkeyReauth": "Accounts with passkeys must verify using a passkey",
+  "error.passkeysUnavailable": "Passkeys are not enabled for this site address",
 };

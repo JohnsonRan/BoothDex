@@ -12,7 +12,7 @@ use boothdex_core::ENRICH_ATTEMPTS;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
-use super::require_admin;
+use super::{require_admin, require_admin_fresh};
 use crate::{ApiError, AppState};
 
 /// Rows the list shows; the total says how many more there are, and "retry all" covers them too.
@@ -40,7 +40,7 @@ pub(super) async fn list(State(s): State<Arc<AppState>>, headers: HeaderMap) -> 
 }
 
 pub(super) async fn retry(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(id): Path<i64>) -> Result<Response, ApiError> {
-    let who = require_admin(&s, &headers).await?;
+    let who = require_admin_fresh(&s, &headers).await?;
     let reset = reset(&s.pool, &who, Some(id)).await?;
     // 0 when the item was retried already or is no longer given up: the list is out of date, not the request wrong
     println!("admin {who} retried AI enrichment of item {id} ({reset} reset)");
@@ -48,7 +48,7 @@ pub(super) async fn retry(State(s): State<Arc<AppState>>, headers: HeaderMap, Pa
 }
 
 pub(super) async fn retry_all(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
-    let who = require_admin(&s, &headers).await?;
+    let who = require_admin_fresh(&s, &headers).await?;
     let reset = reset(&s.pool, &who, None).await?;
     println!("admin {who} retried AI enrichment of {reset} items");
     Ok(Json(json!({ "reset": reset })).into_response())
@@ -103,7 +103,7 @@ mod tests {
         .execute(pool)
         .await
         .unwrap();
-        sqlx::query("insert into sessions (token_hash, user_id, expires_at) values ($1, 1, now() + interval '1 day')")
+        sqlx::query("insert into sessions (token_hash, user_id, expires_at, reauth_at, reauth_method) values ($1, 1, now() + interval '1 day', now(), 'password')")
             .bind(account::token_hash("tok-boss"))
             .execute(pool)
             .await

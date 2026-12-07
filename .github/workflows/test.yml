@@ -36,6 +36,9 @@ jobs:
       - run: cargo test --workspace -- --include-ignored
         env:
           DATABASE_URL: postgres://postgres:dev@localhost:5432/catalogue
+          # the passkey label test reads the server's log (account/passkey/migration_tests.rs)
+          PODMAN: docker
+          PG_CONTAINER: ${{ job.services.postgres.id }}
       # deny also turns Cargo's own lints into errors, such as `cargo::unused_dependencies` (Rust 1.100), which clippy's
       # -D warnings does not reach; deploy/Dockerfile allows them for cargo-chef's stub crates only
       - run: cargo clippy --workspace --all-targets -- -D warnings

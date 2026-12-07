@@ -23,7 +23,7 @@ const texts: LegalTexts = {
           {
             list: [
               "Your IP address and browser details, which come with every request. They're used to deliver pages and to limit abusive traffic; the rate limits are kept in memory only.",
-              "Sign-in attempts, successful or not, and failed checks of your current password: the IP address and, if the account exists, its username, written to the server log to detect password guessing and misuse.",
+              "Sign-in attempts (by password or passkey), successful or not, and failed checks of your current password: the IP address and, if the account exists, its username, written to the server log to detect credential guessing and misuse.",
               "What you search for. When semantic search is on, the search text is sent to an AI provider to work out its meaning, with nothing that identifies you.",
               "Guestbook messages: the nickname and message you enter are shown to every visitor, with the time you posted. The IP address you post from is written to the server log to stop abuse; it isn't stored with the message. Before you post, Cloudflare Turnstile checks that you're not an automated program, so Cloudflare receives your IP address and browser details.",
               "If you make many requests in a short time, the site may ask for a Cloudflare Turnstile check before it answers more. Passing it gives you the usual limits for 10 minutes; Cloudflare receives your IP address and browser details.",
@@ -35,7 +35,8 @@ const texts: LegalTexts = {
               "Your username, display name and email address.",
               "Your password, stored only as an Argon2 hash that can't be turned back into the password.",
               "Your settings (such as language, currency, appearance and avatar), favourites, saved searches, the avatars you own and recently viewed items (the latest 500).",
-              "For each device you sign in on: when you signed in, the browser (user agent), the IP address, and whether that sign-in or registration passed a Cloudflare Turnstile check. The first three let you tell your devices apart in Settings; while the site asks for the check, a device that passed keeps the usual limits. The time of your last sign-in is also recorded.",
+              "For each device you sign in on: when you signed in, the browser (user agent), the IP address, the time and method of the most recent re-authentication (used for admin actions), and whether that sign-in or registration passed a Cloudflare Turnstile check. The first three let you tell your devices apart in Settings; while the site asks for the check, a device that passed keeps the usual limits. The time of your last sign-in is also recorded.",
+              "Any passkeys you add to your account: a random WebAuthn user handle, and for each passkey its public key, credential ID, algorithm, the label you gave it, whether it is backed up, when it was created and when it was last used. The private key stays on your device or password manager and is never sent to this site.",
             ],
           },
         ],
@@ -54,6 +55,12 @@ const texts: LegalTexts = {
                   "Cookie",
                   "Keeps you signed in. Scripts can't read it.",
                   "30 days, or until you sign out",
+                ],
+                [
+                  "pk_ctx",
+                  "Cookie",
+                  "Binds a passkey sign-in challenge to this browser. Scripts can't read it.",
+                  "5 minutes",
                 ],
                 [
                   "pass",
@@ -155,7 +162,7 @@ const texts: LegalTexts = {
         heading: "Your choices and rights",
         body: [
           "You can change your settings at any time, and sign out other devices in Settings.",
-          "You can delete your account at any time in Settings > Your data. This immediately removes its devices, favourites, saved searches, owned avatars and viewing history.",
+          "You can delete your account at any time in Settings > Your data. This immediately removes its passkeys, devices, favourites, saved searches, owned avatars and viewing history.",
           "To have a guestbook message of yours deleted, contact {contact}.",
           "To get a copy of your data or correct it, or if you can't sign in to your account, contact {contact}.",
           "Depending on where you live (for example under the GDPR in the EU and UK, the APPI in Japan, PIPA in Korea or PIPL in China), you may have further rights, such as objecting to processing or complaining to a data protection authority.",
@@ -165,7 +172,7 @@ const texts: LegalTexts = {
         id: "security",
         heading: "Security",
         body: [
-          "Passwords and sign-in tokens are stored only as hashes, so even a copy of the database reveals neither. Scripts can't read the sign-in cookie. No system is completely secure, so use a password you don't use anywhere else.",
+          "Passwords and sign-in tokens are stored only as hashes, and passkeys store only their public key (the private key stays on your device or password manager), so even a copy of the database reveals no secret credential. Scripts can't read the sign-in cookie. No system is completely secure, so use a password you don't use anywhere else.",
         ],
       },
       {

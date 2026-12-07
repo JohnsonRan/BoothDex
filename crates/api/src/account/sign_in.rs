@@ -172,7 +172,7 @@ pub(crate) async fn sign_in(s: &AppState, ip: IpAddr, headers: &HeaderMap, b: Lo
 pub(crate) async fn registration(State(s): State<Arc<AppState>>) -> Result<Response, ApiError> {
     let config = turnstile::config(&s.pool).await?;
     let site_key = config.auth_keys().map(|(site, _)| site);
-    Ok(Json(json!({ "open": registration_open(&s.pool).await?, "site_key": site_key })).into_response())
+    Ok(Json(json!({ "open": registration_open(&s.pool).await?, "site_key": site_key, "passkeys": s.webauthn.is_some() })).into_response())
 }
 
 #[cfg(test)]

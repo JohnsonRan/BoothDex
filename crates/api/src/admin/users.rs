@@ -10,7 +10,7 @@ use axum::Json;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::require_admin;
+use super::{require_admin, require_admin_fresh};
 use crate::error::Refusal;
 use crate::{ApiError, AppState, account};
 
@@ -86,7 +86,7 @@ pub(super) struct Patch {
 /// Disabling signs the account out everywhere; enabling lets it sign in again with its old password and lifts its
 /// sign-in lockout.
 pub(super) async fn patch(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(id): Path<i64>, Json(b): Json<Patch>) -> Result<Response, ApiError> {
-    let who = require_admin(&s, &headers).await?;
+    let who = require_admin_fresh(&s, &headers).await?;
     let mut tx = s.pool.begin().await?;
     // the row lock orders this against a sign-in in flight (account/session.rs start_session)
     let row: Option<(String, bool)> = sqlx::query_as("select username, is_admin from users where id = $1 for update").bind(id).fetch_optional(&mut *tx).await?;
@@ -105,7 +105,7 @@ pub(super) async fn patch(State(s): State<Arc<AppState>>, headers: HeaderMap, Pa
 }
 
 pub(super) async fn remove_session(State(s): State<Arc<AppState>>, headers: HeaderMap, Path((id, session)): Path<(i64, i64)>) -> Result<Response, ApiError> {
-    require_admin(&s, &headers).await?;
+    require_admin_fresh(&s, &headers).await?;
     sqlx::query("delete from sessions where id = $1 and user_id = $2").bind(session).bind(id).execute(&s.pool).await?;
     Ok(Json(json!({ "ok": true })).into_response())
 }
@@ -126,7 +126,7 @@ mod tests {
         .fetch_all(&pool)
         .await
         .unwrap();
-        sqlx::query("insert into sessions (token_hash, user_id, expires_at) values ($1, $3, now() + interval '1 day'), ($2, $4, now() + interval '1 day')")
+        sqlx::query("insert into sessions (token_hash, user_id, expires_at, reauth_at, reauth_method) values ($1, $3, now() + interval '1 day', now(), 'password'), ($2, $4, now() + interval '1 day', null, null)")
             .bind(account::token_hash("tok-boss"))
             .bind(account::token_hash("tok-ann"))
             .bind(ids[0])

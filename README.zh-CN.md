@@ -61,7 +61,7 @@ docker compose up -d
 - 滚动一屏后出现“返回顶部”按钮，筛选条件和结果保持不变。
 - 商品在对话框中打开，包含完整 BOOTH 图集、变体、标题翻译与原图下载。
 - 猜你想看（登录后基于收藏与浏览记录推荐）、收藏夹、最近已看、记住常用的虚拟形象，以及可重命名、可通过 RSS 订阅的已保存搜索。
-- 在设置中修改显示名称和密码；修改密码后，其他设备会退出登录。
+- 在设置中修改显示名称、密码和管理通行密钥；修改密码后，其他设备会退出登录。通行密钥优先使用抗量子 ML-DSA（87 / 65 / 44），兼容 ES384 与 RS256，支持浏览器自动填充登录，且禁止所有 256 位椭圆曲线算法。
 - 顶栏的留言板无需账号即可留言（昵称、最多 500 个字符、10 行，并需通过 Cloudflare Turnstile 验证）。管理员可隐藏或删除留言，也可将留言标为已完成或不计划处理。
 - 管理员可要求登录和注册也通过 Turnstile 验证，并对未通过验证的访客施加更严格的限制（[Turnstile](docs/SERVICES.md#cloudflare-turnstile)，英文）。
 
@@ -110,7 +110,7 @@ docker compose up -d
 - `/admin` 管理后台实时显示运行状态和 30 天趋势图，可运行、停止和定时执行任务，并查看实时日志和历史，包括最近 30 天内未被之后同类运行补救的失败运行。
 - 列出 AI 增强放弃处理的商品，可逐个或批量重试。
 - 配置 AI 服务，开放或关闭注册。
-- 查找用户，查看其登录设备，让某台设备退出登录，禁用账号或重置密码。
+- 查找用户，查看其登录设备，让某台设备退出登录，禁用账号或重置密码（同时吊销其通行密钥）。`/admin` 中的写入操作每 10 分钟需要重新验证一次身份（已注册通行密钥的账号必须使用通行密钥，否则使用密码）。
 - 管理后台支持简体中文、英语和日语。
 
 <details>
@@ -238,7 +238,8 @@ target/release/worker once incremental '{"max_pages": 3, "full": true}'
 运行测试与静态检查：
 
 ```sh
-cargo test --workspace -- --include-ignored && CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets -- -D warnings
+PODMAN=podman cargo test --workspace -- --include-ignored && CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets -- -D warnings
+# 使用 Docker 运行 PostgreSQL 时省略 PODMAN=podman；容器名不是 boothdex-pg 时请额外设置 PG_CONTAINER=<名称>。
 python3 scripts/check-requirements.py && python3 scripts/test_check_requirements.py
 cd web && bun test && bunx next typegen && bunx tsc --noEmit && bunx biome check
 ```

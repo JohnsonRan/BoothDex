@@ -59,7 +59,7 @@ docker compose up -d
 - 1 画面分スクロールすると「トップへ戻る」ボタンが現れ、絞り込みと結果はそのままです。
 - 商品はダイアログで開き、BOOTH の全画像ギャラリー、バリエーション、タイトルの翻訳、画像ダウンロードを備えています。
 - おすすめ表示（ログイン時にお気に入りと閲覧履歴から提案）、お気に入り、最近見た商品、よく使うアバターの記憶、名前を変更して RSS で購読できる保存した検索。
-- 表示名とパスワードは設定で変更できます。パスワードを変更すると、ほかの端末はログアウトされます。
+- 表示名、パスワード、パスキーは設定で管理できます。パスワードを変更すると、ほかの端末はログアウトされます。パスキーは耐量子 ML-DSA (87 / 65 / 44) を優先し、ES384 と RS256 に対応します (256 ビット楕円曲線アルゴリズムは禁止)。ブラウザーの自動入力によるログインにも対応します。
 - 上部バーから、アカウントなしで書き込めるゲストブック (ニックネーム、500 文字・10 行まで、Cloudflare Turnstile の確認)。管理者はメッセージを非表示にしたり削除したりでき、完了または対応しないとして閉じることもできます。
 - 管理者は、サインインと新規登録に Turnstile の確認を求めたり、確認していない訪問者により厳しい制限をかけたりできます ([Turnstile](docs/SERVICES.md#cloudflare-turnstile)、英語)。
 
@@ -108,7 +108,7 @@ docker compose up -d
 - `/admin` の管理画面では、稼働状況のリアルタイム表示と過去 30 日間の推移グラフ、ジョブの実行・停止・スケジュール、リアルタイムログと履歴を確認できます。履歴には、過去 30 日間の失敗のうち、その後の同種の実行で解消されなかったものも表示されます。
 - AI エンリッチメントが諦めた商品を一覧し、1 件ずつまたはまとめて再試行できます。
 - AI プロバイダーの設定と、新規登録の受付・停止を行えます。
-- ユーザーを検索し、ログイン中の端末の確認とログアウト、アカウントの無効化、パスワードのリセットを行えます。
+- ユーザーを検索し、ログイン中の端末の確認とログアウト、アカウントの無効化、パスワードのリセット (登録済みパスキーも無効化) を行えます。`/admin` の変更操作は 10 分ごとに再認証が必要です (パスキー登録済みアカウントはパスキー、未登録はパスワード)。
 - 日本語・英語・簡体字中国語に対応しています。
 
 <details>
@@ -236,7 +236,8 @@ target/release/worker once incremental '{"max_pages": 3, "full": true}'
 テストと静的解析:
 
 ```sh
-cargo test --workspace -- --include-ignored && CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets -- -D warnings
+PODMAN=podman cargo test --workspace -- --include-ignored && CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets -- -D warnings
+# Docker で PostgreSQL を起動している場合は PODMAN=podman を省略してください。コンテナー名が boothdex-pg 以外のときは PG_CONTAINER=<名前> を指定します。
 python3 scripts/check-requirements.py && python3 scripts/test_check_requirements.py
 cd web && bun test && bunx next typegen && bunx tsc --noEmit && bunx biome check
 ```

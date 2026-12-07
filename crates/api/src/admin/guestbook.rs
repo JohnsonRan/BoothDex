@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::require_admin;
+use super::{require_admin, require_admin_fresh};
 use crate::error::Refusal;
 use crate::guestbook::GuestbookStatus;
 use crate::{ApiError, AppState};
@@ -50,7 +50,7 @@ pub(super) async fn patch(
     Path(id): Path<i64>,
     Json(b): Json<Moderation>,
 ) -> Result<Response, ApiError> {
-    let who = require_admin(&s, &headers).await?;
+    let who = require_admin_fresh(&s, &headers).await?;
     let changed: Option<(Option<chrono::DateTime<chrono::Utc>>, GuestbookStatus)> = sqlx::query_as(
         "update guestbook set
            hidden_at = case when $2 is null then hidden_at when $2 then coalesce(hidden_at, now()) end,
@@ -74,7 +74,7 @@ pub(super) async fn patch(
 }
 
 pub(super) async fn delete(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(id): Path<i64>) -> Result<Response, ApiError> {
-    let who = require_admin(&s, &headers).await?;
+    let who = require_admin_fresh(&s, &headers).await?;
     let gone = sqlx::query("delete from guestbook where id = $1").bind(id).execute(&s.pool).await?.rows_affected();
     if gone == 0 {
         return Err(Refusal::NoSuchEntry.into());
@@ -97,7 +97,7 @@ mod tests {
             .fetch_one(pool)
             .await
             .unwrap();
-        sqlx::query("insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + interval '1 day')")
+        sqlx::query("insert into sessions (token_hash, user_id, expires_at, reauth_at, reauth_method) values ($1, $2, now() + interval '1 day', now(), 'password')")
             .bind(account::token_hash("tok-boss"))
             .bind(boss)
             .execute(pool)

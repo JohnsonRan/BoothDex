@@ -38,6 +38,11 @@ fn generate() -> String {
         v1::Facets::decl(&cfg),
         account::owned::OwnedAvatars::decl(&cfg),
         account::searches::SavedSearch::decl(&cfg),
+        account::passkey::Ceremony::decl(&cfg),
+        account::passkey::step_up::ReauthStatus::decl(&cfg),
+        account::passkey::step_up::ReauthMethod::decl(&cfg),
+        account::passkey::manage::PasskeyList::decl(&cfg),
+        account::passkey::register::PasskeyItem::decl(&cfg),
     ];
     let mut out = String::from(
         "// Generated from the Rust response types (crates/api/src/api_types.rs). Do not edit:\n\
@@ -45,7 +50,12 @@ fn generate() -> String {
     );
     for d in decls {
         out.push_str("\nexport ");
-        out.push_str(&d);
+        for (i, line) in d.lines().enumerate() {
+            if i > 0 {
+                out.push('\n');
+            }
+            out.push_str(line.trim_end());
+        }
         out.push('\n');
     }
     out

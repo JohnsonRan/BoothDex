@@ -9,7 +9,7 @@ The public HTTP API of `api`, version 1, reached through `web` under `/api/v1`. 
 - Paged lists take `page`, from 1, and `per_page`.
 - Every error is `application/problem+json` ([RFC 9457](https://www.rfc-editor.org/rfc/rfc9457)) with a stable `code`.
 - A request over a rate limit is refused with `429` and `Retry-After`. When a Turnstile check lifts the limit, the problem's `code` is `verification_offered` and `site_key` holds the key for `POST /auth/verification`.
-- Account endpoints read the `session` cookie that `POST /auth/login` sets. A browser write that is not same-origin is refused with `cross_site_request`.
+- Account endpoints read the `session` cookie that `POST /auth/login` or `POST /auth/passkey/login` sets. A browser write that is not same-origin is refused with `cross_site_request`.
 - While the catalogue loads after a start, every operation answers `503` with `Retry-After` and the code `starting`.
 - Readiness is outside version 1: `GET /api/health` answers 200 once the catalogue is loaded and 503 while it loads.
 
@@ -27,11 +27,15 @@ The public HTTP API of `api`, version 1, reached through `web` under `/api/v1`. 
 | `GET /categories` | Smart categories |
 | `GET /search/suggestions?q=` | Items and filters that match a text |
 | `GET /search/related` | Related searches; see [Related searches](#related-searches) |
-| `GET /auth/registration` | Whether registration is open |
-| `POST /auth/register`, `/auth/login`, `/auth/logout` | Create an account, sign in, sign out |
+| `GET /auth/registration` | Whether registration is open, Turnstile site key, and whether passkeys are available |
+| `POST /auth/register`, `/auth/login`, `/auth/logout` | Create an account, sign in with password, sign out |
+| `POST /auth/passkey/options`, `/auth/passkey/login` | Start and finish discoverable passkey sign-in |
 | `POST /auth/verification` | Pass a Turnstile check for higher anonymous rate limits |
 | `GET`, `PATCH`, `DELETE /me` | The signed-in account: read it, change the display name, delete it |
 | `PUT /me/password` | Change the password |
+| `GET /me/passkeys`, `POST /me/passkeys/options`, `POST /me/passkeys` | List passkeys and register a new passkey |
+| `PATCH`, `DELETE /me/passkeys/{id}` | Rename or delete a passkey |
+| `GET /me/reauth`, `POST /me/reauth/options`, `POST /me/reauth`, `POST /me/reauth/password` | Read step-up status and re-authenticate with a passkey or password |
 | `GET`, `PATCH /me/preferences` | Stored site settings |
 | `GET`, `PUT /me/avatars` | The avatars the account owns |
 | `GET /me/favorites`, `/me/favorites/facets` | Search and count the favourite items |

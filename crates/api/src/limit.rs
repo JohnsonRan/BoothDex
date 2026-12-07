@@ -198,6 +198,9 @@ pub struct Limits {
     /// needs about one check per 10 minutes; the burst leaves room for a refused or expired token and a few visitors
     /// behind one address, and the refill holds an address to 60 siteverify requests an hour
     pub verify: RateLimiter,
+    /// `/auth/passkey/options`, each a sign-in challenge held for 5 minutes: 0.5 req/s, burst 10. Only this route
+    /// draws from it; the sign-in that answers the challenge draws from `auth`
+    pub passkey_options: RateLimiter,
     /// `warn_unforwarded`: one line a minute for the whole API
     pub unforwarded_log: RateLimiter,
 }
@@ -221,6 +224,7 @@ impl Default for Limits {
             account: RateLimiter::new(2.0, 30.0, 8192),
             guestbook: RateLimiter::new(3.0 / 600.0, 3.0, 8192),
             verify: RateLimiter::new(1.0 / 60.0, 5.0, 8192),
+            passkey_options: RateLimiter::new(0.5, 10.0, 8192),
             unforwarded_log: RateLimiter::new(1.0 / 60.0, 1.0, 1),
         }
     }

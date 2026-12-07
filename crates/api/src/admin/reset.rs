@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::require_admin;
+use super::require_admin_fresh;
 use crate::error::Refusal;
 use crate::{ApiError, AppState, account};
 
@@ -27,14 +27,14 @@ fn random_password() -> anyhow::Result<String> {
     Ok(raw.iter().map(|b| ALPHABET[*b as usize % ALPHABET.len()] as char).collect())
 }
 
-/// Sets a random password for a user, signs them out everywhere and lifts their sign-in lockout. The password is
-/// returned once, to the admin, who passes it on; it is never stored in plain text.
+/// Sets a random password for a user, signs them out everywhere, removes their passkeys and lifts their sign-in
+/// lockout. The password is returned once, to the admin, who passes it on; it is never stored in plain text.
 ///
 /// Only the primary admin (`AppState::primary_admin`) resets another admin's password (owner ruling 2026-12-06). No
 /// admin resets their own here: the reset would sign them out of the console that shows the new password, so
 /// Settings changes it. A refusal writes nothing.
 pub(super) async fn reset_password(State(s): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<ResetPassword>) -> Result<Response, ApiError> {
-    let who = require_admin(&s, &headers).await?;
+    let who = require_admin_fresh(&s, &headers).await?;
     // no stored name holds a NUL
     if !crate::error::storable(&b.username) {
         return Err(Refusal::NoSuchUser.into());
@@ -57,11 +57,13 @@ pub(super) async fn reset_password(State(s): State<Arc<AppState>>, headers: Head
         return Err(Refusal::AdminCannotBeReset.into());
     }
     sqlx::query("update users set password_hash = $2 where id = $1").bind(id).bind(hash).execute(&mut *tx).await?;
+    // a lost passkey must not outlive the recovery (docs/DEPLOY.md): the account comes back with its new password only
+    let passkeys = sqlx::query("delete from user_passkeys where user_id = $1").bind(id).execute(&mut *tx).await?.rows_affected();
     let sessions = sqlx::query("delete from sessions where user_id = $1").bind(id).execute(&mut *tx).await?.rows_affected();
     tx.commit().await?;
     s.throttle.clear(&username.to_lowercase());
     println!("admin {who} reset the password of {username}");
-    Ok(Json(json!({ "username": username, "password": password, "sessions_revoked": sessions })).into_response())
+    Ok(Json(json!({ "username": username, "password": password, "sessions_revoked": sessions, "passkeys_revoked": passkeys })).into_response())
 }
 
 #[cfg(test)]

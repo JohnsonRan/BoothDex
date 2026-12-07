@@ -3,7 +3,11 @@
 // after its request failed, carried no token, so the API refused it and the address spent one of its attempts.
 
 /** `/api/v1/auth/registration` */
-export type Registration = { open: boolean; site_key: string | null };
+export type Registration = {
+  open: boolean;
+  site_key: string | null;
+  passkeys?: boolean;
+};
 
 /** The widget as the dialog reads it when it sends. */
 export type Widget = {

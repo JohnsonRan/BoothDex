@@ -14,7 +14,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{key_hint, require_admin};
+use super::{key_hint, require_admin_fresh};
 use crate::error::Refusal;
 use crate::limit::ClientIp;
 use crate::turnstile::{self, TurnstileConfig, Verdict};
@@ -86,7 +86,7 @@ pub(super) async fn put(
     headers: HeaderMap,
     Json(b): Json<TurnstileSettings>,
 ) -> Result<Response, ApiError> {
-    let who = require_admin(&s, &headers).await?;
+    let who = require_admin_fresh(&s, &headers).await?;
     save(&s, ip, &who, b, |k| std::env::var(k).ok()).await
 }
 
@@ -152,7 +152,7 @@ async fn save(
 /// Checks the secret with a token no widget made: siteverify answers `invalid-input-secret` for a wrong secret and
 /// only `invalid-input-response` for a right one. The admin sees Cloudflare's codes, to troubleshoot.
 pub(super) async fn test(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
-    require_admin(&s, &headers).await?;
+    require_admin_fresh(&s, &headers).await?;
     let config = turnstile::config(&s.pool).await?;
     let Some((_, secret)) = config.keys() else { return Err(Refusal::VerificationUnavailable.into()) };
     match turnstile::siteverify(&s, secret, "boothdex-console-test", None, "").await {

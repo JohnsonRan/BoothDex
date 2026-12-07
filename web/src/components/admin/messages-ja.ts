@@ -223,7 +223,7 @@ export const adminJa: AdminDict = {
   "reset.submit": "パスワードをリセット",
   "reset.confirmTitle": "{name}のパスワードをリセットしますか?",
   "reset.confirmDesc":
-    "ユーザーはすべての端末からログアウトし、古いパスワードはすぐに無効になります。",
+    "ユーザーはすべての端末からログアウトし、古いパスワードと登録済みのパスキーはすべてすぐに無効になります。",
   "reset.result": "{name}の新しいパスワード",
   "reset.revoked": "{n} 件のセッションをログアウトしました",
   "reset.copy": "コピー",
@@ -324,4 +324,9 @@ export const adminJa: AdminDict = {
   "givenUp.retriedOne": "次回の AI 処理でこの商品を再試行します",
   "givenUp.stale": "再試行が必要な商品はありません。一覧を更新しました",
   "givenUp.empty": "AI 処理を断念した商品はありません",
+  "error.reauthRequired": "この操作を続けるには再認証が必要です",
+  "error.passkeyReauth":
+    "パスキー登録済みのアカウントはパスキーで再認証する必要があります",
+  "error.passkeysUnavailable":
+    "このサイト アドレスではパスキーを利用できません",
 };

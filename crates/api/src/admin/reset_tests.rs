@@ -25,7 +25,7 @@ pub(super) async fn accounts(pool: &PgPool, names: &[&str]) {
             .fetch_one(pool)
             .await
             .unwrap();
-        sqlx::query("insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + interval '1 day')")
+        sqlx::query("insert into sessions (token_hash, user_id, expires_at, reauth_at, reauth_method) values ($1, $2, now() + interval '1 day', now(), 'password')")
             .bind(account::token_hash(&format!("tok-{name}")))
             .bind(id)
             .execute(pool)
@@ -83,6 +83,7 @@ pub(super) fn refused(code: &str) -> (u16, Value) {
     let error = match code {
         "admin_cannot_be_reset" => "Only the first admin in ADMIN_USERNAMES can reset another admin's password.",
         "own_password_in_settings" => "Change your own password in Settings.",
+        "reauth_required" => "Confirm it's you first.",
         _ => unreachable!("{code}"),
     };
     (403, json!({ "ok": false, "code": code, "error": error }))

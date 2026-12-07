@@ -71,6 +71,9 @@ async fn build_state(pool: PgPool, admin_names: Option<Vec<String>>, index: Opti
         account::dummy_hash(),
         Some(std::time::Duration::from_secs(10)),
     )?;
+    if state.webauthn.is_none() {
+        println!("passkeys off: SITE_URL is not an https:// domain or http://localhost (account/passkey/)");
+    }
     Ok(AppState { admin_names, ..state })
 }
 

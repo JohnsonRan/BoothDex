@@ -350,4 +350,53 @@ export const ja: Dict = {
   "legal.updated": "最終更新日：{date}",
   "legal.consent":
     "アカウントを作成すると、{terms}と{privacy}に同意したものとみなされます。",
+  "passkey.signIn": "パスキーでログイン",
+  "passkey.title": "パスキー",
+  "passkey.desc":
+    "パスワード マネージャーやセキュリティ キーでパスワードなしにログインできます。耐量子 ML-DSA を優先し、P-256 と Ed25519 は拒否します。",
+  "passkey.add": "パスキーを追加",
+  "passkey.empty": "パスキーはまだ登録されていません。",
+  "passkey.loadFailed": "パスキーを読み込めませんでした",
+  "passkey.synced": "同期済み",
+  "passkey.created": "登録日",
+  "passkey.lastUsed": "最終使用",
+  "passkey.neverUsed": "未使用",
+  "passkey.name": "パスキー名",
+  "passkey.namePlaceholder": "例：1Password MacBook、YubiKey",
+  "passkey.nameLong": "64 文字以内にしてください",
+  "passkey.addTitle": "パスキーを追加",
+  "passkey.addDescPassword":
+    "名前と現在のパスワードを入力し、端末またはパスワード マネージャーで確認してください。",
+  "passkey.addDescFresh":
+    "名前を入力し、端末またはパスワード マネージャーで確認してください。",
+  "passkey.added": "パスキーを追加しました",
+  "passkey.renameTitle": "パスキー名を変更",
+  "passkey.rename": "名前を変更",
+  "passkey.renamed": "パスキー名を変更しました",
+  "passkey.deleteTitle": "パスキーを削除",
+  "passkey.deleteDesc":
+    "“{name}” を削除すると、このアカウントへのログインに使えなくなります。",
+  "passkey.deleted": "パスキーを削除しました",
+  "passkey.unavailable": "このサイト アドレスではパスキーを利用できません",
+  "passkey.unsupportedAlg":
+    "この認証器はこのサイトで無効なアルゴリズム (P-256 / Ed25519) のみに対応しています。ML-DSA・P-384・RS256 対応の認証器を使用してください。",
+  "passkey.exists": "このパスキーはすでにこのアカウントに登録されています",
+  "passkey.limit": "1 アカウントあたり最大 20 個まで登録できます",
+  "passkey.unknown": "パスキーが見つかりません",
+  "passkey.badName":
+    "機密情報やカード番号を含まない短い端末名を入力してください",
+  "passkey.none": "このアカウントにはパスキーが登録されていません",
+  "passkey.failed": "パスキーの検証に失敗しました。もう一度お試しください",
+  "reauth.title": "本人確認",
+  "reauth.desc":
+    "この操作を続けるには再認証が必要です。認証は 10 分間有効です。",
+  "reauth.verifyPasskey": "パスキーで確認",
+  "reauth.verifyPassword": "パスワードで確認",
+  "reauth.required": "再認証が必要です",
+  "reauth.passkeyRequired":
+    "パスキーを登録済みのアカウントはパスキーで再認証する必要があります",
+  "reauth.unavailableTitle": "このアドレスではパスキーを検証できません",
+  "reauth.unavailableDesc":
+    "パスキー登録済みのためパスワードでは再認証できません。元の HTTPS の SITE_URL を復元するか、デプロイ手順に沿って管理者パスワード リセットで旧パスキーを失効させてください。",
+  "reauth.done": "本人確認が完了しました",
 };

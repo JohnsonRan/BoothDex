@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
   ApiError,
   type ApiErrors,
+  adminReauth,
   api,
   errorKey,
   fetchAccount,
@@ -320,5 +321,94 @@ test("fetch priority is forwarded when supplied", async () => {
     expect(seenPriority).toBe("low");
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test("an /api/admin 403 reauth_required opens step-up once and retries, while non-admin routes never do", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalOpen = adminReauth.open;
+  const reauthRequired = () =>
+    Response.json(
+      { ok: false, code: "reauth_required", error: "Re-authenticate." },
+      { status: 403 },
+    );
+  const forbidden = () =>
+    Response.json(
+      { ok: false, code: "forbidden", error: "Forbidden." },
+      { status: 403 },
+    );
+  let answers: (() => Response)[] = [];
+  let sent = 0;
+  let prompted = 0;
+  let passes = true;
+  globalThis.fetch = (async () => {
+    sent++;
+    return (answers.shift() ?? (() => Response.json({ ok: true })))();
+  }) as unknown as typeof fetch;
+  adminReauth.open = async () => {
+    prompted++;
+    return passes;
+  };
+  const reset = (next: (() => Response)[], pass: boolean) => {
+    [sent, prompted, answers, passes] = [0, 0, next, pass];
+  };
+  try {
+    // admin route + reauth_required -> prompt once and retry
+    reset([reauthRequired], true);
+    expect(await api("/api/admin/jobs", { method: "POST", json: {} })).toEqual({
+      ok: true,
+    });
+    expect([sent, prompted]).toEqual([2, 1]);
+
+    // second 403 reauth_required does not loop
+    reset([reauthRequired, reauthRequired], true);
+    const second = (await api("/api/admin/jobs", { method: "POST" }).catch(
+      (e) => e,
+    )) as ApiError;
+    expect([second.status, second.code, sent, prompted]).toEqual([
+      403,
+      "reauth_required",
+      2,
+      1,
+    ]);
+
+    // cancelled step-up rethrows without retry
+    reset([reauthRequired], false);
+    const cancelled = (await api("/api/admin/jobs", { method: "POST" }).catch(
+      (e) => e,
+    )) as ApiError;
+    expect([cancelled.status, cancelled.code, sent, prompted]).toEqual([
+      403,
+      "reauth_required",
+      1,
+      1,
+    ]);
+
+    // other 403 codes on /api/admin never open step-up
+    reset([forbidden], true);
+    const other = (await api("/api/admin/users/1/reset", {
+      method: "POST",
+    }).catch((e) => e)) as ApiError;
+    expect([other.status, other.code, sent, prompted]).toEqual([
+      403,
+      "forbidden",
+      1,
+      0,
+    ]);
+
+    // non-admin routes (e.g. Settings passkey delete) never use adminReauth
+    reset([reauthRequired], true);
+    const nonAdmin = (await api("/api/v1/me/passkeys/1", {
+      method: "DELETE",
+    }).catch((e) => e)) as ApiError;
+    expect([nonAdmin.status, nonAdmin.code, sent, prompted]).toEqual([
+      403,
+      "reauth_required",
+      1,
+      0,
+    ]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    adminReauth.open = originalOpen;
   }
 });
