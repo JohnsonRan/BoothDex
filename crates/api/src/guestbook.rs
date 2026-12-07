@@ -5,9 +5,9 @@
 
 use std::sync::Arc;
 
+use axum::Json;
 use axum::extract::{RawQuery, State};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::error::Refusal;
@@ -105,7 +105,9 @@ fn blank(s: &str) -> bool {
 /// does), trimmed, and each run of blank lines one empty line, so a message cannot be a tall block of nothing.
 /// `web/src/components/guestbook/rules.ts` (`normalBody`) does the same.
 fn normal_body(body: &str) -> String {
-    let body = body.replace("\r\n", "\n").replace(['\u{2028}', '\u{2029}'], "\n");
+    let body = body
+        .replace("\r\n", "\n")
+        .replace(['\u{2028}', '\u{2029}'], "\n");
     let mut lines: Vec<&str> = Vec::new();
     for line in body.trim().split('\n') {
         if !blank(line) {
@@ -123,12 +125,20 @@ fn normal_body(body: &str) -> String {
 fn validate(nickname: &str, body: &str) -> Result<(String, String), Refusal> {
     let nickname = nickname.trim();
     let body = normal_body(body);
-    let shown = |s: &str, max: usize| (1..=max).contains(&s.chars().count()) && !blank(s) && !s.chars().any(|c| within(INVISIBLE, c));
+    let shown = |s: &str, max: usize| {
+        (1..=max).contains(&s.chars().count())
+            && !blank(s)
+            && !s.chars().any(|c| within(INVISIBLE, c))
+    };
     if !shown(nickname, NICKNAME_MAX)
         || !shown(&body, BODY_MAX)
         || body.split('\n').count() > BODY_LINES
-        || nickname.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
-        || body.chars().any(|c| c.is_control() && c != '\n' && c != '\t')
+        || nickname
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+        || body
+            .chars()
+            .any(|c| c.is_control() && c != '\n' && c != '\t')
     {
         return Err(Refusal::BadGuestbookEntry);
     }
@@ -136,8 +146,14 @@ fn validate(nickname: &str, body: &str) -> Result<(String, String), Refusal> {
 }
 
 /// The newest page, or with `before` the page older than that id.
-pub(crate) async fn list(State(s): State<Arc<AppState>>, ClientIp(ip): ClientIp, tier: Tier, RawQuery(q): RawQuery) -> Result<Response, ApiError> {
-    let before: Option<i64> = crate::v1::query::Query::parse(q.as_deref().unwrap_or_default()).num("before");
+pub(crate) async fn list(
+    State(s): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
+    tier: Tier,
+    RawQuery(q): RawQuery,
+) -> Result<Response, ApiError> {
+    let before: Option<i64> =
+        crate::v1::query::Query::parse(q.as_deref().unwrap_or_default()).num("before");
     s.limits.lookup.check(ip, &tier).await?;
     let mut entries: Vec<GuestbookEntry> = sqlx::query_as(
         "select id, nickname, body, status, created_at from guestbook
@@ -149,8 +165,17 @@ pub(crate) async fn list(State(s): State<Arc<AppState>>, ClientIp(ip): ClientIp,
     .await?;
     let more = entries.len() as i64 > PAGE;
     entries.truncate(PAGE as usize);
-    let site_key = s.turnstile_config().await?.keys().map(|(site, _)| site.to_owned());
-    Ok(Json(GuestbookPage { entries, more, site_key }).into_response())
+    let site_key = s
+        .turnstile_config()
+        .await?
+        .keys()
+        .map(|(site, _)| site.to_owned());
+    Ok(Json(GuestbookPage {
+        entries,
+        more,
+        site_key,
+    })
+    .into_response())
 }
 
 #[derive(Deserialize)]
@@ -160,7 +185,11 @@ pub(crate) struct NewEntry {
     pub(crate) token: String,
 }
 
-pub(crate) async fn add(s: &AppState, ip: std::net::IpAddr, b: NewEntry) -> Result<GuestbookEntry, ApiError> {
+pub(crate) async fn add(
+    s: &AppState,
+    ip: std::net::IpAddr,
+    b: NewEntry,
+) -> Result<GuestbookEntry, ApiError> {
     // checked before the token: a refused form costs siteverify nothing, and a visitor fixes it without a new check
     let (nickname, body) = validate(&b.nickname, &b.body)?;
     s.limits.guestbook.check(ip)?;

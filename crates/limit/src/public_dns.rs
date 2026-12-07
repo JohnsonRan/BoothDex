@@ -30,7 +30,9 @@ impl std::fmt::Debug for NoPublicAddress {
 impl std::error::Error for NoPublicAddress {}
 
 /// Every address a host name resolves to. `PublicOnly::with_lookup` takes one in place of the system resolver.
-pub type Lookup = Arc<dyn Fn(&str) -> Pin<Box<dyn Future<Output = io::Result<Vec<IpAddr>>> + Send>> + Send + Sync>;
+pub type Lookup = Arc<
+    dyn Fn(&str) -> Pin<Box<dyn Future<Output = io::Result<Vec<IpAddr>>> + Send>> + Send + Sync,
+>;
 
 /// The public addresses among `addrs`, for a connection; `None` when there is none.
 pub fn keep_public(addrs: impl IntoIterator<Item = IpAddr>) -> Option<Vec<IpAddr>> {
@@ -57,14 +59,19 @@ impl PublicOnly {
     }
 
     pub fn with_lookup(lookup: Lookup) -> Self {
-        Self { lookup: Some(lookup) }
+        Self {
+            lookup: Some(lookup),
+        }
     }
 
     /// Every address `host` resolves to, public or not.
     pub async fn addresses(&self, host: &str) -> io::Result<Vec<IpAddr>> {
         match &self.lookup {
             Some(lookup) => lookup(host).await,
-            None => Ok(tokio::net::lookup_host((host, 0)).await?.map(|a| a.ip()).collect()),
+            None => Ok(tokio::net::lookup_host((host, 0))
+                .await?
+                .map(|a| a.ip())
+                .collect()),
         }
     }
 }
@@ -93,12 +100,20 @@ mod tests {
     }
 
     /// An answer, what a connection keeps of it, and whether a save takes it.
-    type Case = (&'static [&'static str], Option<&'static [&'static str]>, bool);
+    type Case = (
+        &'static [&'static str],
+        Option<&'static [&'static str]>,
+        bool,
+    );
 
     #[test]
     fn a_connection_keeps_the_public_answers_and_a_save_needs_all_of_them() {
         let cases: [Case; 6] = [
-            (&["8.8.8.8", "2606:4700::1111"], Some(&["8.8.8.8", "2606:4700::1111"]), true),
+            (
+                &["8.8.8.8", "2606:4700::1111"],
+                Some(&["8.8.8.8", "2606:4700::1111"]),
+                true,
+            ),
             (&["8.8.8.8", "10.0.0.1", "::1"], Some(&["8.8.8.8"]), false),
             (&["127.0.0.1", "169.254.169.254", "fd00::1"], None, false),
             (&["::ffff:127.0.0.1"], None, false),
@@ -122,17 +137,33 @@ mod tests {
 
     async fn resolve(r: &PublicOnly, host: &str) -> Result<Vec<IpAddr>, String> {
         let name: Name = host.parse().unwrap();
-        r.resolve(name).await.map(|a| a.map(|s| s.ip()).collect()).map_err(|e| e.to_string())
+        r.resolve(name)
+            .await
+            .map(|a| a.map(|s| s.ip()).collect())
+            .map_err(|e| e.to_string())
     }
 
     /// Resolution only: no connection is made and nothing leaves the host.
     #[tokio::test]
     async fn every_resolution_filters_the_current_answer() {
-        let r = PublicOnly::with_lookup(scripted(vec![ips(&["127.0.0.1", "8.8.8.8"]), ips(&["8.8.8.8"]), ips(&["127.0.0.1"])]));
-        assert_eq!(resolve(&r, "provider.test").await.unwrap(), ips(&["8.8.8.8"]));
-        assert_eq!(resolve(&r, "provider.test").await.unwrap(), ips(&["8.8.8.8"]));
+        let r = PublicOnly::with_lookup(scripted(vec![
+            ips(&["127.0.0.1", "8.8.8.8"]),
+            ips(&["8.8.8.8"]),
+            ips(&["127.0.0.1"]),
+        ]));
+        assert_eq!(
+            resolve(&r, "provider.test").await.unwrap(),
+            ips(&["8.8.8.8"])
+        );
+        assert_eq!(
+            resolve(&r, "provider.test").await.unwrap(),
+            ips(&["8.8.8.8"])
+        );
         // the answer turned private after an earlier connection was allowed
         let refused = resolve(&r, "provider.test").await.unwrap_err();
-        assert!(refused.contains("resolves to no public address"), "{refused}");
+        assert!(
+            refused.contains("resolves to no public address"),
+            "{refused}"
+        );
     }
 }

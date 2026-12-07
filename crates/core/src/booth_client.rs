@@ -27,19 +27,37 @@ pub struct BoothClient {
 impl BoothClient {
     /// `attempts` >= 1; 429, 5xx and network errors are retried with backoff until it runs out.
     pub fn new(attempts: u32, timeout: Duration) -> Result<Self> {
-        Ok(Self::from_reqwest(reqwest::Client::builder().user_agent(UA).timeout(timeout).build()?, attempts))
+        Ok(Self::from_reqwest(
+            reqwest::Client::builder()
+                .user_agent(UA)
+                .timeout(timeout)
+                .build()?,
+            attempts,
+        ))
     }
 
     pub fn from_reqwest(client: reqwest::Client, attempts: u32) -> Self {
-        Self { client, attempts: attempts.max(1), origin: "https://booth.pm".into(), counters: Counters::default() }
+        Self {
+            client,
+            attempts: attempts.max(1),
+            origin: "https://booth.pm".into(),
+            counters: Counters::default(),
+        }
     }
 
     /// A client for a local stand-in at `origin` instead of Booth, so tests reach no real upstream. It ignores
     /// `HTTP_PROXY`, which would otherwise carry its loopback requests to the proxy.
     #[cfg(any(test, feature = "test-util"))]
     pub fn stand_in(origin: impl Into<String>, attempts: u32, timeout: Duration) -> Result<Self> {
-        let client = reqwest::Client::builder().user_agent(UA).timeout(timeout).no_proxy().build()?;
-        Ok(Self { origin: origin.into(), ..Self::from_reqwest(client, attempts) })
+        let client = reqwest::Client::builder()
+            .user_agent(UA)
+            .timeout(timeout)
+            .no_proxy()
+            .build()?;
+        Ok(Self {
+            origin: origin.into(),
+            ..Self::from_reqwest(client, attempts)
+        })
     }
 
     pub fn origin(&self) -> &str {
@@ -63,7 +81,11 @@ impl BoothClient {
                     if attempt == last {
                         break;
                     }
-                    let wait = r.headers().get("retry-after").and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(2u64.pow(attempt + 1));
+                    let wait = r
+                        .headers()
+                        .get("retry-after")
+                        .and_then(|v| v.to_str().ok()?.parse().ok())
+                        .unwrap_or(2u64.pow(attempt + 1));
                     tokio::time::sleep(Duration::from_secs(wait.min(300))).await;
                 }
                 Ok(r) => {
@@ -85,8 +107,13 @@ impl BoothClient {
     /// Item JSON from the English site, so the category name matches the archive ("3D Clothing").
     /// `Ok(None)` = Booth says the item is gone.
     pub async fn item(&self, id: i64) -> Result<Option<Value>> {
-        match self.get(&format!("{}/en/items/{id}.json", self.origin)).await? {
-            Some(body) => Ok(Some(serde_json::from_str(&body).with_context(|| format!("item {id}"))?)),
+        match self
+            .get(&format!("{}/en/items/{id}.json", self.origin))
+            .await?
+        {
+            Some(body) => Ok(Some(
+                serde_json::from_str(&body).with_context(|| format!("item {id}"))?,
+            )),
             None => Ok(None),
         }
     }

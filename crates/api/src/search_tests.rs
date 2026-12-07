@@ -19,8 +19,15 @@ async fn semantic_search_uses_vectors_with_and_without_a_named_model(pool: PgPoo
 /// The handlers' `block_in_place` needs a multi-threaded runtime; `sqlx::test` gives a current-thread one.
 pub(crate) async fn multi_thread(check: impl Future<Output = ()> + Send + 'static) {
     tokio::task::spawn_blocking(move || {
-        tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap().block_on(check);
-    }).await.unwrap();
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(check);
+    })
+    .await
+    .unwrap();
 }
 
 pub(crate) fn app(pool: PgPool, catalog: Catalog, avatars: Lookup) -> Arc<AppState> {
@@ -44,7 +51,13 @@ fn snapshot(catalog: Catalog, avatars: Lookup, related: crate::related::Related)
 }
 
 /// `http_secs`: the timeout of the API's outgoing requests, the embedding provider's included.
-fn app_with(pool: PgPool, catalog: Catalog, avatars: Lookup, related: crate::related::Related, http_secs: u64) -> Arc<AppState> {
+fn app_with(
+    pool: PgPool,
+    catalog: Catalog,
+    avatars: Lookup,
+    related: crate::related::Related,
+    http_secs: u64,
+) -> Arc<AppState> {
     crate::install_tls();
     Arc::new(
         AppState::new(
@@ -63,14 +76,30 @@ fn app_with(pool: PgPool, catalog: Catalog, avatars: Lookup, related: crate::rel
 /// `state` with the provider's address check off, for a test whose provider is a loopback stand-in.
 fn loopback_provider(state: Arc<AppState>) -> Arc<AppState> {
     let state = Arc::try_unwrap(state).ok().unwrap();
-    Arc::new(AppState { provider: boothdex_core::provider::Provider::loopback(Some(std::time::Duration::from_secs(10)), None).unwrap(), ..state })
+    Arc::new(AppState {
+        provider: boothdex_core::provider::Provider::loopback(
+            Some(std::time::Duration::from_secs(10)),
+            None,
+        )
+        .unwrap(),
+        ..state
+    })
 }
 
 /// Embeddings from a provider at a closed local port, so a search that asks for one fails at once and reaches no
 /// upstream; refuses to run when the environment names another provider.
 async fn closed_provider(pool: &PgPool) {
-    for (key, expected) in [("AI_BASE_URL", "http://127.0.0.1:9"), ("AI_API_KEY", "test"), ("AI_EMBED_MODEL", "test-model")] {
-        assert!(std::env::var(key).ok().is_none_or(|v| v.trim().is_empty() || v.trim() == expected), "unset {key} or use its local test value");
+    for (key, expected) in [
+        ("AI_BASE_URL", "http://127.0.0.1:9"),
+        ("AI_API_KEY", "test"),
+        ("AI_EMBED_MODEL", "test-model"),
+    ] {
+        assert!(
+            std::env::var(key)
+                .ok()
+                .is_none_or(|v| v.trim().is_empty() || v.trim() == expected),
+            "unset {key} or use its local test value"
+        );
     }
     sqlx::query("insert into app_settings (key, value) values ('ai', '{\"base_url\":\"http://127.0.0.1:9\",\"api_key\":\"test\",\"embed_model\":\"test-model\"}')")
         .execute(pool).await.unwrap();
@@ -80,7 +109,11 @@ async fn check_semantic_search(pool: PgPool) {
     closed_provider(&pool).await;
     let mut vector = vec![0.0; boothdex_core::embed::DIMS];
     vector[0] = 1.0;
-    for (id, title, x, y) in [(1i64, "ボブカット", 1.0, 0.0), (2, "ドレス", 0.0, 1.0), (3, "ヘアセット", 1.0, 0.1)] {
+    for (id, title, x, y) in [
+        (1i64, "ボブカット", 1.0, 0.0),
+        (2, "ドレス", 0.0, 1.0),
+        (3, "ヘアセット", 1.0, 0.1),
+    ] {
         let mut v = vec![0.0; boothdex_core::embed::DIMS];
         (v[0], v[1]) = (x, y);
         sqlx::query("insert into items (id, title, author_name, author_uri, is_adult, status, scraped_at, booth_category, embedding)
@@ -94,32 +127,84 @@ async fn check_semantic_search(pool: PgPool) {
         .bind(boothdex_core::embed::HalfVector::from_f32_slice(&vector)).execute(&pool).await.unwrap();
 
     let catalog = Catalog::build(db::load_docs(&pool).await.unwrap(), 0, None).unwrap();
-    let state = app(pool, catalog, Lookup::new(vec![(vec!["shinano".into()], json!({ "slug": "shinano" }), 2)]));
+    let state = app(
+        pool,
+        catalog,
+        Lookup::new(vec![(
+            vec!["shinano".into()],
+            json!({ "slug": "shinano" }),
+            2,
+        )]),
+    );
     let shinano = |w: &str| json!([{ "kind": "avatar", "slug": "shinano", "words": [w], "typo": w == "Shinnano" }]);
     // a misspelt model name is read as the model, and the site is told a typo was allowed; typo=false takes the words
     // as typed, while a name spelt right still counts
     for (query, expected, semantic, recognized, typo) in [
         ("q=silky%20strands", vec![1, 3], "used", json!([]), false),
-        ("q=Shinano%20silky%20strands", vec![1], "used", shinano("Shinano"), false),
-        ("q=Shinnano%20silky%20strands", vec![1], "used", shinano("Shinnano"), true),
-        ("q=Shinnano%20silky%20strands&typo=false", vec![], "unavailable", json!([]), false),
-        ("q=Shinano%20silky%20strands&typo=false", vec![1], "used", shinano("Shinano"), false),
-        ("q=silky%20strands&semantic=false", vec![], "skipped", json!([]), false),
+        (
+            "q=Shinano%20silky%20strands",
+            vec![1],
+            "used",
+            shinano("Shinano"),
+            false,
+        ),
+        (
+            "q=Shinnano%20silky%20strands",
+            vec![1],
+            "used",
+            shinano("Shinnano"),
+            true,
+        ),
+        (
+            "q=Shinnano%20silky%20strands&typo=false",
+            vec![],
+            "unavailable",
+            json!([]),
+            false,
+        ),
+        (
+            "q=Shinano%20silky%20strands&typo=false",
+            vec![1],
+            "used",
+            shinano("Shinano"),
+            false,
+        ),
+        (
+            "q=silky%20strands&semantic=false",
+            vec![],
+            "skipped",
+            json!([]),
+            false,
+        ),
     ] {
         let body = search_json(&state, query).await;
         assert_eq!(body["semantic"], semantic, "{body}");
         assert_eq!(body["recognized"], recognized, "{body}");
-        assert_eq!((&body["typo_tolerant"], &body["name_typo"]), (&json!(typo), &json!(typo)), "{body}");
-        let ids: Vec<i64> = body["items"].as_array().unwrap().iter().map(|item| item["id"].as_i64().unwrap()).collect();
+        assert_eq!(
+            (&body["typo_tolerant"], &body["name_typo"]),
+            (&json!(typo), &json!(typo)),
+            "{body}"
+        );
+        let ids: Vec<i64> = body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["id"].as_i64().unwrap())
+            .collect();
         assert_eq!(ids, expected, "query {query}");
         assert_eq!(body["total"], expected.len());
     }
 
     // the facets of an empty search answer what it finds without each filter group; the meaning-based matches of the
     // request carry over (the provider at 127.0.0.1:9 never answers, the stored embedding does)
-    let empty = "q=silky%20strands&avatar=shinano&price_min=100000&without=avatar&without=price_min";
+    let empty =
+        "q=silky%20strands&avatar=shinano&price_min=100000&without=avatar&without=price_min";
     let body = search_json(&state, empty).await;
-    assert_eq!((&body["total"], &body["semantic"], &body["typo_tolerant"]), (&json!(0), &json!("used"), &json!(false)), "{body}");
+    assert_eq!(
+        (&body["total"], &body["semantic"], &body["typo_tolerant"]),
+        (&json!(0), &json!("used"), &json!(false)),
+        "{body}"
+    );
     let facets = facets_json(&state, empty).await;
     assert_eq!(facets["wider_counts"], json!([0, 1]), "{facets}");
 }
@@ -134,7 +219,10 @@ async fn check_pending_embedding(pool: PgPool) {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     for key in ["AI_BASE_URL", "AI_API_KEY", "AI_EMBED_MODEL"] {
-        assert!(std::env::var(key).ok().is_none_or(|v| v.trim().is_empty()), "unset {key}: this test's provider is a local stand-in");
+        assert!(
+            std::env::var(key).ok().is_none_or(|v| v.trim().is_empty()),
+            "unset {key}: this test's provider is a local stand-in"
+        );
     }
     let mut vector = vec![0.0; boothdex_core::embed::DIMS];
     vector[0] = 1.0;
@@ -158,9 +246,17 @@ async fn check_pending_embedding(pool: PgPool) {
     tokio::spawn(async move { axum::serve(listener, provider).await.unwrap() });
     sqlx::query("insert into app_settings (key, value) values ('ai', $1)")
         .bind(json!({ "base_url": base_url, "api_key": "test", "embed_model": "test-model" }))
-        .execute(&pool).await.unwrap();
+        .execute(&pool)
+        .await
+        .unwrap();
     let catalog = Catalog::build(db::load_docs(&pool).await.unwrap(), 0, None).unwrap();
-    let state = loopback_provider(app_with(pool, catalog, Lookup::new(Vec::new()), Default::default(), 10));
+    let state = loopback_provider(app_with(
+        pool,
+        catalog,
+        Lookup::new(Vec::new()),
+        Default::default(),
+        10,
+    ));
 
     // the first search answers with words only while the provider works on; the same search within the provider's
     // time waits for that request instead of sending another, and uses its vector
@@ -172,12 +268,22 @@ async fn check_pending_embedding(pool: PgPool) {
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
     // with every provider slot taken, a search that waits in vain is unavailable, not pending, and asks nothing
-    let held = state.embed_permits.clone().acquire_many_owned(4).await.unwrap();
+    let held = state
+        .embed_permits
+        .clone()
+        .acquire_many_owned(4)
+        .await
+        .unwrap();
     let no_slot = search_json(&state, "q=wavy%20bangs").await;
     assert_eq!(no_slot["semantic"], "unavailable", "{no_slot}");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     // so is a search the address's embedding budget refuses
-    while state.limits.embed_ip.take("203.0.113.40".parse().unwrap()).is_ok() {}
+    while state
+        .limits
+        .embed_ip
+        .take("203.0.113.40".parse().unwrap())
+        .is_ok()
+    {}
     let refused = search_json(&state, "q=curly%20bangs").await;
     assert_eq!(refused["semantic"], "unavailable", "{refused}");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
@@ -192,23 +298,35 @@ async fn a_reload_during_a_search_leaves_it_on_the_snapshot_it_started_with(pool
 
 async fn check_reload_mid_search(pool: PgPool) {
     for key in ["AI_BASE_URL", "AI_API_KEY", "AI_EMBED_MODEL"] {
-        assert!(std::env::var(key).ok().is_none_or(|v| v.trim().is_empty()), "unset {key}: this test's provider is a local stand-in");
+        assert!(
+            std::env::var(key).ok().is_none_or(|v| v.trim().is_empty()),
+            "unset {key}: this test's provider is a local stand-in"
+        );
     }
     sqlx::raw_sql("insert into items (id, title, author_name, author_uri, is_adult, status, scraped_at) values
                    (1, 'ボブカット', 'creator', 'https://example.test', false, 'ok', now()),
                    (2, 'ボブカット', 'creator', 'https://example.test', false, 'ok', now());")
         .execute(&pool).await.unwrap();
-    let (one, two): (Vec<_>, Vec<_>) = db::load_docs(&pool).await.unwrap().into_iter().partition(|d| d.id == 1);
-    let (first, second) = (Catalog::build(one, 0, None).unwrap(), Catalog::build(two, 0, None).unwrap());
+    let (one, two): (Vec<_>, Vec<_>) = db::load_docs(&pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .partition(|d| d.id == 1);
+    let (first, second) = (
+        Catalog::build(one, 0, None).unwrap(),
+        Catalog::build(two, 0, None).unwrap(),
+    );
     // a local stand-in provider that swaps in the catalogue of item 2, where the words name a category, while the
     // search waits for the query's embedding, then refuses the request
     let state_slot: Arc<std::sync::OnceLock<Arc<AppState>>> = Default::default();
-    let reload: Arc<std::sync::Mutex<Option<Catalog>>> = Arc::new(std::sync::Mutex::new(Some(second)));
+    let reload: Arc<std::sync::Mutex<Option<Catalog>>> =
+        Arc::new(std::sync::Mutex::new(Some(second)));
     let (slot, next) = (state_slot.clone(), reload.clone());
     let provider = axum::Router::new().fallback(move || {
         if let (Some(state), Some(catalog)) = (slot.get(), next.lock().unwrap().take()) {
             let mut next = snapshot(catalog, Lookup::new(Vec::new()), Default::default());
-            next.category_phrases.insert(crate::text::fold("ボブカット"), "hair--short".into());
+            next.category_phrases
+                .insert(crate::text::fold("ボブカット"), "hair--short".into());
             state.snap.store(Arc::new(next));
         }
         async { (StatusCode::BAD_REQUEST, "no") }
@@ -218,16 +336,34 @@ async fn check_reload_mid_search(pool: PgPool) {
     tokio::spawn(async move { axum::serve(listener, provider).await.unwrap() });
     sqlx::query("insert into app_settings (key, value) values ('ai', $1)")
         .bind(json!({ "base_url": base_url, "api_key": "test", "embed_model": "test-model" }))
-        .execute(&pool).await.unwrap();
+        .execute(&pool)
+        .await
+        .unwrap();
     let state = loopback_provider(app(pool.clone(), first, Lookup::new(Vec::new())));
     state_slot.set(state.clone()).ok();
 
     let during = search_json(&state, "q=%E3%83%9C%E3%83%96%E3%82%AB%E3%83%83%E3%83%88").await;
-    assert!(reload.lock().unwrap().is_none(), "the provider was asked during the search");
-    assert_eq!(during["items"].as_array().unwrap().iter().map(|i| i["id"].as_i64().unwrap()).collect::<Vec<_>>(), [1], "{during}");
+    assert!(
+        reload.lock().unwrap().is_none(),
+        "the provider was asked during the search"
+    );
+    assert_eq!(
+        during["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["id"].as_i64().unwrap())
+            .collect::<Vec<_>>(),
+        [1],
+        "{during}"
+    );
     assert_eq!(during["recognized"], json!([]), "{during}");
     // the next search reads the new snapshot
-    let after = search_json(&state, "q=%E3%83%9C%E3%83%96%E3%82%AB%E3%83%83%E3%83%88&semantic=false").await;
+    let after = search_json(
+        &state,
+        "q=%E3%83%9C%E3%83%96%E3%82%AB%E3%83%83%E3%83%88&semantic=false",
+    )
+    .await;
     assert_eq!(after["items"][0]["id"], 2, "{after}");
 }
 
@@ -243,7 +379,10 @@ async fn check_refused_provider(pool: PgPool) {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     for key in ["AI_BASE_URL", "AI_API_KEY", "AI_EMBED_MODEL"] {
-        assert!(std::env::var(key).ok().is_none_or(|v| v.trim().is_empty()), "unset {key}: this test's provider is a local stand-in");
+        assert!(
+            std::env::var(key).ok().is_none_or(|v| v.trim().is_empty()),
+            "unset {key}: this test's provider is a local stand-in"
+        );
     }
     let mut vector = vec![0.0; boothdex_core::embed::DIMS];
     vector[0] = 1.0;
@@ -267,13 +406,22 @@ async fn check_refused_provider(pool: PgPool) {
     tokio::spawn(async move { axum::serve(listener, provider).await.unwrap() });
     sqlx::query("insert into app_settings (key, value) values ('ai', $1)")
         .bind(json!({ "base_url": base_url, "api_key": "test", "embed_model": "test-model" }))
-        .execute(&pool).await.unwrap();
+        .execute(&pool)
+        .await
+        .unwrap();
     let catalog = Catalog::build(db::load_docs(&pool).await.unwrap(), 0, None).unwrap();
     let state = app(pool, catalog, Lookup::new(Vec::new()));
 
     let stored = search_json(&state, "q=silky%20strands").await;
     assert_eq!(stored["semantic"], "used", "{stored}");
-    assert!(stored["trace"].as_array().unwrap().iter().any(|s| s["step"] == "embed_db"), "{stored}");
+    assert!(
+        stored["trace"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["step"] == "embed_db"),
+        "{stored}"
+    );
     let fresh = search_json(&state, "q=wavy%20bangs").await;
     assert_eq!(fresh["semantic"], "unavailable", "{fresh}");
     assert_eq!(calls.load(Ordering::SeqCst), 0);
@@ -326,7 +474,12 @@ async fn reload_while_waiting<T: Send + 'static>(
     sqlx::query(lock).execute(&mut *held).await.unwrap();
     let request = tokio::spawn(request);
     let waiting = "select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'";
-    while sqlx::query_scalar::<_, i64>(waiting).fetch_one(pool).await.unwrap() == 0 {
+    while sqlx::query_scalar::<_, i64>(waiting)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+        == 0
+    {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     state.snap.store(Arc::new(next));
@@ -346,31 +499,109 @@ async fn check_reload_mid_read(pool: PgPool) {
         .fetch_one(&pool).await.unwrap();
     sqlx::query("insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + interval '1 day')")
         .bind(account::token_hash("tok-a")).bind(user).execute(&pool).await.unwrap();
-    sqlx::query("insert into favourites (user_id, item_id) values ($1, 2)").bind(user).execute(&pool).await.unwrap();
+    sqlx::query("insert into favourites (user_id, item_id) values ($1, 2)")
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
     // both items, and a catalogue where item 2 is the first doc
     let both = || async { Catalog::build(db::load_docs(&pool).await.unwrap(), 0, None).unwrap() };
-    let second = || async { Catalog::build(db::load_docs(&pool).await.unwrap().into_iter().filter(|d| d.id == 2).collect(), 0, None).unwrap() };
-    let rocket = || Lookup::new(vec![(vec!["rocket".into()], json!({ "slug": "rocket" }), 1)]);
+    let second = || async {
+        Catalog::build(
+            db::load_docs(&pool)
+                .await
+                .unwrap()
+                .into_iter()
+                .filter(|d| d.id == 2)
+                .collect(),
+            0,
+            None,
+        )
+        .unwrap()
+    };
+    let rocket = || {
+        Lookup::new(vec![(
+            vec!["rocket".into()],
+            json!({ "slug": "rocket" }),
+            1,
+        )])
+    };
     let state = app(pool.clone(), both().await, rocket());
     let ip = limit::ClientIp("203.0.113.43".parse().unwrap());
     let body = |r: Result<Response, ApiError>| async move {
-        serde_json::from_slice::<Value>(&to_bytes(r.unwrap_or_else(IntoResponse::into_response).into_body(), 1024 * 1024).await.unwrap()).unwrap()
+        serde_json::from_slice::<Value>(
+            &to_bytes(
+                r.unwrap_or_else(IntoResponse::into_response).into_body(),
+                1024 * 1024,
+            )
+            .await
+            .unwrap(),
+        )
+        .unwrap()
     };
 
     // favourites resolved on the catalogue the search runs on: the reload comes while it reads the session
     let mut headers = HeaderMap::new();
     headers.insert(header::COOKIE, "session=tok-a".parse().unwrap());
-    let favourites = crate::v1::favourites(State(state.clone()), ip, crate::limit::Tier::Base, headers, RawQuery(None));
+    let favourites = crate::v1::favourites(
+        State(state.clone()),
+        ip,
+        crate::limit::Tier::Base,
+        headers,
+        RawQuery(None),
+    );
     let next = snapshot(second().await, Lookup::new(Vec::new()), Default::default());
-    let found = body(reload_while_waiting(&pool, "lock table sessions in access exclusive mode", &state, next, favourites).await).await;
-    assert_eq!(found["items"].as_array().unwrap().iter().map(|i| i["id"].as_i64().unwrap()).collect::<Vec<_>>(), [2], "{found}");
+    let found = body(
+        reload_while_waiting(
+            &pool,
+            "lock table sessions in access exclusive mode",
+            &state,
+            next,
+            favourites,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(
+        found["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["id"].as_i64().unwrap())
+            .collect::<Vec<_>>(),
+        [2],
+        "{found}"
+    );
 
     // the palette lists the models of the snapshot its items came from: the reload comes while it reads the items
-    state.snap.store(Arc::new(snapshot(both().await, rocket(), Default::default())));
-    let listed = crate::v1::suggestions(State(state.clone()), ip, crate::limit::Tier::Base, RawQuery(Some("q=rock".into())));
+    state.snap.store(Arc::new(snapshot(
+        both().await,
+        rocket(),
+        Default::default(),
+    )));
+    let listed = crate::v1::suggestions(
+        State(state.clone()),
+        ip,
+        crate::limit::Tier::Base,
+        RawQuery(Some("q=rock".into())),
+    );
     let next = snapshot(second().await, Lookup::new(Vec::new()), Default::default());
-    let found = body(reload_while_waiting(&pool, "lock table items in access exclusive mode", &state, next, listed).await).await;
-    assert_eq!(found["avatars"], json!([{ "slug": "rocket", "item_count": 1 }]), "{found}");
+    let found = body(
+        reload_while_waiting(
+            &pool,
+            "lock table items in access exclusive mode",
+            &state,
+            next,
+            listed,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(
+        found["avatars"],
+        json!([{ "slug": "rocket", "item_count": 1 }]),
+        "{found}"
+    );
 }
 
 #[sqlx::test(migrations = "../core/migrations")]
@@ -387,20 +618,53 @@ async fn check_feed_and_palette(pool: PgPool) {
                    (2, 'Rock Band Tee', 'creator', 'https://example.test', false, 'ok', now(), now() - interval '1 day', 100),
                    (3, 'Plain Socks', 'creator', 'https://example.test', false, 'ok', now(), now() - interval '3 days', 200);")
         .execute(&pool).await.unwrap();
-    let state = app(pool.clone(), Catalog::build(db::load_docs(&pool).await.unwrap(), 0, None).unwrap(), Lookup::new(Vec::new()));
+    let state = app(
+        pool.clone(),
+        Catalog::build(db::load_docs(&pool).await.unwrap(), 0, None).unwrap(),
+        Lookup::new(Vec::new()),
+    );
     let ip = limit::ClientIp("203.0.113.30".parse().unwrap());
     let body = |r: Response| async { to_bytes(r.into_body(), 1024 * 1024).await.unwrap() };
 
     // a saved search's own order and page size do not change the feed: newest first, all of them
-    let feed = crate::v1::feed(State(state.clone()), ip, crate::limit::Tier::Base, RawQuery(Some("sort=price&order=asc&per_page=1&page=2".into()))).await.unwrap_or_else(IntoResponse::into_response);
+    let feed = crate::v1::feed(
+        State(state.clone()),
+        ip,
+        crate::limit::Tier::Base,
+        RawQuery(Some("sort=price&order=asc&per_page=1&page=2".into())),
+    )
+    .await
+    .unwrap_or_else(IntoResponse::into_response);
     let xml = String::from_utf8(body(feed).await.to_vec()).unwrap();
-    let titles: Vec<&str> = xml.split("<item><title>").skip(1).map(|t| t.split('<').next().unwrap()).collect();
-    assert_eq!(titles, ["Rock Band Tee", "Rock&amp;Roll Hoodie", "Plain Socks"]);
+    let titles: Vec<&str> = xml
+        .split("<item><title>")
+        .skip(1)
+        .map(|t| t.split('<').next().unwrap())
+        .collect();
+    assert_eq!(
+        titles,
+        ["Rock Band Tee", "Rock&amp;Roll Hoodie", "Plain Socks"]
+    );
 
     // an `&` in the text stays part of it: both words must match, so the other "Rock" item is left out
-    let found = crate::v1::suggestions(State(state), ip, crate::limit::Tier::Base, RawQuery(Some("q=Rock%26Roll".into()))).await.unwrap_or_else(IntoResponse::into_response);
+    let found = crate::v1::suggestions(
+        State(state),
+        ip,
+        crate::limit::Tier::Base,
+        RawQuery(Some("q=Rock%26Roll".into())),
+    )
+    .await
+    .unwrap_or_else(IntoResponse::into_response);
     let json: Value = serde_json::from_slice(&body(found).await).unwrap();
-    assert_eq!(json["items"].as_array().unwrap().iter().map(|i| i["id"].as_i64().unwrap()).collect::<Vec<_>>(), [1]);
+    assert_eq!(
+        json["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["id"].as_i64().unwrap())
+            .collect::<Vec<_>>(),
+        [1]
+    );
 }
 
 #[sqlx::test(migrations = "../core/migrations")]
@@ -410,17 +674,36 @@ async fn a_search_also_finds_what_the_tag_translating_it_finds(pool: PgPool) {
 }
 
 async fn search_json(state: &Arc<AppState>, query: &str) -> Value {
-    respond_json(crate::v1::list(State(state.clone()), limit::ClientIp("203.0.113.40".parse().unwrap()), crate::limit::Tier::Base, HeaderMap::new(), RawQuery(Some(query.into())))).await
+    respond_json(crate::v1::list(
+        State(state.clone()),
+        limit::ClientIp("203.0.113.40".parse().unwrap()),
+        crate::limit::Tier::Base,
+        HeaderMap::new(),
+        RawQuery(Some(query.into())),
+    ))
+    .await
 }
 
 async fn facets_json(state: &Arc<AppState>, query: &str) -> Value {
-    respond_json(crate::v1::list_facets(State(state.clone()), limit::ClientIp("203.0.113.40".parse().unwrap()), crate::limit::Tier::Base, HeaderMap::new(), RawQuery(Some(query.into())))).await
+    respond_json(crate::v1::list_facets(
+        State(state.clone()),
+        limit::ClientIp("203.0.113.40".parse().unwrap()),
+        crate::limit::Tier::Base,
+        HeaderMap::new(),
+        RawQuery(Some(query.into())),
+    ))
+    .await
 }
 
 async fn respond_json(response: impl Future<Output = Result<Response, ApiError>>) -> Value {
     let response = response.await.unwrap_or_else(IntoResponse::into_response);
     assert_eq!(response.status(), StatusCode::OK);
-    serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 1024 * 1024).await.unwrap()).unwrap()
+    serde_json::from_slice(
+        &axum::body::to_bytes(response.into_body(), 1024 * 1024)
+            .await
+            .unwrap(),
+    )
+    .unwrap()
 }
 
 async fn check_expansion(pool: PgPool) {
@@ -441,39 +724,115 @@ async fn check_expansion(pool: PgPool) {
     .execute(&pool)
     .await
     .unwrap();
-    let avatars = Lookup::new(vec![(vec!["shinano".into()], json!({ "slug": "shinano" }), 2)]);
-    let state = app(pool.clone(), Catalog::build(db::load_docs(&pool).await.unwrap(), 0, None).unwrap(), avatars);
-    let ids = |body: &Value| body["items"].as_array().unwrap().iter().map(|i| i["id"].as_i64().unwrap()).collect::<Vec<_>>();
+    let avatars = Lookup::new(vec![(
+        vec!["shinano".into()],
+        json!({ "slug": "shinano" }),
+        2,
+    )]);
+    let state = app(
+        pool.clone(),
+        Catalog::build(db::load_docs(&pool).await.unwrap(), 0, None).unwrap(),
+        avatars,
+    );
+    let ids = |body: &Value| {
+        body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["id"].as_i64().unwrap())
+            .collect::<Vec<_>>()
+    };
 
     // semantic=false: no embedding is asked for. The words' own matches rank first, the tag's follow and are counted.
     let both = search_json(&state, "q=skirt&semantic=false&per_page=100").await;
-    assert_eq!((&both["total"], &both["expanded_with"]), (&json!(22), &json!(["スカート"])), "{both}");
-    assert_eq!(facets_json(&state, "q=skirt&semantic=false").await["booth_categories"], json!({ "3D Clothing": 12, "3D Accessory": 10 }));
+    assert_eq!(
+        (&both["total"], &both["expanded_with"]),
+        (&json!(22), &json!(["スカート"])),
+        "{both}"
+    );
+    assert_eq!(
+        facets_json(&state, "q=skirt&semantic=false").await["booth_categories"],
+        json!({ "3D Clothing": 12, "3D Accessory": 10 })
+    );
     let mut first = ids(&both)[..12].to_vec();
     first.sort();
     assert_eq!(first, (1..=12).collect::<Vec<_>>());
     let words = search_json(&state, "q=skirt&semantic=false&expand=false&per_page=100").await;
-    assert_eq!((&words["total"], &words["expanded_with"]), (&json!(12), &json!([])), "{words}");
-    assert_eq!(facets_json(&state, "q=skirt&semantic=false&expand=false").await["booth_categories"], json!({ "3D Clothing": 12 }));
+    assert_eq!(
+        (&words["total"], &words["expanded_with"]),
+        (&json!(12), &json!([])),
+        "{words}"
+    );
+    assert_eq!(
+        facets_json(&state, "q=skirt&semantic=false&expand=false").await["booth_categories"],
+        json!({ "3D Clothing": 12 })
+    );
     // a model named in the query: the other words are translated, and what the tag finds must fit the model
     let fitting = search_json(&state, "q=shinano%20skirt&semantic=false&per_page=100").await;
-    assert_eq!((ids(&fitting), &fitting["expanded_with"]), (vec![1, 13], &json!(["スカート"])), "{fitting}");
+    assert_eq!(
+        (ids(&fitting), &fitting["expanded_with"]),
+        (vec![1, 13], &json!(["スカート"])),
+        "{fitting}"
+    );
     // the facets of an empty search count what it finds without its filter from the same matches
-    for (query, wider) in [("q=skirt&semantic=false&price_min=100000&without=price_min", 22), ("q=skirt&semantic=false&expand=false&price_min=100000&without=price_min", 12)] {
+    for (query, wider) in [
+        (
+            "q=skirt&semantic=false&price_min=100000&without=price_min",
+            22,
+        ),
+        (
+            "q=skirt&semantic=false&expand=false&price_min=100000&without=price_min",
+            12,
+        ),
+    ] {
         let body = search_json(&state, query).await;
-        assert_eq!((&body["total"], &body["expanded_with"]), (&json!(0), &json!([])), "{query}: {body}");
-        assert_eq!(facets_json(&state, query).await["wider_counts"], json!([wider]), "{query}");
+        assert_eq!(
+            (&body["total"], &body["expanded_with"]),
+            (&json!(0), &json!([])),
+            "{query}: {body}"
+        );
+        assert_eq!(
+            facets_json(&state, query).await["wider_counts"],
+            json!([wider]),
+            "{query}"
+        );
     }
 
     // the feed searches the words alone, without the tag chosen to translate them; the palette searches the tag too,
     // held to a model it names; a link names its item alone
     let ip = limit::ClientIp("203.0.113.41".parse().unwrap());
-    let feed = crate::v1::feed(State(state.clone()), ip, crate::limit::Tier::Base, RawQuery(Some("q=skirt".into()))).await.unwrap_or_else(IntoResponse::into_response);
-    let xml = String::from_utf8(to_bytes(feed.into_body(), 1024 * 1024).await.unwrap().to_vec()).unwrap();
+    let feed = crate::v1::feed(
+        State(state.clone()),
+        ip,
+        crate::limit::Tier::Base,
+        RawQuery(Some("q=skirt".into())),
+    )
+    .await
+    .unwrap_or_else(IntoResponse::into_response);
+    let xml = String::from_utf8(
+        to_bytes(feed.into_body(), 1024 * 1024)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
     assert_eq!(xml.matches("<item>").count(), 12);
-    for (query, count) in [("q=skirt", 22), ("q=shinano%20skirt", 2), ("q=https%3A%2F%2Fbooth.pm%2Fja%2Fitems%2F13", 1)] {
-        let found = crate::v1::suggestions(State(state.clone()), ip, crate::limit::Tier::Base, RawQuery(Some(query.into()))).await.unwrap_or_else(IntoResponse::into_response);
-        let json: Value = serde_json::from_slice(&to_bytes(found.into_body(), 1024 * 1024).await.unwrap()).unwrap();
+    for (query, count) in [
+        ("q=skirt", 22),
+        ("q=shinano%20skirt", 2),
+        ("q=https%3A%2F%2Fbooth.pm%2Fja%2Fitems%2F13", 1),
+    ] {
+        let found = crate::v1::suggestions(
+            State(state.clone()),
+            ip,
+            crate::limit::Tier::Base,
+            RawQuery(Some(query.into())),
+        )
+        .await
+        .unwrap_or_else(IntoResponse::into_response);
+        let json: Value =
+            serde_json::from_slice(&to_bytes(found.into_body(), 1024 * 1024).await.unwrap())
+                .unwrap();
         assert_eq!(json["item_count"], count, "{query}: {json}");
     }
 }
@@ -503,34 +862,87 @@ async fn check_item_reference(pool: PgPool) {
     .execute(&pool)
     .await
     .unwrap();
-    let state = app(pool.clone(), Catalog::build(db::load_docs(&pool).await.unwrap(), 0, None).unwrap(), Lookup::new(Vec::new()));
-    let ids = |body: &Value| body["items"].as_array().unwrap().iter().map(|i| i["id"].as_i64().unwrap()).collect::<Vec<_>>();
-    let asked_for_embedding = |body: &Value| body["trace"].as_array().unwrap().iter().any(|s| s["step"] == "settings");
+    let state = app(
+        pool.clone(),
+        Catalog::build(db::load_docs(&pool).await.unwrap(), 0, None).unwrap(),
+        Lookup::new(Vec::new()),
+    );
+    let ids = |body: &Value| {
+        body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["id"].as_i64().unwrap())
+            .collect::<Vec<_>>()
+    };
+    let asked_for_embedding = |body: &Value| {
+        body["trace"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["step"] == "settings")
+    };
 
     // the named item first, then what the number finds as text; no embedding is asked for and no tag searched
     let number = search_json(&state, "q=70001&per_page=100").await;
-    assert_eq!((&number["total"], &number["semantic"], &number["expanded_with"]), (&json!(13), &json!("skipped"), &json!([])), "{number}");
+    assert_eq!(
+        (
+            &number["total"],
+            &number["semantic"],
+            &number["expanded_with"]
+        ),
+        (&json!(13), &json!("skipped"), &json!([])),
+        "{number}"
+    );
     assert_eq!(ids(&number)[0], 70001);
     assert!(!asked_for_embedding(&number), "{number}");
-    for link in ["https://booth.pm/ko/items/70001", "https://shop.booth.pm/items/70001/"] {
+    for link in [
+        "https://booth.pm/ko/items/70001",
+        "https://shop.booth.pm/items/70001/",
+    ] {
         let body = search_json(&state, &format!("q={link}")).await;
-        assert_eq!((ids(&body), &body["semantic"]), (vec![70001], &json!("skipped")), "{link}: {body}");
+        assert_eq!(
+            (ids(&body), &body["semantic"]),
+            (vec![70001], &json!("skipped")),
+            "{link}: {body}"
+        );
         assert!(!asked_for_embedding(&body), "{body}");
     }
     // a link to an item the catalogue lacks finds nothing, and is not embedded either
     let missing = search_json(&state, "q=https://booth.pm/ja/items/99999").await;
-    assert_eq!((&missing["total"], &missing["semantic"]), (&json!(0), &json!("skipped")), "{missing}");
+    assert_eq!(
+        (&missing["total"], &missing["semantic"]),
+        (&json!(0), &json!("skipped")),
+        "{missing}"
+    );
     // a number that is no item's id is searched as today: the embedding is asked for (the closed port refuses it)
     let text = search_json(&state, "q=99999").await;
-    assert_eq!((&text["total"], &text["semantic"]), (&json!(0), &json!("unavailable")), "{text}");
+    assert_eq!(
+        (&text["total"], &text["semantic"]),
+        (&json!(0), &json!("unavailable")),
+        "{text}"
+    );
     assert!(asked_for_embedding(&text), "{text}");
 
     // the palette lists it first too, and does not search the number as the tag either
     let ip = limit::ClientIp("203.0.113.42".parse().unwrap());
     for (q, count) in [("70001", 13), ("https://booth.pm/ja/items/70001", 1)] {
-        let found = crate::v1::suggestions(State(state.clone()), ip, crate::limit::Tier::Base, RawQuery(Some(format!("q={q}")))).await.unwrap_or_else(IntoResponse::into_response);
-        let json: Value = serde_json::from_slice(&to_bytes(found.into_body(), 1024 * 1024).await.unwrap()).unwrap();
-        assert_eq!((&json["items"][0]["id"], &json["item_count"]), (&json!(70001), &json!(count)), "{q}: {json}");
+        let found = crate::v1::suggestions(
+            State(state.clone()),
+            ip,
+            crate::limit::Tier::Base,
+            RawQuery(Some(format!("q={q}"))),
+        )
+        .await
+        .unwrap_or_else(IntoResponse::into_response);
+        let json: Value =
+            serde_json::from_slice(&to_bytes(found.into_body(), 1024 * 1024).await.unwrap())
+                .unwrap();
+        assert_eq!(
+            (&json["items"][0]["id"], &json["item_count"]),
+            (&json!(70001), &json!(count)),
+            "{q}: {json}"
+        );
     }
 }
 
@@ -554,7 +966,11 @@ async fn check_related(pool: PgPool) {
         boothdex_core::embed::HalfVector::from_f32_slice(&v)
     };
     for id in 1..=40i64 {
-        let (tag, near) = if id <= 20 { ("long skirt", unit(1, 0.9)) } else { ("pleats", unit(2, 0.8)) };
+        let (tag, near) = if id <= 20 {
+            ("long skirt", unit(1, 0.9))
+        } else {
+            ("pleats", unit(2, 0.8))
+        };
         sqlx::query("insert into items (id, title, author_name, author_uri, is_adult, status, scraped_at, booth_tags, embedding)
                      values ($1, 'Skirt ' || $1, 'shop ' || ($1 % 5), 'https://example.test', false, 'ok', now(), array[$2], $3::halfvec)")
             .bind(id).bind(tag).bind(near).execute(&pool).await.unwrap();
@@ -579,49 +995,101 @@ async fn check_related(pool: PgPool) {
     }
     let rows = db::load_tag_rows(&pool).await.unwrap();
     let words = crate::tag_words::TagWords::new(rows.iter().map(crate::tag_words::TagRow::words));
-    let catalog = Catalog::build_with_tag_words(db::load_docs(&pool).await.unwrap(), &words, 0, None).unwrap();
+    let catalog =
+        Catalog::build_with_tag_words(db::load_docs(&pool).await.unwrap(), &words, 0, None)
+            .unwrap();
     let centroids = TagCentroids::current(&pool, &catalog, None).await.unwrap();
-    let related = Related { avatars: AvatarNames::new(["Shinano"]), centroids, labels: TagLabels::new(&rows, catalog.tags()) };
-    let state = app_with(pool.clone(), catalog, Lookup::new(vec![(vec!["shinano".into()], json!({ "slug": "shinano" }), 20)]), related, 2);
+    let related = Related {
+        avatars: AvatarNames::new(["Shinano"]),
+        centroids,
+        labels: TagLabels::new(&rows, catalog.tags()),
+    };
+    let state = app_with(
+        pool.clone(),
+        catalog,
+        Lookup::new(vec![(
+            vec!["shinano".into()],
+            json!({ "slug": "shinano" }),
+            20,
+        )]),
+        related,
+        2,
+    );
     let ip = "203.0.113.50".parse().unwrap();
-    let used = || sqlx::query_as::<_, (i32, chrono::DateTime<chrono::Utc>)>("select hits, last_used_at from query_embeddings where query = 'skirt'").fetch_one(&pool);
+    let used = || {
+        sqlx::query_as::<_, (i32, chrono::DateTime<chrono::Utc>)>(
+            "select hits, last_used_at from query_embeddings where query = 'skirt'",
+        )
+        .fetch_one(&pool)
+    };
     let before = used().await.unwrap();
     let searches = |query: &'static str| {
         let state = state.clone();
         async move {
-            let response = crate::v1::related(State(state), limit::ClientIp(ip), RawQuery(Some(query.into())))
-                .await
-                .unwrap_or_else(IntoResponse::into_response);
+            let response = crate::v1::related(
+                State(state),
+                limit::ClientIp(ip),
+                RawQuery(Some(query.into())),
+            )
+            .await
+            .unwrap_or_else(IntoResponse::into_response);
             assert_eq!(response.status(), StatusCode::OK, "{query}");
-            let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap()).unwrap();
+            let body: Value =
+                serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap())
+                    .unwrap();
             body["searches"].clone()
         }
     };
 
     // nearest first; a model named in the query stays in each destination, which finds only what fits it
-    assert_eq!(searches("q=skirt").await, json!([{ "label": "long skirt", "q": "long skirt" }, { "label": "pleats", "q": "pleats" }]));
+    assert_eq!(
+        searches("q=skirt").await,
+        json!([{ "label": "long skirt", "q": "long skirt" }, { "label": "pleats", "q": "pleats" }])
+    );
     // in the visitor's language (the site's `lang`), searched as such when its words find the items
-    assert_eq!(searches("q=skirt&lang=zh").await, json!([{ "label": "长裙", "q": "长裙" }, { "label": "百褶裙", "q": "百褶裙" }]));
-    assert_eq!(searches("q=Shinano%20skirt&lang=ja").await, json!([{ "label": "ロングスカート", "q": "Shinano ロングスカート" }]));
-    assert_eq!(searches("q=Shinano%20skirt").await, json!([{ "label": "long skirt", "q": "Shinano long skirt" }]));
+    assert_eq!(
+        searches("q=skirt&lang=zh").await,
+        json!([{ "label": "长裙", "q": "长裙" }, { "label": "百褶裙", "q": "百褶裙" }])
+    );
+    assert_eq!(
+        searches("q=Shinano%20skirt&lang=ja").await,
+        json!([{ "label": "ロングスカート", "q": "Shinano ロングスカート" }])
+    );
+    assert_eq!(
+        searches("q=Shinano%20skirt").await,
+        json!([{ "label": "long skirt", "q": "Shinano long skirt" }])
+    );
     // a misspelt model name is read as the model unless typo=false asks for the words as typed
-    assert_eq!(searches("q=Shinnano%20skirt").await, json!([{ "label": "long skirt", "q": "Shinnano long skirt" }]));
+    assert_eq!(
+        searches("q=Shinnano%20skirt").await,
+        json!([{ "label": "long skirt", "q": "Shinnano long skirt" }])
+    );
     assert_eq!(searches("q=Shinnano%20skirt&typo=false").await, json!([]));
     // the embedding a search keeps in memory counts as stored
     let mut kept = vec![0.0; boothdex_core::embed::DIMS];
     kept[0] = 1.0;
     state.embed_cache.insert("test-model\ncoat".into(), kept);
-    assert_eq!(searches("q=coat").await, json!([{ "label": "long skirt", "q": "long skirt" }, { "label": "pleats", "q": "pleats" }]));
+    assert_eq!(
+        searches("q=coat").await,
+        json!([{ "label": "long skirt", "q": "long skirt" }, { "label": "pleats", "q": "pleats" }])
+    );
     // reading the stored embedding counts no use
     assert_eq!(used().await.unwrap(), before);
     // none for a query without a stored embedding, which is not asked for: no row is stored and the embedding budget
     // of the address is whole
     assert_eq!(searches("q=dress").await, json!([]));
-    let stored: i64 = sqlx::query_scalar("select count(*) from query_embeddings").fetch_one(&pool).await.unwrap();
+    let stored: i64 = sqlx::query_scalar("select count(*) from query_embeddings")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     assert_eq!(stored, 2);
     assert!((0..8).all(|_| state.limits.embed_ip.take(ip).is_ok()));
     // none for an item named by its link, or without words
-    for query in ["q=https://booth.pm/ja/items/1", "q=Shinano", "content_rating=all"] {
+    for query in [
+        "q=https://booth.pm/ja/items/1",
+        "q=Shinano",
+        "content_rating=all",
+    ] {
         assert_eq!(searches(query).await, json!([]), "{query}");
     }
     // none once the configured model is not the one of the item embeddings, though searches stored vectors from it,
@@ -630,15 +1098,24 @@ async fn check_related(pool: PgPool) {
         .bind(unit(3, 1.0)).execute(&pool).await.unwrap();
     let config = (*state.ai_config().await.unwrap()).clone();
     for model in [Some("other-model".to_owned()), None] {
-        state.ai.store(Some(Arc::new(boothdex_core::settings::AiConfig { embed_model: model.clone(), ..config.clone() })));
+        state
+            .ai
+            .store(Some(Arc::new(boothdex_core::settings::AiConfig {
+                embed_model: model.clone(),
+                ..config.clone()
+            })));
         assert_eq!(searches("q=skirt").await, json!([]), "{model:?}");
     }
     // the work waits for a search permit like a search, and gives up after its wait as a search does
     state.ai.store(Some(Arc::new(config)));
     let _held = state.search_permits.acquire_many(16).await.unwrap();
-    let response = crate::v1::related(State(state.clone()), limit::ClientIp(ip), RawQuery(Some("q=skirt".into())))
-        .await
-        .unwrap_or_else(IntoResponse::into_response);
+    let response = crate::v1::related(
+        State(state.clone()),
+        limit::ClientIp(ip),
+        RawQuery(Some("q=skirt".into())),
+    )
+    .await
+    .unwrap_or_else(IntoResponse::into_response);
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
 }
 
@@ -655,12 +1132,34 @@ async fn check_palette_adult(pool: PgPool) {
                    (1, 'Rock Band Tee', 'creator', 'https://example.test', false, 'ok', now(), now()),
                    (2, 'Rock Adult Set', 'creator', 'https://example.test', true, 'ok', now(), now());")
         .execute(&pool).await.unwrap();
-    let state = app(pool.clone(), Catalog::build(db::load_docs(&pool).await.unwrap(), 0, None).unwrap(), Lookup::new(Vec::new()));
+    let state = app(
+        pool.clone(),
+        Catalog::build(db::load_docs(&pool).await.unwrap(), 0, None).unwrap(),
+        Lookup::new(Vec::new()),
+    );
     let ip = limit::ClientIp("203.0.113.31".parse().unwrap());
-    for (query, expected) in [("q=rock", vec![1]), ("q=rock&content_rating=nsfw", vec![2]), ("q=rock&content_rating=all", vec![1, 2])] {
-        let found = crate::v1::suggestions(State(state.clone()), ip, crate::limit::Tier::Base, RawQuery(Some(query.into()))).await.unwrap_or_else(IntoResponse::into_response);
-        let json: Value = serde_json::from_slice(&to_bytes(found.into_body(), 1024 * 1024).await.unwrap()).unwrap();
-        let mut ids: Vec<i64> = json["items"].as_array().unwrap().iter().map(|i| i["id"].as_i64().unwrap()).collect();
+    for (query, expected) in [
+        ("q=rock", vec![1]),
+        ("q=rock&content_rating=nsfw", vec![2]),
+        ("q=rock&content_rating=all", vec![1, 2]),
+    ] {
+        let found = crate::v1::suggestions(
+            State(state.clone()),
+            ip,
+            crate::limit::Tier::Base,
+            RawQuery(Some(query.into())),
+        )
+        .await
+        .unwrap_or_else(IntoResponse::into_response);
+        let json: Value =
+            serde_json::from_slice(&to_bytes(found.into_body(), 1024 * 1024).await.unwrap())
+                .unwrap();
+        let mut ids: Vec<i64> = json["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["id"].as_i64().unwrap())
+            .collect();
         ids.sort();
         assert_eq!(ids, expected, "query {query}");
     }
@@ -688,10 +1187,26 @@ async fn load_items_fills_every_field(pool: PgPool) {
     .unwrap();
 
     let items = db::load_items(&pool, &[1], false).await.unwrap();
-    assert_eq!(db::load_items(&pool, &[1], true).await.unwrap(), items.iter().cloned().map(db::ItemResponse::card).collect::<Vec<_>>());
+    assert_eq!(
+        db::load_items(&pool, &[1], true).await.unwrap(),
+        items
+            .iter()
+            .cloned()
+            .map(db::ItemResponse::card)
+            .collect::<Vec<_>>()
+    );
     let item = serde_json::to_value(&items[0]).unwrap();
-    let nulls: Vec<&String> = item.as_object().unwrap().iter().filter(|(_, v)| v.is_null()).map(|(k, _)| k).collect();
-    assert!(nulls.is_empty(), "load_items left these fields null: {nulls:?}");
+    let nulls: Vec<&String> = item
+        .as_object()
+        .unwrap()
+        .iter()
+        .filter(|(_, v)| v.is_null())
+        .map(|(k, _)| k)
+        .collect();
+    assert!(
+        nulls.is_empty(),
+        "load_items left these fields null: {nulls:?}"
+    );
     assert_eq!(item["linked_avatars"][0]["slug"], "shinano");
     assert_eq!(item["categories"].as_array().unwrap().len(), 1);
 }
@@ -702,7 +1217,10 @@ async fn sql_cards_match_the_reference_projection(pool: PgPool) {
     let translations = [
         json!({ "en": { "title": "Title", "bio": "Long bio", "variations": { "v": "V" } }, "ja": { "title": null }, "ko": { "bio": "No title" }, "original_language": "ja" }),
         json!({ "en": null, "ja": "text", "ko": [], "zh": { "title": "中文" }, "custom": { "title": 42 } }),
-        json!(null), json!(42), json!(["array"]), json!({}),
+        json!(null),
+        json!(42),
+        json!(["array"]),
+        json!({}),
     ];
     for (i, translation) in translations.iter().enumerate() {
         sqlx::query(
@@ -718,7 +1236,12 @@ async fn sql_cards_match_the_reference_projection(pool: PgPool) {
     let ids = [6, 1, 2, 3, 999, 4, 5];
     let full = db::load_items(&pool, &ids, false).await.unwrap();
     let cards = db::load_items(&pool, &ids, true).await.unwrap();
-    assert_eq!(cards, full.into_iter().map(db::ItemResponse::card).collect::<Vec<_>>());
+    assert_eq!(
+        cards,
+        full.into_iter()
+            .map(db::ItemResponse::card)
+            .collect::<Vec<_>>()
+    );
     assert!(db::load_items(&pool, &[], true).await.unwrap().is_empty());
 }
 
@@ -740,19 +1263,39 @@ async fn load_docs_translated_titles(pool: PgPool) {
 
     let docs = db::load_docs(&pool).await.unwrap();
     let languages: HashMap<i64, u8> = docs.iter().map(|d| (d.id, d.title_languages)).collect();
-    let zh: HashMap<i64, (Option<String>, bool)> = docs.iter().map(|d| (d.id, (d.title_zh.clone(), d.title_is_zh))).collect();
-    let by_id: HashMap<i64, Vec<String>> = docs.into_iter().map(|d| (d.id, d.titles_translated)).collect();
+    let zh: HashMap<i64, (Option<String>, bool)> = docs
+        .iter()
+        .map(|d| (d.id, (d.title_zh.clone(), d.title_is_zh)))
+        .collect();
+    let by_id: HashMap<i64, Vec<String>> = docs
+        .into_iter()
+        .map(|d| (d.id, d.titles_translated))
+        .collect();
 
-    assert_eq!(*by_id.get(&1).unwrap(), vec!["Title EN", "Title JA", "Title KO"]);
+    assert_eq!(
+        *by_id.get(&1).unwrap(),
+        vec!["Title EN", "Title JA", "Title KO"]
+    );
     assert_eq!(*by_id.get(&2).unwrap(), vec!["Title EN 2"]);
     assert!(by_id.get(&3).unwrap().is_empty());
     assert!(by_id.get(&4).unwrap().is_empty());
     // the Chinese title apart, searched as Chinese; a Chinese listing's own title, whatever its translation says
     let chinese = |title: Option<&str>, own: bool| (title.map(str::to_owned), own);
-    assert_eq!([1, 2, 3, 5].map(|id| zh[&id].clone()), [chinese(Some("Title ZH"), false), chinese(Some("Title ZH 2"), false), chinese(None, false), chinese(Some("原标题"), true)]);
+    assert_eq!(
+        [1, 2, 3, 5].map(|id| zh[&id].clone()),
+        [
+            chinese(Some("Title ZH"), false),
+            chinese(Some("Title ZH 2"), false),
+            chinese(None, false),
+            chinese(Some("原标题"), true)
+        ]
+    );
     // the languages it has a title in (expansion::LANGUAGES: en, ja, ko, zh), a null title not counted, and the
     // original language too
-    assert_eq!([1, 2, 3, 4, 5].map(|id| languages[&id]), [0b1111, 0b1001, 0, 0, 0b1001]);
+    assert_eq!(
+        [1, 2, 3, 4, 5].map(|id| languages[&id]),
+        [0b1111, 0b1001, 0, 0, 0b1001]
+    );
 }
 
 #[sqlx::test(migrations = "../core/migrations")]
@@ -771,18 +1314,38 @@ async fn search_finds_items_by_the_words_of_the_tag_dictionary(pool: PgPool) {
     .await
     .unwrap();
     let rows = db::load_tag_rows(&pool).await.unwrap();
-    let ko: Vec<(&str, Option<&str>)> = rows.iter().map(|r| (r.tag.as_str(), r.values[2].as_deref())).collect();
-    assert!(ko.contains(&("テクスチャ", None)) && ko.contains(&("椅子", Some("의자"))) && ko.len() == 2, "{ko:?}");
+    let ko: Vec<(&str, Option<&str>)> = rows
+        .iter()
+        .map(|r| (r.tag.as_str(), r.values[2].as_deref()))
+        .collect();
+    assert!(
+        ko.contains(&("テクスチャ", None)) && ko.contains(&("椅子", Some("의자"))) && ko.len() == 2,
+        "{ko:?}"
+    );
     let words = crate::tag_words::TagWords::new(rows.iter().map(crate::tag_words::TagRow::words));
-    let catalog = Catalog::build_with_tag_words(db::load_docs(&pool).await.unwrap(), &words, 0, None).unwrap();
+    let catalog =
+        Catalog::build_with_tag_words(db::load_docs(&pool).await.unwrap(), &words, 0, None)
+            .unwrap();
     let found = |q: &str| {
         let request = crate::search_request::request(&format!("q={q}"));
-        let mut ids = catalog.search(&request, 0, None, None, None, false).unwrap().ids;
+        let mut ids = catalog
+            .search(&request, 0, None, None, None, false)
+            .unwrap()
+            .ids;
         ids.sort();
         ids
     };
     // a translation and a keyword find the item; "hair" finds the tag that has the word, not the one translated "chair"
-    assert_eq!([found("texture"), found("贴图"), found("chair"), found("의자"), found("hair")], [vec![1], vec![1], vec![2], vec![2], vec![3]]);
+    assert_eq!(
+        [
+            found("texture"),
+            found("贴图"),
+            found("chair"),
+            found("의자"),
+            found("hair")
+        ],
+        [vec![1], vec![1], vec![2], vec![2], vec![3]]
+    );
 }
 
 #[sqlx::test(migrations = "../core/migrations")]
@@ -798,7 +1361,10 @@ async fn chinese_listing_keeps_identical_english_title_searchable_in_title_field
     let catalog = Catalog::build(db::load_docs(&pool).await.unwrap(), 0, None).unwrap();
     let found = |q: &str| {
         let request = crate::search_request::request(&format!("q={q}"));
-        catalog.search(&request, 0, None, None, None, false).unwrap().ids
+        catalog
+            .search(&request, 0, None, None, None, false)
+            .unwrap()
+            .ids
     };
     assert_eq!(found("hair"), [1]);
     assert_eq!(found("short%20hair"), [1]);
@@ -810,16 +1376,25 @@ fn nearest_binds_only_parameters_used_by_each_query() {
 
     for models in [vec![], vec!["shinano".to_owned()]] {
         let mut query = super::search::nearest_query(&[0.5; boothdex_core::embed::DIMS], &models);
-        assert_eq!(query.take_arguments().unwrap().unwrap().len(), if models.is_empty() { 1 } else { 2 });
+        assert_eq!(
+            query.take_arguments().unwrap().unwrap().len(),
+            if models.is_empty() { 1 } else { 2 }
+        );
         assert_eq!(query.sql().as_str().contains("$2"), !models.is_empty());
     }
 }
 
 #[test]
 fn queries_are_normalized_for_the_cache() {
-    assert_eq!(super::search::normalize_query("  Gothic   Dress "), "gothic dress");
+    assert_eq!(
+        super::search::normalize_query("  Gothic   Dress "),
+        "gothic dress"
+    );
     // query_embeddings cannot store a NUL
-    assert_eq!(super::search::normalize_query("gothic\0dress\0"), "gothic dress");
+    assert_eq!(
+        super::search::normalize_query("gothic\0dress\0"),
+        "gothic dress"
+    );
 }
 
 #[test]
@@ -845,11 +1420,21 @@ fn queries_naming_a_category_find_it() {
     }
     // the search folds the query the same way (search.rs)
     for q in ["しょーと", "ＳＨＯＲＴ", "ｼｮｰﾄ"] {
-        assert_eq!(m.get(&super::text::fold(q)).map(String::as_str), Some("hair--short"), "{q}");
+        assert_eq!(
+            m.get(&super::text::fold(q)).map(String::as_str),
+            Some("hair--short"),
+            "{q}"
+        );
     }
-    assert_eq!(m.get(&super::text::fold("ケモミミ")).map(String::as_str), Some("hair--kemomimi"));
+    assert_eq!(
+        m.get(&super::text::fold("ケモミミ")).map(String::as_str),
+        Some("hair--kemomimi")
+    );
     assert_eq!(m.get("hair").map(String::as_str), Some("hair"));
     // a child name two parents share only counts together with its parent
     assert_eq!(m.get("other"), None);
-    assert_eq!(m.get("otherclothing").map(String::as_str), Some("clothing--other"));
+    assert_eq!(
+        m.get("otherclothing").map(String::as_str),
+        Some("clothing--other")
+    );
 }

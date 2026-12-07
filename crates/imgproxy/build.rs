@@ -13,8 +13,13 @@ fn main() {
             .atleast_version("1.0")
             .cargo_metadata(false)
             .probe("libavif")
-            .expect("the libavif feature needs libavif (>= 1.0) and pkg-config: libavif-dev on Debian");
-        cc::Build::new().file("src/aom.c").includes(&avif.include_paths).compile("boothdex_aom");
+            .expect(
+                "the libavif feature needs libavif (>= 1.0) and pkg-config: libavif-dev on Debian",
+            );
+        cc::Build::new()
+            .file("src/aom.c")
+            .includes(&avif.include_paths)
+            .compile("boothdex_aom");
         // print the link directives after the archive, so rustc puts the archive first
         for path in &avif.link_paths {
             println!("cargo::rustc-link-search=native={}", path.display());

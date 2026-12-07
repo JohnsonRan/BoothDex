@@ -6,7 +6,10 @@ use ts_rs::{Config, TS};
 
 use crate::{account, db, error, guestbook, recommend, related, search, v1};
 
-const OUT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/src/lib/api-types.ts");
+const OUT: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../web/src/lib/api-types.ts"
+);
 
 /// Every exported type, dependencies included, in one file (no imports between generated files).
 fn generate() -> String {
@@ -68,6 +71,11 @@ fn api_types_are_current() {
         std::fs::write(OUT, &fresh).unwrap();
         return;
     }
-    let current = std::fs::read_to_string(OUT).unwrap_or_default().replace("\r\n", "\n");
-    assert!(current == fresh, "web/src/lib/api-types.ts is out of date: run `UPDATE_API_TYPES=1 cargo test -p api api_types`");
+    let current = std::fs::read_to_string(OUT)
+        .unwrap_or_default()
+        .replace("\r\n", "\n");
+    assert!(
+        current == fresh,
+        "web/src/lib/api-types.ts is out of date: run `UPDATE_API_TYPES=1 cargo test -p api api_types`"
+    );
 }

@@ -30,8 +30,16 @@ pub(crate) struct SavedSearch {
 type Row = (i64, String, String, Option<String>);
 
 fn saved(s: &AppState, (id, name, query, legacy_query): Row) -> SavedSearch {
-    let feed_url = legacy_query.is_none().then(|| format!("{}/api/v1/items/feed?{query}", s.site_url));
-    SavedSearch { id, name, query, feed_url, legacy_query }
+    let feed_url = legacy_query
+        .is_none()
+        .then(|| format!("{}/api/v1/items/feed?{query}", s.site_url));
+    SavedSearch {
+        id,
+        name,
+        query,
+        feed_url,
+        legacy_query,
+    }
 }
 
 /// Newest first.
@@ -55,10 +63,18 @@ pub(crate) struct NewSearch {
     pub(crate) query: String,
 }
 
-pub(crate) async fn add(s: &AppState, headers: &HeaderMap, b: NewSearch) -> Result<SavedSearch, ApiError> {
+pub(crate) async fn add(
+    s: &AppState,
+    headers: &HeaderMap,
+    b: NewSearch,
+) -> Result<SavedSearch, ApiError> {
     let u = require_user(s, headers).await?;
     let query = b.query.trim().trim_start_matches('?');
-    if !valid_name(&b.name) || query.chars().count() > MAX_QUERY_CHARS || query.contains(char::is_whitespace) || !crate::error::storable(query) {
+    if !valid_name(&b.name)
+        || query.chars().count() > MAX_QUERY_CHARS
+        || query.contains(char::is_whitespace)
+        || !crate::error::storable(query)
+    {
         return Err(Refusal::BadSavedSearch.into());
     }
     let row: Option<Row> = sqlx::query_as(
@@ -80,7 +96,12 @@ pub(crate) struct SearchName {
 }
 
 /// Another account's search answers as an unknown one.
-pub(crate) async fn rename(s: &AppState, headers: &HeaderMap, id: i64, b: SearchName) -> Result<SavedSearch, ApiError> {
+pub(crate) async fn rename(
+    s: &AppState,
+    headers: &HeaderMap,
+    id: i64,
+    b: SearchName,
+) -> Result<SavedSearch, ApiError> {
     let u = require_user(s, headers).await?;
     if !valid_name(&b.name) {
         return Err(Refusal::BadSavedSearch.into());
@@ -97,6 +118,10 @@ pub(crate) async fn rename(s: &AppState, headers: &HeaderMap, id: i64, b: Search
 /// Deleting a search that is gone, or another account's, changes nothing.
 pub(crate) async fn remove(s: &AppState, headers: &HeaderMap, id: i64) -> Result<(), ApiError> {
     let u = require_user(s, headers).await?;
-    sqlx::query("delete from saved_searches where id = $1 and user_id = $2").bind(id).bind(u.id).execute(&s.pool).await?;
+    sqlx::query("delete from saved_searches where id = $1 and user_id = $2")
+        .bind(id)
+        .bind(u.id)
+        .execute(&s.pool)
+        .await?;
     Ok(())
 }

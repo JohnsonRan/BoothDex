@@ -32,24 +32,50 @@ pub(crate) struct Problem {
 
 impl Problem {
     pub(crate) fn new(status: StatusCode, code: &'static str, title: &'static str) -> Self {
-        Self { status, code: code.into(), title: title.into(), detail: None, site_key: None }
+        Self {
+            status,
+            code: code.into(),
+            title: title.into(),
+            detail: None,
+            site_key: None,
+        }
     }
 
     /// The refusal's listed message is the title; a message of its own (`Refusal::with`) is the detail.
     pub(crate) fn refused(refusal: Refusal, message: Cow<'static, str>) -> Self {
         let (status, title) = refusal.parts();
-        let code = serde_json::to_value(refusal).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
+        let code = serde_json::to_value(refusal)
+            .ok()
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .unwrap_or_default();
         let detail = (message != title).then_some(message);
-        Self { status, code: code.into(), title: title.into(), detail, site_key: None }
+        Self {
+            status,
+            code: code.into(),
+            title: title.into(),
+            detail,
+            site_key: None,
+        }
     }
 
     pub(crate) fn internal() -> Self {
-        Self::new(StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error.")
+        Self::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Internal error.",
+        )
     }
 
     pub(crate) fn rate_limited(title: &'static str, site_key: Option<String>) -> Self {
-        let code = if site_key.is_some() { "verification_offered" } else { "rate_limited" };
-        Self { site_key, ..Self::new(StatusCode::TOO_MANY_REQUESTS, code, title) }
+        let code = if site_key.is_some() {
+            "verification_offered"
+        } else {
+            "rate_limited"
+        };
+        Self {
+            site_key,
+            ..Self::new(StatusCode::TOO_MANY_REQUESTS, code, title)
+        }
     }
 
     /// An error response nobody described: Axum's own, whose body says what it could not read.
@@ -58,10 +84,18 @@ impl Problem {
         let problem = match status {
             StatusCode::NOT_FOUND => Self::new(status, "not_found", title),
             StatusCode::METHOD_NOT_ALLOWED => Self::new(status, "method_not_allowed", title),
-            s if s.is_server_error() => return Self { status, ..Self::internal() },
+            s if s.is_server_error() => {
+                return Self {
+                    status,
+                    ..Self::internal()
+                };
+            }
             _ => Self::new(status, "bad_request", title),
         };
-        Self { detail: detail.map(Into::into), ..problem }
+        Self {
+            detail: detail.map(Into::into),
+            ..problem
+        }
     }
 
     fn body(&self) -> String {
@@ -78,7 +112,12 @@ impl Problem {
 
 impl IntoResponse for Problem {
     fn into_response(self) -> Response {
-        (self.status, [(header::CONTENT_TYPE, MEDIA_TYPE)], self.body()).into_response()
+        (
+            self.status,
+            [(header::CONTENT_TYPE, MEDIA_TYPE)],
+            self.body(),
+        )
+            .into_response()
     }
 }
 
@@ -97,12 +136,17 @@ pub(crate) async fn answer(req: Request, next: Next) -> Response {
     let problem = match parts.extensions.remove::<Problem>() {
         Some(problem) => problem,
         None => {
-            let text = axum::body::to_bytes(body, MAX_DETAIL).await.ok().and_then(|b| String::from_utf8(b.to_vec()).ok());
+            let text = axum::body::to_bytes(body, MAX_DETAIL)
+                .await
+                .ok()
+                .and_then(|b| String::from_utf8(b.to_vec()).ok());
             Problem::from_status(parts.status, text.filter(|t| !t.is_empty()))
         }
     };
     parts.headers.remove(header::CONTENT_LENGTH);
-    parts.headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(MEDIA_TYPE));
+    parts
+        .headers
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(MEDIA_TYPE));
     Response::from_parts(parts, Body::from(problem.body()))
 }
 

@@ -15,7 +15,11 @@ pub(crate) struct Suggestions {
     pub(crate) categories: Vec<Value>,
 }
 
-pub(crate) async fn suggest(s: &AppState, text: String, adult: Adult) -> Result<Suggestions, ApiError> {
+pub(crate) async fn suggest(
+    s: &AppState,
+    text: String,
+    adult: Adult,
+) -> Result<Suggestions, ApiError> {
     let _permit = s.acquire_search().await?;
     let needle = crate::text::fold(&text);
     // one snapshot for the whole request, so a reload during it cannot mix two catalogues
@@ -31,19 +35,42 @@ pub(crate) async fn suggest(s: &AppState, text: String, adult: Adult) -> Result<
         .collect();
     // the words are also searched as the BOOTH tags that translate them, as the main search does (expansion.rs): the
     // model names left out, a translated match held to the models named, and nothing for a query naming an item
-    let (meaning, named, _) = snap.avatars.split_names(&text, |w| snap.catalog.knows_word(w));
+    let (meaning, named, _) = snap
+        .avatars
+        .split_names(&text, |w| snap.catalog.knows_word(w));
     let models: Vec<String> = named.into_iter().map(|(slug, _)| slug).collect();
-    let semantic = (!models.is_empty()).then(|| catalog::Semantic { ids: &[], categories: &[], models: &models, rest: &meaning });
-    let expand = snap.catalog.referenced(&text).is_none().then_some(meaning.as_str());
+    let semantic = (!models.is_empty()).then(|| catalog::Semantic {
+        ids: &[],
+        categories: &[],
+        models: &models,
+        rest: &meaning,
+    });
+    let expand = snap
+        .catalog
+        .referenced(&text)
+        .is_none()
+        .then_some(meaning.as_str());
     // items honour the caller's adult setting (default safe) like the main search
-    let items_req = SearchRequest { q: Some(text.clone()), adult, sort: Sort::Relevant, page_size: 8, ..crate::v1::query::Query::default().search() };
+    let items_req = SearchRequest {
+        q: Some(text.clone()),
+        adult,
+        sort: Sort::Relevant,
+        page_size: 8,
+        ..crate::v1::query::Query::default().search()
+    };
     let now = chrono::Utc::now().timestamp();
-    let r = tokio::task::block_in_place(|| snap.catalog.search(&items_req, now, None, semantic, expand, false))?;
+    let r = tokio::task::block_in_place(|| {
+        snap.catalog
+            .search(&items_req, now, None, semantic, expand, false)
+    })?;
     let items: Vec<Value> = db::load_items(&s.pool, &r.ids, true)
         .await?
         .into_iter()
         .map(|it| {
-            let image = it.booth_images.as_ref().and_then(|imgs| imgs.first().cloned())
+            let image = it
+                .booth_images
+                .as_ref()
+                .and_then(|imgs| imgs.first().cloned())
                 .or_else(|| it.media.first().cloned());
             json!({
                 "id": it.id, "title": it.title, "author_name": it.author_name,

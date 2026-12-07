@@ -19,7 +19,9 @@ use crate::v1::account as v1;
 const OPEN: &str = "insert into app_settings (key, value) values ('registration', jsonb_build_object('open', true)) on conflict (key) do update set value = excluded.value, updated_at = now()";
 const CLOSE: &str = "insert into app_settings (key, value) values ('registration', jsonb_build_object('open', false)) on conflict (key) do update set value = excluded.value, updated_at = now()";
 
-const IP: ClientIp = ClientIp(std::net::IpAddr::V4(std::net::Ipv4Addr::new(198, 51, 100, 9)));
+const IP: ClientIp = ClientIp(std::net::IpAddr::V4(std::net::Ipv4Addr::new(
+    198, 51, 100, 9,
+)));
 
 async fn login(state: &Arc<AppState>, name: &str, password: &str) -> (u16, Value) {
     let form = serde_json::from_value(json!({ "login": name, "password": password })).unwrap();
@@ -27,7 +29,11 @@ async fn login(state: &Arc<AppState>, name: &str, password: &str) -> (u16, Value
 }
 
 async fn me(state: &Arc<AppState>, session: HeaderMap) -> u16 {
-    v1::me(State(state.clone()), session).await.into_response().status().as_u16()
+    v1::me(State(state.clone()), session)
+        .await
+        .into_response()
+        .status()
+        .as_u16()
 }
 
 /// The old password and the old session are refused; the reset's password signs in.
@@ -49,49 +55,105 @@ async fn another_admin_listed_first_resets_the_primary_admin(pool: PgPool) {
     // the order restored: boss is primary again
     let (state, lines) = start(&pool, Some("boss, deputy")).await;
     assert!(lines.is_empty(), "{lines:?}");
-    assert_eq!(reset(&state, "deputy", "boss").await, refused("admin_cannot_be_reset"));
+    assert_eq!(
+        reset(&state, "deputy", "boss").await,
+        refused("admin_cannot_be_reset")
+    );
 }
 
 #[sqlx::test(migrations = "../core/migrations")]
 #[ignore = "requires PostgreSQL with pgvector"]
 async fn a_sole_admin_is_reset_through_a_temporary_account(pool: PgPool) {
     let deploy = include_str!("../../../../docs/DEPLOY.md");
-    assert!(deploy.contains(OPEN) && deploy.contains(CLOSE), "docs/DEPLOY.md gives other statements");
+    assert!(
+        deploy.contains(OPEN) && deploy.contains(CLOSE),
+        "docs/DEPLOY.md gives other statements"
+    );
     accounts(&pool, &["boss"]).await;
     let (state, _) = start(&pool, Some("boss")).await;
     sqlx::raw_sql(CLOSE).execute(&pool).await.unwrap();
     let register = |state: Arc<AppState>| async move {
         let form = serde_json::from_value(json!({ "display_name": "Rescue", "username": "rescue", "email": "rescue@example.test", "password": "rescue-password-1" })).unwrap();
-        v1::register(State(state), IP, HeaderMap::new(), Json(form)).await.into_response()
+        v1::register(State(state), IP, HeaderMap::new(), Json(form))
+            .await
+            .into_response()
     };
-    assert_eq!(answer(register(state.clone()).await).await.1["code"], "registration_closed");
+    assert_eq!(
+        answer(register(state.clone()).await).await.1["code"],
+        "registration_closed"
+    );
 
     sqlx::raw_sql(OPEN).execute(&pool).await.unwrap();
     let registered = register(state.clone()).await;
     assert_eq!(registered.status().as_u16(), 201);
     let set_cookie = registered.headers()[header::SET_COOKIE].to_str().unwrap();
-    let token = set_cookie.split(';').next().unwrap().strip_prefix("session=").unwrap().to_owned();
+    let token = set_cookie
+        .split(';')
+        .next()
+        .unwrap()
+        .strip_prefix("session=")
+        .unwrap()
+        .to_owned();
     sqlx::raw_sql(CLOSE).execute(&pool).await.unwrap();
     assert!(!crate::account::registration_open(&pool).await.unwrap());
 
     let (state, lines) = start(&pool, Some("rescue, boss")).await;
-    assert_eq!(lines, ["info: ADMIN_USERNAMES changing rescue to admin", "info: ADMIN_USERNAMES made rescue an admin"]);
+    assert_eq!(
+        lines,
+        [
+            "info: ADMIN_USERNAMES changing rescue to admin",
+            "info: ADMIN_USERNAMES made rescue an admin"
+        ]
+    );
     // a console write needs a step-up (H4); the temporary account has no passkey, so its password gives one
-    assert_eq!(reset_as(&state, cookie(&token), "boss").await, refused("reauth_required"));
+    assert_eq!(
+        reset_as(&state, cookie(&token), "boss").await,
+        refused("reauth_required")
+    );
     let form = serde_json::from_value(json!({ "password": "rescue-password-1" })).unwrap();
-    let stepped = crate::account::passkey::reauth::password(State(state.clone()), IP, cookie(&token), Json(form)).await.into_response();
+    let stepped = crate::account::passkey::reauth::password(
+        State(state.clone()),
+        IP,
+        cookie(&token),
+        Json(form),
+    )
+    .await
+    .into_response();
     assert_eq!(stepped.status().as_u16(), 200);
     let set_cookie = stepped.headers()[header::SET_COOKIE].to_str().unwrap();
-    let token = set_cookie.split(';').next().unwrap().strip_prefix("session=").unwrap().to_owned();
+    let token = set_cookie
+        .split(';')
+        .next()
+        .unwrap()
+        .strip_prefix("session=")
+        .unwrap()
+        .to_owned();
     let (status, body) = reset_as(&state, cookie(&token), "boss").await;
     assert_eq!(status, 200);
     only_the_new_password_opens(&state, "boss", body["password"].as_str().unwrap()).await;
 
     // the list restored; the temporary account, a member again, deletes itself
     let (state, lines) = start(&pool, Some("boss")).await;
-    assert_eq!(lines, ["info: ADMIN_USERNAMES removing admin from rescue", "info: ADMIN_USERNAMES removed admin from rescue"]);
+    assert_eq!(
+        lines,
+        [
+            "info: ADMIN_USERNAMES removing admin from rescue",
+            "info: ADMIN_USERNAMES removed admin from rescue"
+        ]
+    );
     let form = serde_json::from_value(json!({ "password": "rescue-password-1" })).unwrap();
-    assert_eq!(answer(v1::delete_me(State(state.clone()), IP, cookie(&token), Json(form)).await).await.0, 204);
+    assert_eq!(
+        answer(v1::delete_me(State(state.clone()), IP, cookie(&token), Json(form)).await)
+            .await
+            .0,
+        204
+    );
     assert_eq!(admins(&pool).await, ["boss"]);
-    assert_eq!(sqlx::query_scalar::<_, i64>("select count(*) from users").fetch_one(&pool).await.unwrap(), 1);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("select count(*) from users")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        1
+    );
 }

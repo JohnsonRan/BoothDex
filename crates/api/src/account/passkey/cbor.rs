@@ -26,7 +26,11 @@ pub(super) struct Malformed;
 /// The one item `bytes` holds, with nothing after it.
 pub(super) fn decode_all(bytes: &[u8]) -> Result<Value<'_>, Malformed> {
     let (value, used) = decode(bytes)?;
-    if used == bytes.len() { Ok(value) } else { Err(Malformed) }
+    if used == bytes.len() {
+        Ok(value)
+    } else {
+        Err(Malformed)
+    }
 }
 
 /// The first item of `bytes` and how many bytes it takes.
@@ -37,7 +41,10 @@ pub(super) fn decode(bytes: &[u8]) -> Result<(Value<'_>, usize), Malformed> {
 }
 
 fn take<'a>(bytes: &'a [u8], at: &mut usize, n: usize) -> Result<&'a [u8], Malformed> {
-    let end = at.checked_add(n).filter(|end| *end <= bytes.len()).ok_or(Malformed)?;
+    let end = at
+        .checked_add(n)
+        .filter(|end| *end <= bytes.len())
+        .ok_or(Malformed)?;
     let out = &bytes[*at..end];
     *at = end;
     Ok(out)
@@ -50,12 +57,25 @@ fn head(bytes: &[u8], at: &mut usize) -> Result<(u8, u64), Malformed> {
     let (arg, min) = match info {
         0..=23 => return Ok((major, u64::from(info))),
         24 => (u64::from(take(bytes, at, 1)?[0]), 24),
-        25 => (u64::from(u16::from_be_bytes(take(bytes, at, 2)?.try_into().unwrap())), 0x100),
-        26 => (u64::from(u32::from_be_bytes(take(bytes, at, 4)?.try_into().unwrap())), 0x1_0000),
-        27 => (u64::from_be_bytes(take(bytes, at, 8)?.try_into().unwrap()), 0x1_0000_0000),
+        25 => (
+            u64::from(u16::from_be_bytes(take(bytes, at, 2)?.try_into().unwrap())),
+            0x100,
+        ),
+        26 => (
+            u64::from(u32::from_be_bytes(take(bytes, at, 4)?.try_into().unwrap())),
+            0x1_0000,
+        ),
+        27 => (
+            u64::from_be_bytes(take(bytes, at, 8)?.try_into().unwrap()),
+            0x1_0000_0000,
+        ),
         _ => return Err(Malformed),
     };
-    if arg < min { Err(Malformed) } else { Ok((major, arg)) }
+    if arg < min {
+        Err(Malformed)
+    } else {
+        Ok((major, arg))
+    }
 }
 
 fn item<'a>(bytes: &'a [u8], at: &mut usize, depth: usize) -> Result<Value<'a>, Malformed> {
@@ -69,12 +89,18 @@ fn item<'a>(bytes: &'a [u8], at: &mut usize, depth: usize) -> Result<Value<'a>, 
         1 => Value::Int(-1 - i128::from(arg)),
         2 => Value::Bytes(take(bytes, at, len()?)?),
         3 => Value::Text(std::str::from_utf8(take(bytes, at, len()?)?).map_err(|_| Malformed)?),
-        4 if arg <= MAX_ENTRIES => Value::Array((0..arg).map(|_| item(bytes, at, depth + 1)).collect::<Result<_, _>>()?),
+        4 if arg <= MAX_ENTRIES => Value::Array(
+            (0..arg)
+                .map(|_| item(bytes, at, depth + 1))
+                .collect::<Result<_, _>>()?,
+        ),
         5 if arg <= MAX_ENTRIES => {
             let mut entries: Vec<(Value<'a>, Value<'a>)> = Vec::new();
             for _ in 0..arg {
                 let key = item(bytes, at, depth + 1)?;
-                if !matches!(key, Value::Int(_) | Value::Text(_)) || entries.iter().any(|(k, _)| *k == key) {
+                if !matches!(key, Value::Int(_) | Value::Text(_))
+                    || entries.iter().any(|(k, _)| *k == key)
+                {
                     return Err(Malformed);
                 }
                 let value = item(bytes, at, depth + 1)?;
@@ -124,7 +150,11 @@ fn write_head(out: &mut Vec<u8>, major: u8, arg: u64) {
 }
 
 pub(super) fn write_int(out: &mut Vec<u8>, n: i64) {
-    if n >= 0 { write_head(out, 0, n as u64) } else { write_head(out, 1, (-1 - n) as u64) }
+    if n >= 0 {
+        write_head(out, 0, n as u64)
+    } else {
+        write_head(out, 1, (-1 - n) as u64)
+    }
 }
 
 pub(super) fn write_bytes(out: &mut Vec<u8>, b: &[u8]) {
@@ -151,21 +181,26 @@ mod tests {
         // {1: 2, -1: h'00'}
         assert_eq!(
             decode_all(&[0xa2, 0x01, 0x02, 0x20, 0x41, 0x00]),
-            Ok(Value::Map(vec![(Value::Int(1), Value::Int(2)), (Value::Int(-1), Value::Bytes(&[0]))]))
+            Ok(Value::Map(vec![
+                (Value::Int(1), Value::Int(2)),
+                (Value::Int(-1), Value::Bytes(&[0]))
+            ]))
         );
         for bad in [
-            &[0x18, 0x05][..],         // 5 in a two-byte head
-            &[0x5f, 0x41, 0x00, 0xff], // indefinite-length bytes
+            &[0x18, 0x05][..],               // 5 in a two-byte head
+            &[0x5f, 0x41, 0x00, 0xff],       // indefinite-length bytes
             &[0xa2, 0x01, 0x02, 0x01, 0x03], // duplicate key
-            &[0x01, 0x02],             // a second item after the first
-            &[0xc1, 0x01],             // a tag
-            &[0xf9, 0x3c, 0x00],       // a half-precision float
-            &[0x42, 0x00],             // bytes shorter than their length
-            &[0xa1, 0x41, 0x00, 0x01], // a byte-string key
+            &[0x01, 0x02],                   // a second item after the first
+            &[0xc1, 0x01],                   // a tag
+            &[0xf9, 0x3c, 0x00],             // a half-precision float
+            &[0x42, 0x00],                   // bytes shorter than their length
+            &[0xa1, 0x41, 0x00, 0x01],       // a byte-string key
         ] {
             assert_eq!(decode_all(bad), Err(Malformed), "{bad:02x?}");
         }
-        let deep: Vec<u8> = std::iter::repeat_n(0x81, MAX_DEPTH + 1).chain([0x00]).collect();
+        let deep: Vec<u8> = std::iter::repeat_n(0x81, MAX_DEPTH + 1)
+            .chain([0x00])
+            .collect();
         assert_eq!(decode_all(&deep), Err(Malformed));
     }
 

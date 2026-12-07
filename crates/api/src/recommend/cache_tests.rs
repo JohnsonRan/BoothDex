@@ -5,7 +5,11 @@ use super::*;
 
 fn sample_rec(docs_list: &[u32], ver: u64) -> Arc<Recommended> {
     let docs: roaring::RoaringBitmap = docs_list.iter().copied().collect();
-    let scores = docs_list.iter().enumerate().map(|(i, &d)| (d, (docs_list.len() - i) as f32)).collect();
+    let scores = docs_list
+        .iter()
+        .enumerate()
+        .map(|(i, &d)| (d, (docs_list.len() - i) as f32))
+        .collect();
     Arc::new(Recommended {
         status: RecommendationStatus::Hybrid,
         version: ver,
@@ -17,14 +21,21 @@ fn sample_rec(docs_list: &[u32], ver: u64) -> Arc<Recommended> {
 fn cache_never_stores_empty_and_invalidate_guards_stale_writes() {
     let c = RecommendationCache::new();
     let writes = c.writes(1);
-    let empty = Arc::new(Recommended { status: RecommendationStatus::Empty, version: 0, data: Recommendations::default() });
+    let empty = Arc::new(Recommended {
+        status: RecommendationStatus::Empty,
+        version: 0,
+        data: Recommendations::default(),
+    });
     c.keep((1, 1, 0), empty, writes);
     assert!(c.entries.get(&(1, 1, 0)).is_none());
 
     let hybrid = sample_rec(&[], 1);
     c.invalidate(1);
     c.keep((1, 1, 0), hybrid.clone(), writes);
-    assert!(c.entries.get(&(1, 1, 0)).is_none(), "stale write racing with invalidate must be dropped");
+    assert!(
+        c.entries.get(&(1, 1, 0)).is_none(),
+        "stale write racing with invalidate must be dropped"
+    );
 
     c.keep((1, 1, 0), hybrid, c.writes(1));
     assert!(c.entries.get(&(1, 1, 0)).is_some());
@@ -66,7 +77,10 @@ fn exclude_doc_advances_writes_even_when_cache_is_cold() {
     assert!(c.writes(42) > stale_writes);
 
     c.keep((42, 3, 0), sample_rec(&[10, 20], 5), stale_writes);
-    assert!(c.entries.get(&(42, 3, 0)).is_none(), "cold stale write racing with exclude_doc must be dropped");
+    assert!(
+        c.entries.get(&(42, 3, 0)).is_none(),
+        "cold stale write racing with exclude_doc must be dropped"
+    );
 }
 
 #[test]

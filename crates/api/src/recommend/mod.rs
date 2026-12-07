@@ -1,18 +1,18 @@
 //! Personalized multi-cluster hybrid recommendations (`/api/v1/me/recommendations`).
 
 mod cache;
-mod candidates;
-mod cluster;
-mod hnsw;
-mod score;
 #[cfg(test)]
 mod cache_tests;
+mod candidates;
+mod cluster;
 #[cfg(test)]
 mod db_tests;
 #[cfg(test)]
 mod eval_tests;
 #[cfg(test)]
 mod explore_tests;
+mod hnsw;
+mod score;
 #[cfg(test)]
 mod tests;
 
@@ -23,8 +23,8 @@ use roaring::RoaringBitmap;
 use rustc_hash::FxHashMap;
 
 pub use cache::RecommendationCache;
-pub(crate) use cache::{RecommendationStatus, on_favourite_added, on_item_viewed};
 pub(crate) use cache::Recommended;
+pub(crate) use cache::{RecommendationStatus, on_favourite_added, on_item_viewed};
 use candidates::Seed;
 use cluster::EmbeddedSeed;
 
@@ -46,13 +46,19 @@ fn seed_weight(at: Option<i64>, is_fav: bool, now: i64) -> f32 {
     }
 }
 
-fn build_seeds(catalog: &Catalog, rows: Vec<SeedRow>, now: i64) -> (Vec<Seed>, RoaringBitmap, Vec<EmbeddedSeed>) {
+fn build_seeds(
+    catalog: &Catalog,
+    rows: Vec<SeedRow>,
+    now: i64,
+) -> (Vec<Seed>, RoaringBitmap, Vec<EmbeddedSeed>) {
     let mut excluded = RoaringBitmap::new();
     let mut by_doc: FxHashMap<u32, (i64, Option<f32>, Option<f32>)> = FxHashMap::default();
     let mut raw_vectors: FxHashMap<i64, HalfVector> = FxHashMap::default();
 
     for (item_id, at, is_fav, emb) in rows {
-        let Some(doc) = catalog.doc(item_id) else { continue };
+        let Some(doc) = catalog.doc(item_id) else {
+            continue;
+        };
         excluded.insert(doc);
         let w = seed_weight(at, is_fav, now);
         let entry = by_doc.entry(doc).or_insert((item_id, None, None));
@@ -75,10 +81,18 @@ fn build_seeds(catalog: &Catalog, rows: Vec<SeedRow>, now: i64) -> (Vec<Seed>, R
                 (None, Some(v)) => v,
                 (None, None) => 0.0,
             };
-            Seed { doc, item_id, weight }
+            Seed {
+                doc,
+                item_id,
+                weight,
+            }
         })
         .collect();
-    seeds.sort_unstable_by(|a, b| b.weight.total_cmp(&a.weight).then(b.item_id.cmp(&a.item_id)));
+    seeds.sort_unstable_by(|a, b| {
+        b.weight
+            .total_cmp(&a.weight)
+            .then(b.item_id.cmp(&a.item_id))
+    });
     seeds.truncate(MAX_SEEDS);
 
     let embedded_seeds: Vec<EmbeddedSeed> = seeds
@@ -86,14 +100,20 @@ fn build_seeds(catalog: &Catalog, rows: Vec<SeedRow>, now: i64) -> (Vec<Seed>, R
         .filter_map(|seed| {
             let hv = raw_vectors.remove(&seed.item_id)?;
             let mut vector: Vec<f32> = hv.as_slice().iter().map(|x| x.to_f32()).collect();
-            cluster::normalize(&mut vector).then_some(EmbeddedSeed { doc: seed.doc, weight: seed.weight, vector })
+            cluster::normalize(&mut vector).then_some(EmbeddedSeed {
+                doc: seed.doc,
+                weight: seed.weight,
+                vector,
+            })
         })
         .collect();
     (seeds, excluded, embedded_seeds)
 }
 
 fn run_cpu<T>(f: impl FnOnce() -> T) -> T {
-    if tokio::runtime::Handle::try_current().is_ok_and(|h| h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread) {
+    if tokio::runtime::Handle::try_current()
+        .is_ok_and(|h| h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread)
+    {
         tokio::task::block_in_place(f)
     } else {
         f()
@@ -116,7 +136,13 @@ async fn recall_async(
 }
 
 /// Computes or reads cached personalized recommendations for `user_id` under `adult`.
-pub(crate) async fn for_user(s: &AppState, snap: &Arc<Snapshot>, user_id: i64, adult: Adult, now: i64) -> Result<Arc<Recommended>, ApiError> {
+pub(crate) async fn for_user(
+    s: &AppState,
+    snap: &Arc<Snapshot>,
+    user_id: i64,
+    adult: Adult,
+    now: i64,
+) -> Result<Arc<Recommended>, ApiError> {
     let key = (user_id, snap.version, adult.key());
     if let Some(hit) = s.recommendations.entries.get(&key) {
         return Ok(hit);
@@ -127,7 +153,13 @@ pub(crate) async fn for_user(s: &AppState, snap: &Arc<Snapshot>, user_id: i64, a
     Ok(rec)
 }
 
-pub(super) async fn compute_for_user(s: &AppState, snap: &Arc<Snapshot>, user_id: i64, adult: Adult, now: i64) -> Result<Arc<Recommended>, ApiError> {
+pub(super) async fn compute_for_user(
+    s: &AppState,
+    snap: &Arc<Snapshot>,
+    user_id: i64,
+    adult: Adult,
+    now: i64,
+) -> Result<Arc<Recommended>, ApiError> {
     let rows: Vec<SeedRow> = sqlx::query_as(
         "with raw as (
            (select item_id, extract(epoch from created_at)::bigint as at, true as is_fav,
@@ -149,10 +181,16 @@ pub(super) async fn compute_for_user(s: &AppState, snap: &Arc<Snapshot>, user_id
 
     let (seeds, excluded, embedded_seeds) = build_seeds(&snap.catalog, rows, now);
     if seeds.is_empty() {
-        return Ok(Arc::new(Recommended { status: RecommendationStatus::Empty, version: 0, data: Recommendations::default() }));
+        return Ok(Arc::new(Recommended {
+            status: RecommendationStatus::Empty,
+            version: 0,
+            data: Recommendations::default(),
+        }));
     }
 
-    let include_avatar_bodies = seeds.iter().any(|seed| snap.catalog.is_avatar_item(seed.doc));
+    let include_avatar_bodies = seeds
+        .iter()
+        .any(|seed| snap.catalog.is_avatar_item(seed.doc));
     let mut allowed = snap.catalog.allowed_adult(adult, include_avatar_bodies);
     allowed -= &excluded;
     if allowed.is_empty() {
@@ -164,27 +202,55 @@ pub(super) async fn compute_for_user(s: &AppState, snap: &Arc<Snapshot>, user_id
     }
 
     let (status, data) = if embedded_seeds.is_empty() {
-        (RecommendationStatus::Signals, run_cpu(|| score::rank(&snap.catalog, &seeds, &[], &[], &allowed, now)))
+        (
+            RecommendationStatus::Signals,
+            run_cpu(|| score::rank(&snap.catalog, &seeds, &[], &[], &allowed, now)),
+        )
     } else {
         let clusters = run_cpu(|| cluster::build_clusters(&embedded_seeds));
-        let cluster_avatars: Vec<Vec<String>> = clusters.iter().map(|c| candidates::cluster_top_avatars(&snap.catalog, &c.docs)).collect();
+        let cluster_avatars: Vec<Vec<String>> = clusters
+            .iter()
+            .map(|c| candidates::cluster_top_avatars(&snap.catalog, &c.docs))
+            .collect();
         let seeds_arc: Arc<[Seed]> = Arc::from(seeds);
         let allowed_arc = Arc::new(allowed);
         let (hits_res, recall_res) = tokio::join!(
-            hnsw::retrieve_neighbours(&s.pool, &snap.catalog, s.recommendations.fanout(), &clusters, &cluster_avatars, &allowed_arc),
+            hnsw::retrieve_neighbours(
+                &s.pool,
+                &snap.catalog,
+                s.recommendations.fanout(),
+                &clusters,
+                &cluster_avatars,
+                &allowed_arc
+            ),
             recall_async(Arc::clone(snap), seeds_arc, Arc::clone(&allowed_arc), now),
         );
         let (profile, recalled) = recall_res?;
         let shares: Vec<f32> = clusters.iter().map(|c| c.share).collect();
         match hits_res {
             Ok(hits) => {
-                let status = if hits.iter().any(|h| !h.is_empty()) { RecommendationStatus::Hybrid } else { RecommendationStatus::Signals };
-                let data = run_cpu(|| score::rank_with_profile(&snap.catalog, &profile, &recalled, &shares, &hits, now));
+                let status = if hits.iter().any(|h| !h.is_empty()) {
+                    RecommendationStatus::Hybrid
+                } else {
+                    RecommendationStatus::Signals
+                };
+                let data = run_cpu(|| {
+                    score::rank_with_profile(
+                        &snap.catalog,
+                        &profile,
+                        &recalled,
+                        &shares,
+                        &hits,
+                        now,
+                    )
+                });
                 (status, data)
             }
             Err(e) => {
                 eprintln!("recommendations: neighbours: {e:#}");
-                let data = run_cpu(|| score::rank_with_profile(&snap.catalog, &profile, &recalled, &[], &[], now));
+                let data = run_cpu(|| {
+                    score::rank_with_profile(&snap.catalog, &profile, &recalled, &[], &[], now)
+                });
                 (RecommendationStatus::Signals, data)
             }
         }

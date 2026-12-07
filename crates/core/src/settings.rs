@@ -44,30 +44,58 @@ impl std::fmt::Debug for AiConfig {
 }
 
 pub fn reasoning_effort(s: &str) -> Option<&'static str> {
-    REASONING_EFFORTS.into_iter().find(|e| e.eq_ignore_ascii_case(s.trim()))
+    REASONING_EFFORTS
+        .into_iter()
+        .find(|e| e.eq_ignore_ascii_case(s.trim()))
 }
 
 pub async fn stored_ai(pool: &PgPool) -> Result<Value, sqlx::Error> {
-    Ok(sqlx::query_scalar("select value from app_settings where key = 'ai'").fetch_optional(pool).await?.unwrap_or_else(|| json!({})))
+    Ok(
+        sqlx::query_scalar("select value from app_settings where key = 'ai'")
+            .fetch_optional(pool)
+            .await?
+            .unwrap_or_else(|| json!({})),
+    )
 }
 
 /// `env` is injected for testability; callers pass `|k| std::env::var(k).ok()`.
 pub fn resolve(stored: &Value, env: impl Fn(&str) -> Option<String>) -> AiConfig {
-    let pick = |var: &str, field: &str, trim_slash: bool| match env(var).filter(|v| !v.trim().is_empty()) {
+    let pick = |var: &str, field: &str, trim_slash: bool| match env(var)
+        .filter(|v| !v.trim().is_empty())
+    {
         Some(v) => {
             let s = v.trim();
-            let s = if trim_slash { s.trim_end_matches('/') } else { s };
+            let s = if trim_slash {
+                s.trim_end_matches('/')
+            } else {
+                s
+            };
             (Some(s.to_owned()), true)
         }
-        None => (stored[field].as_str().filter(|v| !v.is_empty()).map(str::to_owned), false),
+        None => (
+            stored[field]
+                .as_str()
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned),
+            false,
+        ),
     };
     let (base_url, base_url_from_env) = pick("AI_BASE_URL", "base_url", true);
     let (model, model_from_env) = pick("AI_MODEL", "model", false);
     let (api_key, api_key_from_env) = pick("AI_API_KEY", "api_key", false);
     // an unknown value in the environment is ignored rather than sent to the provider
-    let (reasoning_effort, reasoning_effort_from_env) = match env("AI_REASONING_EFFORT").as_deref().and_then(reasoning_effort) {
+    let (reasoning_effort, reasoning_effort_from_env) = match env("AI_REASONING_EFFORT")
+        .as_deref()
+        .and_then(reasoning_effort)
+    {
         Some(e) => (e, true),
-        None => (stored["reasoning_effort"].as_str().and_then(reasoning_effort).unwrap_or("none"), false),
+        None => (
+            stored["reasoning_effort"]
+                .as_str()
+                .and_then(reasoning_effort)
+                .unwrap_or("none"),
+            false,
+        ),
     };
     let (embed_model, embed_model_from_env) = pick("AI_EMBED_MODEL", "embed_model", false);
     AiConfig {
@@ -97,21 +125,35 @@ mod tests {
         let config = resolve(&json!({ "api_key": "sk-planted-secret" }), |_| None);
         assert_eq!(config.api_key.as_deref(), Some("sk-planted-secret"));
         let printed = format!("{config:?}");
-        assert!(!printed.contains("sk-planted-secret") && printed.contains("<redacted>"), "{printed}");
+        assert!(
+            !printed.contains("sk-planted-secret") && printed.contains("<redacted>"),
+            "{printed}"
+        );
     }
 
     #[test]
     fn env_overrides_database() {
-        let stored = json!({ "base_url": "https://db.example/v1", "model": "db-model", "api_key": "sk-db" });
+        let stored =
+            json!({ "base_url": "https://db.example/v1", "model": "db-model", "api_key": "sk-db" });
         let none = resolve(&stored, |_| None);
         assert_eq!(none.api_key.as_deref(), Some("sk-db"));
         assert!(!none.api_key_from_env);
-        let env = resolve(&stored, |k| (k == "AI_API_KEY").then(|| " sk-env ".to_owned()));
+        let env = resolve(&stored, |k| {
+            (k == "AI_API_KEY").then(|| " sk-env ".to_owned())
+        });
         assert_eq!(env.api_key.as_deref(), Some("sk-env"));
         assert!(env.api_key_from_env);
         assert_eq!(env.model.as_deref(), Some("db-model"));
         let blank = resolve(&json!({}), |_| Some(String::new()));
-        assert_eq!((blank.base_url, blank.model, blank.api_key, blank.reasoning_effort), (None, None, None, "none"));
+        assert_eq!(
+            (
+                blank.base_url,
+                blank.model,
+                blank.api_key,
+                blank.reasoning_effort
+            ),
+            (None, None, None, "none")
+        );
         assert!(!blank.api_key_from_env && !blank.reasoning_effort_from_env);
     }
 
@@ -120,11 +162,21 @@ mod tests {
         assert_eq!(resolve(&json!({}), |_| None).reasoning_effort, "none");
         let stored = json!({ "reasoning_effort": "low" });
         assert_eq!(resolve(&stored, |_| None).reasoning_effort, "low");
-        let env = resolve(&stored, |k| (k == "AI_REASONING_EFFORT").then(|| " High ".to_owned()));
-        assert_eq!((env.reasoning_effort, env.reasoning_effort_from_env), ("high", true));
+        let env = resolve(&stored, |k| {
+            (k == "AI_REASONING_EFFORT").then(|| " High ".to_owned())
+        });
+        assert_eq!(
+            (env.reasoning_effort, env.reasoning_effort_from_env),
+            ("high", true)
+        );
         // unknown values fall back instead of reaching the provider
-        let bad = resolve(&json!({ "reasoning_effort": "max" }), |k| (k == "AI_REASONING_EFFORT").then(|| "ultra".to_owned()));
-        assert_eq!((bad.reasoning_effort, bad.reasoning_effort_from_env), ("none", false));
+        let bad = resolve(&json!({ "reasoning_effort": "max" }), |k| {
+            (k == "AI_REASONING_EFFORT").then(|| "ultra".to_owned())
+        });
+        assert_eq!(
+            (bad.reasoning_effort, bad.reasoning_effort_from_env),
+            ("none", false)
+        );
     }
 
     #[test]

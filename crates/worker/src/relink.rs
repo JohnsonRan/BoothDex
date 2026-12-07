@@ -14,7 +14,8 @@ const BATCH: i64 = 2000;
 
 const RECORD: &str = "update catalog_meta set avatar_names = $1";
 /// One statement, so the API reloads once the work is recorded, also when an earlier run inserted the links.
-const RECORD_AND_PUBLISH: &str = "update catalog_meta set avatar_names = $1, version = version + 1, changed_at = now()";
+const RECORD_AND_PUBLISH: &str =
+    "update catalog_meta set avatar_names = $1, version = version + 1, changed_at = now()";
 
 type NamesBySlug = HashMap<String, Vec<String>>;
 
@@ -28,7 +29,11 @@ struct Names {
 impl Names {
     async fn read(pool: &PgPool) -> Result<Self> {
         let current = names(pool).await?.into_iter().collect();
-        let recorded = serde_json::from_value(sqlx::query_scalar("select coalesce(avatar_names, '{}') from catalog_meta").fetch_one(pool).await?)?;
+        let recorded = serde_json::from_value(
+            sqlx::query_scalar("select coalesce(avatar_names, '{}') from catalog_meta")
+                .fetch_one(pool)
+                .await?,
+        )?;
         Ok(Self { current, recorded })
     }
 
@@ -36,7 +41,16 @@ impl Names {
     fn added(&self) -> Vec<(String, Vec<String>)> {
         self.current
             .iter()
-            .map(|(slug, names)| (slug.clone(), names.iter().filter(|n| !self.recorded.get(slug).is_some_and(|r| r.contains(n))).cloned().collect::<Vec<_>>()))
+            .map(|(slug, names)| {
+                (
+                    slug.clone(),
+                    names
+                        .iter()
+                        .filter(|n| !self.recorded.get(slug).is_some_and(|r| r.contains(n)))
+                        .cloned()
+                        .collect::<Vec<_>>(),
+                )
+            })
             .filter(|(_, names)| !names.is_empty())
             .collect()
     }
@@ -58,12 +72,17 @@ pub async fn relink(ctx: &mut Ctx<'_>) -> Result<Option<Relinked>> {
     if added.is_empty() {
         // names removed, if any: links by them stay until their items are enriched again
         if names.recorded != names.current {
-            sqlx::query(RECORD).bind(serde_json::json!(names.current)).execute(pool).await?;
+            sqlx::query(RECORD)
+                .bind(serde_json::json!(names.current))
+                .execute(pool)
+                .await?;
         }
         return Ok(None);
     }
     let matcher = Matcher::new(added);
-    let total: i64 = sqlx::query_scalar("select count(*) from items").fetch_one(pool).await?;
+    let total: i64 = sqlx::query_scalar("select count(*) from items")
+        .fetch_one(pool)
+        .await?;
     let (mut after, mut done, mut linked) = (0i64, 0i64, 0u64);
     loop {
         let rows: Vec<(i64, String, Vec<String>, Vec<String>)> = sqlx::query_as(
@@ -79,7 +98,16 @@ pub async fn relink(ctx: &mut Ctx<'_>) -> Result<Option<Relinked>> {
         done += rows.len() as i64;
         let (ids, slugs): (Vec<i64>, Vec<String>) = rows
             .iter()
-            .flat_map(|(id, title, tags, variations)| matcher.find(&match_text(title, tags, variations.iter().map(String::as_str))).into_iter().map(move |slug| (*id, slug)))
+            .flat_map(|(id, title, tags, variations)| {
+                matcher
+                    .find(&match_text(
+                        title,
+                        tags,
+                        variations.iter().map(String::as_str),
+                    ))
+                    .into_iter()
+                    .map(move |slug| (*id, slug))
+            })
             .unzip();
         linked += sqlx::query("insert into item_avatars (item_id, avatar_slug) select * from unnest($1::bigint[], $2::text[]) on conflict do nothing")
             .bind(&ids)
@@ -87,15 +115,32 @@ pub async fn relink(ctx: &mut Ctx<'_>) -> Result<Option<Relinked>> {
             .execute(pool)
             .await?
             .rows_affected();
-        if !ctx.progress(done, Some(total), &format!("linking avatars: {done} of {total} items"), false).await? {
+        if !ctx
+            .progress(
+                done,
+                Some(total),
+                &format!("linking avatars: {done} of {total} items"),
+                false,
+            )
+            .await?
+        {
             if linked > 0 {
                 boothdex_core::bump_catalog_version(pool).await?;
             }
-            return Ok(Some(Relinked { added: linked, finished: false }));
+            return Ok(Some(Relinked {
+                added: linked,
+                finished: false,
+            }));
         }
     }
-    sqlx::query(RECORD_AND_PUBLISH).bind(serde_json::json!(names.current)).execute(pool).await?;
-    Ok(Some(Relinked { added: linked, finished: true }))
+    sqlx::query(RECORD_AND_PUBLISH)
+        .bind(serde_json::json!(names.current))
+        .execute(pool)
+        .await?;
+    Ok(Some(Relinked {
+        added: linked,
+        finished: true,
+    }))
 }
 
 /// Queues `enrich`, which relinks first, when the record lacks a name, so the links do not wait for the schedule: an
@@ -123,7 +168,11 @@ pub async fn queue(pool: &PgPool) -> Result<()> {
 #[cfg(test)]
 pub(crate) async fn record_current(pool: &PgPool) {
     let current: NamesBySlug = names(pool).await.unwrap().into_iter().collect();
-    sqlx::query(RECORD).bind(serde_json::json!(current)).execute(pool).await.unwrap();
+    sqlx::query(RECORD)
+        .bind(serde_json::json!(current))
+        .execute(pool)
+        .await
+        .unwrap();
 }
 
 #[cfg(test)]
@@ -132,12 +181,20 @@ mod tests {
 
     /// A running enrich job, the previous one finished (one live job per kind).
     async fn job(pool: &PgPool) -> i64 {
-        sqlx::query("update jobs set status = 'succeeded', finished_at = now() where status <> 'succeeded'").execute(pool).await.unwrap();
+        sqlx::query(
+            "update jobs set status = 'succeeded', finished_at = now() where status <> 'succeeded'",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
         sqlx::query_scalar("insert into jobs (kind, status, started_at) values ('enrich', 'running', now()) returning id").fetch_one(pool).await.unwrap()
     }
 
     async fn links(pool: &PgPool) -> Vec<(i64, String)> {
-        sqlx::query_as("select item_id, avatar_slug from item_avatars order by 1, 2").fetch_all(pool).await.unwrap()
+        sqlx::query_as("select item_id, avatar_slug from item_avatars order by 1, 2")
+            .fetch_all(pool)
+            .await
+            .unwrap()
     }
 
     #[sqlx::test(migrations = "../core/migrations")]
@@ -166,12 +223,28 @@ mod tests {
         .unwrap();
         let booth = crate::booth::Booth::new().unwrap();
         let provider = boothdex_core::provider::Provider::new(None).unwrap();
-        let version = || async { sqlx::query_scalar::<_, i64>("select version from catalog_meta").fetch_one(&pool).await.unwrap() };
+        let version = || async {
+            sqlx::query_scalar::<_, i64>("select version from catalog_meta")
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        };
         let recorded = || async { Names::read(&pool).await.unwrap().added() };
-        let run = || async { relink(&mut Ctx::new(&pool, &booth, &provider, job(&pool).await)).await.unwrap().map(|r| (r.added, r.finished)) };
+        let run = || async {
+            relink(&mut Ctx::new(&pool, &booth, &provider, job(&pool).await))
+                .await
+                .unwrap()
+                .map(|r| (r.added, r.finished))
+        };
         let before = version().await;
         assert_eq!(run().await, Some((3, true)));
-        let expected = [(1, "manuka"), (2, "test-body"), (3, "shinano"), (4, "manuka"), (5, "test-body")];
+        let expected = [
+            (1, "manuka"),
+            (2, "test-body"),
+            (3, "shinano"),
+            (4, "manuka"),
+            (5, "test-body"),
+        ];
         assert_eq!(links(&pool).await, expected.map(|(i, s)| (i, s.to_owned())));
         assert_eq!(version().await, before + 1);
         assert!(recorded().await.is_empty());
@@ -179,18 +252,31 @@ mod tests {
         assert_eq!(run().await, None);
 
         // a new alias: every item again, by that alias only (7 stays unlinked to lime)
-        sqlx::query("update avatars set aliases = aliases || '{nothing}' where slug = 'manuka'").execute(&pool).await.unwrap();
+        sqlx::query("update avatars set aliases = aliases || '{nothing}' where slug = 'manuka'")
+            .execute(&pool)
+            .await
+            .unwrap();
         assert_eq!(run().await, Some((1, true)));
         assert_eq!(links(&pool).await.len(), 6);
         assert!(links(&pool).await.contains(&(6, "manuka".to_owned())));
 
         // cancelled after a batch: its links count and show, nothing is recorded; the next run finds them in place and
         // still records and publishes the work
-        sqlx::query("update avatars set aliases = aliases || '{ドレス}' where slug = 'shinano'").execute(&pool).await.unwrap();
+        sqlx::query("update avatars set aliases = aliases || '{ドレス}' where slug = 'shinano'")
+            .execute(&pool)
+            .await
+            .unwrap();
         let cancelled = job(&pool).await;
-        sqlx::query("update jobs set status = 'cancelling' where id = $1").bind(cancelled).execute(&pool).await.unwrap();
+        sqlx::query("update jobs set status = 'cancelling' where id = $1")
+            .bind(cancelled)
+            .execute(&pool)
+            .await
+            .unwrap();
         let before = version().await;
-        let r = relink(&mut Ctx::new(&pool, &booth, &provider, cancelled)).await.unwrap().unwrap();
+        let r = relink(&mut Ctx::new(&pool, &booth, &provider, cancelled))
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!((r.added, r.finished), (1, false));
         assert_eq!(version().await, before + 1);
         assert_eq!(recorded().await.len(), 1);
@@ -198,13 +284,21 @@ mod tests {
         assert_eq!(version().await, before + 2);
 
         // an alias removed: nothing to link, its links stay, and the record follows the names
-        sqlx::query("update avatars set aliases = array_remove(aliases, 'nothing') where slug = 'manuka'").execute(&pool).await.unwrap();
+        sqlx::query(
+            "update avatars set aliases = array_remove(aliases, 'nothing') where slug = 'manuka'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         assert_eq!(run().await, None);
         assert!(links(&pool).await.contains(&(6, "manuka".to_owned())));
         let names = Names::read(&pool).await.unwrap();
         assert_eq!(names.recorded, names.current);
         // an empty record (DEPLOY.md's way to match again): every name, so 7 links to lime too
-        sqlx::query("update catalog_meta set avatar_names = '{}'").execute(&pool).await.unwrap();
+        sqlx::query("update catalog_meta set avatar_names = '{}'")
+            .execute(&pool)
+            .await
+            .unwrap();
         assert!(run().await.is_some_and(|(_, finished)| finished));
         assert!(links(&pool).await.contains(&(7, "lime".to_owned())));
     }
@@ -214,23 +308,41 @@ mod tests {
     async fn migration_0031_records_the_starter_names_as_matched(pool: PgPool) {
         let recorded = Names::read(&pool).await.unwrap().recorded;
         assert_eq!(recorded.len(), 379);
-        assert_eq!(recorded["kumaly"], ["Kumaly", "ひきくまりのクマリ", "ひきくまりのクマリ"]);
+        assert_eq!(
+            recorded["kumaly"],
+            ["Kumaly", "ひきくまりのクマリ", "ひきくまりのクマリ"]
+        );
     }
 
     #[sqlx::test(migrations = "../core/migrations")]
     #[ignore = "requires PostgreSQL with pgvector"]
     async fn a_relink_is_queued_when_names_were_added(pool: PgPool) {
         let queued = || async {
-            let params: Vec<serde_json::Value> = sqlx::query_scalar("select params from jobs where kind = 'enrich' and status = 'queued'").fetch_all(&pool).await.unwrap();
-            sqlx::query("delete from jobs").execute(&pool).await.unwrap();
+            let params: Vec<serde_json::Value> = sqlx::query_scalar(
+                "select params from jobs where kind = 'enrich' and status = 'queued'",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            sqlx::query("delete from jobs")
+                .execute(&pool)
+                .await
+                .unwrap();
             params
         };
-        let schedule = |on: bool| sqlx::query("update job_schedules set enabled = $1 where kind = 'enrich'").bind(on).execute(&pool);
+        let schedule = |on: bool| {
+            sqlx::query("update job_schedules set enabled = $1 where kind = 'enrich'")
+                .bind(on)
+                .execute(&pool)
+        };
         record_current(&pool).await;
         queue(&pool).await.unwrap();
         assert!(queued().await.is_empty());
         // a name added: relink only while the enrich schedule is off, an ordinary enrich while it is on
-        sqlx::query("update avatars set aliases = aliases || '{nothing}' where slug = 'manuka'").execute(&pool).await.unwrap();
+        sqlx::query("update avatars set aliases = aliases || '{nothing}' where slug = 'manuka'")
+            .execute(&pool)
+            .await
+            .unwrap();
         schedule(false).await.unwrap();
         queue(&pool).await.unwrap();
         assert_eq!(queued().await, [serde_json::json!({ "relink_only": true })]);
@@ -240,6 +352,9 @@ mod tests {
         // custom enrich schedule params (e.g. concurrency or batch) are kept when relink triggers an enrich run
         sqlx::query("update job_schedules set params = '{\"batch\": 50, \"concurrency\": 2}'::jsonb where kind = 'enrich'").execute(&pool).await.unwrap();
         queue(&pool).await.unwrap();
-        assert_eq!(queued().await, [serde_json::json!({ "batch": 50, "concurrency": 2 })]);
+        assert_eq!(
+            queued().await,
+            [serde_json::json!({ "batch": 50, "concurrency": 2 })]
+        );
     }
 }

@@ -45,7 +45,9 @@ pub(crate) struct PasskeyItem {
 pub(crate) const ITEM: &str = "translate(encode(credential_id, 'base64'), E'+/=\\n', '-_') as id, name, backed_up, created_at, last_used_at";
 
 fn session(headers: &HeaderMap) -> Result<Vec<u8>, ApiError> {
-    Ok(token_hash(&cookie_token(headers).ok_or(Refusal::SignInRequired)?))
+    Ok(token_hash(
+        &cookie_token(headers).ok_or(Refusal::SignInRequired)?,
+    ))
 }
 
 #[derive(Default, Deserialize)]
@@ -55,11 +57,18 @@ pub(crate) struct EnrolOptions {
     pub(crate) password: Option<String>,
 }
 
-pub(crate) async fn options(State(s): State<Arc<AppState>>, ClientIp(ip): ClientIp, headers: HeaderMap, Json(b): Json<EnrolOptions>) -> Result<Response, ApiError> {
+pub(crate) async fn options(
+    State(s): State<Arc<AppState>>,
+    ClientIp(ip): ClientIp,
+    headers: HeaderMap,
+    Json(b): Json<EnrolOptions>,
+) -> Result<Response, ApiError> {
     let u = require_user(&s, &headers).await?;
     let rp = relying_party(&s)?;
     let session = session(&headers)?;
-    let live = lock_session(&mut *s.pool.acquire().await?, &session, u.id).await?.ok_or(Refusal::SignInRequired)?;
+    let live = lock_session(&mut *s.pool.acquire().await?, &session, u.id)
+        .await?
+        .ok_or(Refusal::SignInRequired)?;
     let existing: Vec<(Vec<u8>, Value)> = sqlx::query_as("select credential_id, passkey from user_passkeys where user_id = $1 order by created_at, id")
         .bind(u.id)
         .fetch_all(&s.pool)
@@ -77,14 +86,25 @@ pub(crate) async fn options(State(s): State<Arc<AppState>>, ClientIp(ip): Client
     if existing.len() as i64 >= MAX_PASSKEYS {
         return Err(Refusal::PasskeyLimitReached.into());
     }
-    let (handle, username, display_name): (Vec<u8>, String, String) =
-        sqlx::query_as("select uuid_send(webauthn_id), username, display_name from users where id = $1").bind(u.id).fetch_one(&s.pool).await?;
-    let ids: Vec<CredentialId> = existing.iter().map(|(id, _)| CredentialId(id.clone())).collect();
-    let (challenge, state) = rp.webauthn.start_registration(&handle, &username, &display_name, &ids);
+    let (handle, username, display_name): (Vec<u8>, String, String) = sqlx::query_as(
+        "select uuid_send(webauthn_id), username, display_name from users where id = $1",
+    )
+    .bind(u.id)
+    .fetch_one(&s.pool)
+    .await?;
+    let ids: Vec<CredentialId> = existing
+        .iter()
+        .map(|(id, _)| CredentialId(id.clone()))
+        .collect();
+    let (challenge, state) =
+        rp.webauthn
+            .start_registration(&handle, &username, &display_name, &ids);
     let exclude: Vec<Value> = existing
         .into_iter()
         .map(|(id, passkey)| {
-            let transports = StoredPasskey::read(passkey).map(|p| p.transports).unwrap_or_default();
+            let transports = StoredPasskey::read(passkey)
+                .map(|p| p.transports)
+                .unwrap_or_default();
             json!({ "type": "public-key", "id": to_b64url(&id), "transports": transports })
         })
         .collect();
@@ -100,9 +120,23 @@ pub(crate) async fn options(State(s): State<Arc<AppState>>, ClientIp(ip): Client
         "authenticatorSelection": { "residentKey": "required", "requireResidentKey": true, "userVerification": "required" },
         "attestation": "none",
     });
-    let binding = Binding::Session { purpose: Purpose::Register, user_id: u.id, session };
-    let id = s.ceremonies.user.put(binding, Ceremony::Register(state, enrolment))?;
-    Ok(([NO_STORE], Json(super::Ceremony { challenge_id: id, options })).into_response())
+    let binding = Binding::Session {
+        purpose: Purpose::Register,
+        user_id: u.id,
+        session,
+    };
+    let id = s
+        .ceremonies
+        .user
+        .put(binding, Ceremony::Register(state, enrolment))?;
+    Ok((
+        [NO_STORE],
+        Json(super::Ceremony {
+            challenge_id: id,
+            options,
+        }),
+    )
+        .into_response())
 }
 
 #[derive(Deserialize)]
@@ -118,30 +152,51 @@ fn unverified() -> ApiError {
 
 /// The refusal a refused insert deserves: a credential already registered, or a label the database refuses.
 fn insert_refusal(e: sqlx::Error) -> ApiError {
-    let Some(db) = e.as_database_error() else { return e.into() };
+    let Some(db) = e.as_database_error() else {
+        return e.into();
+    };
     match (db.code().as_deref(), db.constraint()) {
         (Some("23505"), Some("user_passkeys_credential_id_key")) => Refusal::PasskeyExists.into(),
-        (Some("23514"), Some(c)) if c.starts_with("user_passkeys_name") => Refusal::BadPasskeyName.into(),
+        (Some("23514"), Some(c)) if c.starts_with("user_passkeys_name") => {
+            Refusal::BadPasskeyName.into()
+        }
         _ => e.into(),
     }
 }
 
-pub(crate) async fn finish(State(s): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<Enrol>) -> Result<Response, ApiError> {
+pub(crate) async fn finish(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(b): Json<Enrol>,
+) -> Result<Response, ApiError> {
     let u = require_user(&s, &headers).await?;
     let rp = relying_party(&s)?;
     let session = session(&headers)?;
     let label = name::valid(&b.name).ok_or(Refusal::BadPasskeyName)?;
     let _permit = permit(&s.ceremonies.auth_verify).await?;
-    let binding = Binding::Session { purpose: Purpose::Register, user_id: u.id, session: session.clone() };
-    let Ok(Ceremony::Register(state, enrolment)) = s.ceremonies.user.take(&b.challenge_id, &binding) else {
+    let binding = Binding::Session {
+        purpose: Purpose::Register,
+        user_id: u.id,
+        session: session.clone(),
+    };
+    let Ok(Ceremony::Register(state, enrolment)) =
+        s.ceremonies.user.take(&b.challenge_id, &binding)
+    else {
         return Err(Refusal::BadRequest.with("The passkey request expired. Try again."));
     };
     let checked = attest::check(&b.credential).map_err(|e| match e {
         attest::Refused::Unsupported => ApiError::from(Refusal::UnsupportedPasskeyAlgorithm),
         attest::Refused::Malformed => unverified(),
     })?;
-    let credential = rp.webauthn.finish_registration(&state, &checked.response).map_err(|_| unverified())?;
-    let (Some(backup_eligible), Some(backup_state)) = (credential.backup_eligible, credential.backup_state) else { return Err(unverified()) };
+    let credential = rp
+        .webauthn
+        .finish_registration(&state, &checked.response)
+        .map_err(|_| unverified())?;
+    let (Some(backup_eligible), Some(backup_state)) =
+        (credential.backup_eligible, credential.backup_state)
+    else {
+        return Err(unverified());
+    };
     let stored = StoredPasskey {
         public_key_cose: to_b64url(&checked.key.canonical()),
         aaguid: to_b64url(&credential.aaguid),
@@ -152,12 +207,21 @@ pub(crate) async fn finish(State(s): State<Arc<AppState>>, headers: HeaderMap, J
     };
 
     let mut tx = s.pool.begin().await?;
-    let live: Option<i64> = sqlx::query_scalar("select id from users where id = $1 and disabled_at is null for update").bind(u.id).fetch_optional(&mut *tx).await?;
+    let live: Option<i64> =
+        sqlx::query_scalar("select id from users where id = $1 and disabled_at is null for update")
+            .bind(u.id)
+            .fetch_optional(&mut *tx)
+            .await?;
     if live.is_none() {
         return Err(Refusal::SignInRequired.into());
     }
-    let count: i64 = sqlx::query_scalar("select count(*) from user_passkeys where user_id = $1").bind(u.id).fetch_one(&mut *tx).await?;
-    let locked = lock_session(&mut tx, &session, u.id).await?.ok_or(Refusal::SignInRequired)?;
+    let count: i64 = sqlx::query_scalar("select count(*) from user_passkeys where user_id = $1")
+        .bind(u.id)
+        .fetch_one(&mut *tx)
+        .await?;
+    let locked = lock_session(&mut tx, &session, u.id)
+        .await?
+        .ok_or(Refusal::SignInRequired)?;
     if count >= MAX_PASSKEYS {
         return Err(Refusal::PasskeyLimitReached.into());
     }

@@ -35,7 +35,9 @@ async fn siteverify_stand_in() -> String {
                 Some("failing") => return Err(StatusCode::INTERNAL_SERVER_ERROR),
                 Some("turned-down") => return Err(StatusCode::BAD_REQUEST),
                 Some("slow-down") => return Err(StatusCode::TOO_MANY_REQUESTS),
-                Some(long) if long.len() > 2048 => json!({ "success": true, "action": SIGN_IN_ACTION }),
+                Some(long) if long.len() > 2048 => {
+                    json!({ "success": true, "action": SIGN_IN_ACTION })
+                }
                 Some("no-secret") => refused("invalid-input-secret"),
                 Some("broken") => refused("internal-error"),
                 Some("") => refused("missing-input-response"),
@@ -52,7 +54,10 @@ async fn siteverify_stand_in() -> String {
 
 async fn state(pool: PgPool, siteverify_url: String) -> Arc<AppState> {
     let state = Arc::try_unwrap(test_state(pool)).ok().unwrap();
-    Arc::new(AppState { siteverify_url, ..state })
+    Arc::new(AppState {
+        siteverify_url,
+        ..state
+    })
 }
 
 async fn settings(pool: &PgPool, value: Value) {
@@ -72,13 +77,29 @@ fn ip(n: u8) -> ClientIp {
     ClientIp(IpAddr::from([203, 0, 113, n]))
 }
 
-async fn sign_in(s: &Arc<AppState>, n: u8, password: &str, token: &str) -> (StatusCode, Option<String>) {
-    let form = Login { login: "ann".into(), password: password.into(), keep: false, token: token.into() };
-    let (status, body) = answer(login(State(s.clone()), ip(n), HeaderMap::new(), Json(form)).await).await;
+async fn sign_in(
+    s: &Arc<AppState>,
+    n: u8,
+    password: &str,
+    token: &str,
+) -> (StatusCode, Option<String>) {
+    let form = Login {
+        login: "ann".into(),
+        password: password.into(),
+        keep: false,
+        token: token.into(),
+    };
+    let (status, body) =
+        answer(login(State(s.clone()), ip(n), HeaderMap::new(), Json(form)).await).await;
     (status, body["code"].as_str().map(str::to_owned))
 }
 
-async fn sign_up(s: &Arc<AppState>, n: u8, username: &str, token: &str) -> (StatusCode, Option<String>) {
+async fn sign_up(
+    s: &Arc<AppState>,
+    n: u8,
+    username: &str,
+    token: &str,
+) -> (StatusCode, Option<String>) {
     let form = Register {
         display_name: "A".into(),
         username: username.into(),
@@ -87,7 +108,8 @@ async fn sign_up(s: &Arc<AppState>, n: u8, username: &str, token: &str) -> (Stat
         keep: false,
         token: token.into(),
     };
-    let (status, body) = answer(register(State(s.clone()), ip(n), HeaderMap::new(), Json(form)).await).await;
+    let (status, body) =
+        answer(register(State(s.clone()), ip(n), HeaderMap::new(), Json(form)).await).await;
     (status, body["code"].as_str().map(str::to_owned))
 }
 
@@ -104,7 +126,10 @@ const CREATED: (StatusCode, Option<String>) = (StatusCode::CREATED, None);
 
 /// Whether each session's sign-in or registration passed the check, oldest first.
 async fn passed(pool: &PgPool) -> Vec<bool> {
-    sqlx::query_scalar("select turnstile_passed from sessions order by id").fetch_all(pool).await.unwrap()
+    sqlx::query_scalar("select turnstile_passed from sessions order by id")
+        .fetch_all(pool)
+        .await
+        .unwrap()
 }
 
 /// Keys set for the guestbook change nothing here until the switch is on, and the switch does nothing without both.
@@ -112,10 +137,21 @@ async fn passed(pool: &PgPool) -> Vec<bool> {
 #[ignore = "requires PostgreSQL with pgvector"]
 async fn unchecked_until_the_switch_is_on_with_both_keys(pool: PgPool) {
     let s = state(pool.clone(), siteverify_stand_in().await).await;
-    for (n, value) in [json!({}), json!({ "site_key": "0x-site", "secret": "0x-secret" }), json!({ "site_key": "0x-site", "auth": true })].into_iter().enumerate() {
+    for (n, value) in [
+        json!({}),
+        json!({ "site_key": "0x-site", "secret": "0x-secret" }),
+        json!({ "site_key": "0x-site", "auth": true }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
         settings(&pool, value.clone()).await;
         assert_eq!(site_key(&s).await, Value::Null, "{value}");
-        assert_eq!(sign_up(&s, n as u8, &format!("user{n}"), "").await, CREATED, "{value}");
+        assert_eq!(
+            sign_up(&s, n as u8, &format!("user{n}"), "").await,
+            CREATED,
+            "{value}"
+        );
     }
     sqlx::query("insert into users (username, email, display_name, password_hash) select 'ann', 'ann@example.test', 'Ann', password_hash from users limit 1")
         .execute(&pool)
@@ -138,26 +174,59 @@ async fn a_bad_token_is_refused_before_the_account_is_looked_at(pool: PgPool) {
     // no token, a wrong one, one made for the other form, a request siteverify turns down, and a token too long to
     // be a widget's
     let long = "x".repeat(2049);
-    for (n, token) in [(2, ""), (3, "nope"), (4, "up"), (5, "turned-down"), (6, "slow-down"), (7, &*long)] {
+    for (n, token) in [
+        (2, ""),
+        (3, "nope"),
+        (4, "up"),
+        (5, "turned-down"),
+        (6, "slow-down"),
+        (7, &*long),
+    ] {
         assert_eq!(sign_in(&s, n, PASSWORD, token).await, refused(), "{token}");
-        assert_eq!(sign_up(&s, n + 10, "bob", if token == "up" { "in" } else { token }).await, refused(), "{token}");
+        assert_eq!(
+            sign_up(&s, n + 10, "bob", if token == "up" { "in" } else { token }).await,
+            refused(),
+            "{token}"
+        );
     }
-    assert_eq!(sqlx::query_scalar::<_, i64>("select count(*) from users").fetch_one(&pool).await.unwrap(), 1);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("select count(*) from users")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        1
+    );
 
     // refused tokens with a wrong password, more than a lockout takes: none counted against the account
     for n in 0..=MAX_FAILURES as u8 {
-        assert_eq!(sign_in(&s, 30 + n, "wrong-password", "nope").await, refused());
+        assert_eq!(
+            sign_in(&s, 30 + n, "wrong-password", "nope").await,
+            refused()
+        );
     }
     assert!(!s.throttle.blocked("ann"));
     // an unknown name is answered the same
-    let ghost = Login { login: "ghost".into(), password: PASSWORD.into(), keep: false, token: "nope".into() };
-    assert_eq!(answer(login(State(s.clone()), ip(60), HeaderMap::new(), Json(ghost)).await).await.1["code"], "verification_failed");
+    let ghost = Login {
+        login: "ghost".into(),
+        password: PASSWORD.into(),
+        keep: false,
+        token: "nope".into(),
+    };
+    assert_eq!(
+        answer(login(State(s.clone()), ip(60), HeaderMap::new(), Json(ghost)).await)
+            .await
+            .1["code"],
+        "verification_failed"
+    );
 
     assert_eq!(sign_in(&s, 61, PASSWORD, "in").await, OK);
     assert_eq!(sign_up(&s, 62, "bob", "up").await, CREATED);
     // a passed check does not stand in for the password, and its failures count against the account
     for n in 0..MAX_FAILURES as u8 {
-        assert_eq!(sign_in(&s, 70 + n, "wrong-password", "in").await, (StatusCode::UNAUTHORIZED, Some("bad_credentials".into())));
+        assert_eq!(
+            sign_in(&s, 70 + n, "wrong-password", "in").await,
+            (StatusCode::UNAUTHORIZED, Some("bad_credentials".into()))
+        );
     }
     assert!(s.throttle.blocked("ann"));
     // the registration before the switch, then the sign-in and the registration that passed
@@ -174,8 +243,16 @@ async fn a_check_that_cannot_be_made_lets_the_request_through(pool: PgPool) {
     settings(&pool, checked()).await;
     for (n, token) in [(2, "failing"), (3, "no-secret"), (4, "broken")] {
         assert_eq!(sign_in(&s, n, PASSWORD, token).await, OK, "{token}");
-        assert_eq!(sign_up(&s, n + 10, &format!("user{n}"), token).await, CREATED, "{token}");
-        assert_eq!(sign_in(&s, n + 20, "wrong-password", token).await, (StatusCode::UNAUTHORIZED, Some("bad_credentials".into())), "{token}");
+        assert_eq!(
+            sign_up(&s, n + 10, &format!("user{n}"), token).await,
+            CREATED,
+            "{token}"
+        );
+        assert_eq!(
+            sign_in(&s, n + 20, "wrong-password", token).await,
+            (StatusCode::UNAUTHORIZED, Some("bad_credentials".into())),
+            "{token}"
+        );
     }
 
     // nothing listens here, as when Cloudflare cannot be reached; the widget would not have loaded either, so no token
@@ -184,7 +261,10 @@ async fn a_check_that_cannot_be_made_lets_the_request_through(pool: PgPool) {
     drop(closed);
     let s = state(pool.clone(), unreachable).await;
     assert_eq!(sign_in(&s, 40, PASSWORD, "").await, OK);
-    assert_eq!(sign_in(&s, 41, "wrong-password", "").await, (StatusCode::UNAUTHORIZED, Some("bad_credentials".into())));
+    assert_eq!(
+        sign_in(&s, 41, "wrong-password", "").await,
+        (StatusCode::UNAUTHORIZED, Some("bad_credentials".into()))
+    );
     // none of these sessions passed a check, so none gets today's rate limits (pass.rs)
     assert_eq!(passed(&pool).await, [false; 8]);
 }

@@ -6,7 +6,10 @@ fn values(n: usize) -> impl Iterator<Item = String> {
 
 /// `name=v0&name=v1...` with `n` values.
 fn repeated(name: &str, n: usize) -> String {
-    values(n).map(|v| format!("{name}={v}")).collect::<Vec<_>>().join("&")
+    values(n)
+        .map(|v| format!("{name}={v}"))
+        .collect::<Vec<_>>()
+        .join("&")
 }
 
 #[test]
@@ -58,10 +61,23 @@ fn a_value_outside_its_schema_reads_as_the_default() {
     assert_eq!(Query::parse("per_page=0").paging(), (1, 20));
     assert_eq!(Query::parse("per_page=100").paging(), (1, 100));
     assert_eq!(Query::parse("").paging(), (1, 20));
-    for (value, rating) in [("safe", Adult::Safe), ("suggestive", Adult::Suggestive), ("all", Adult::Include)] {
-        assert!(Query::parse(&format!("content_rating={value}")).search().adult == rating, "{value}");
+    for (value, rating) in [
+        ("safe", Adult::Safe),
+        ("suggestive", Adult::Suggestive),
+        ("all", Adult::Include),
+    ] {
+        assert!(
+            Query::parse(&format!("content_rating={value}"))
+                .search()
+                .adult
+                == rating,
+            "{value}"
+        );
     }
-    assert!(matches!(Query::parse("kind=avatar").search().view, View::Avatars(Support::Supported)));
+    assert!(matches!(
+        Query::parse("kind=avatar").search().view,
+        View::Avatars(Support::Supported)
+    ));
     assert!(!Query::parse("semantic=false").flag("semantic", true));
     assert!(Query::parse("semantic=no").flag("semantic", true));
 }
@@ -69,12 +85,25 @@ fn a_value_outside_its_schema_reads_as_the_default() {
 #[test]
 fn published_within_wins_over_the_dates() {
     let custom = |q: &str| match Query::parse(q).search().range {
-        Some(Range::Custom { from, to }) => (from.map(|d| d.to_string()), to.map(|d| d.to_string())),
+        Some(Range::Custom { from, to }) => {
+            (from.map(|d| d.to_string()), to.map(|d| d.to_string()))
+        }
         _ => panic!("{q}"),
     };
-    assert_eq!(custom("published_after=2026-01-02"), (Some("2026-01-02".into()), None));
-    assert_eq!(custom("published_before=2026-03-04&published_after=bad"), (None, Some("2026-03-04".into())));
-    assert!(matches!(Query::parse("published_within=1y&published_after=2026-01-02").search().range, Some(Range::Days(365))));
+    assert_eq!(
+        custom("published_after=2026-01-02"),
+        (Some("2026-01-02".into()), None)
+    );
+    assert_eq!(
+        custom("published_before=2026-03-04&published_after=bad"),
+        (None, Some("2026-03-04".into()))
+    );
+    assert!(matches!(
+        Query::parse("published_within=1y&published_after=2026-01-02")
+            .search()
+            .range,
+        Some(Range::Days(365))
+    ));
     assert!(Query::parse("published_after=bad").search().range.is_none());
 }
 
@@ -102,29 +131,75 @@ fn an_empty_first_value_reads_as_the_default() {
     assert!(q.sort().is_none());
     assert_eq!(q.paging(), (1, 20));
     assert_eq!(q.list("tag"), ["a"]);
-    assert_eq!(Query::parse(&format!("avatar=&{}", repeated("avatar", 51))).list("avatar").len(), 50);
+    assert_eq!(
+        Query::parse(&format!("avatar=&{}", repeated("avatar", 51)))
+            .list("avatar")
+            .len(),
+        50
+    );
 }
 
 #[test]
 fn a_list_keeps_its_first_values_up_to_its_cap() {
-    for (name, cap) in [("tag", 10), ("shop", 10), ("feature", 10), ("avatar", 50), ("id", 100), ("without", 9)] {
-        assert_eq!(Query::parse(&repeated(name, cap)).list(name).len(), cap, "{name}");
+    for (name, cap) in [
+        ("tag", 10),
+        ("shop", 10),
+        ("feature", 10),
+        ("avatar", 50),
+        ("id", 100),
+        ("without", 9),
+    ] {
+        assert_eq!(
+            Query::parse(&repeated(name, cap)).list(name).len(),
+            cap,
+            "{name}"
+        );
         let over = Query::parse(&repeated(name, cap + 1));
         assert_eq!(over.list(name), values(cap).collect::<Vec<_>>(), "{name}");
     }
-    let ids = (1..=101).map(|i| format!("id={i}")).collect::<Vec<_>>().join("&");
+    let ids = (1..=101)
+        .map(|i| format!("id={i}"))
+        .collect::<Vec<_>>()
+        .join("&");
     assert_eq!(Query::parse(&ids).ids(), (1..=100).collect::<Vec<i64>>());
     assert_eq!(Query::parse("id=1&id=x&id=3").ids(), [1, 3]);
 }
 
 #[test]
 fn without_reads_groups_in_order_and_only_filter_names() {
-    let q = Query::parse("category=a&without=category&without=price_min,price_max&without=q,page,nonsense&without=feature");
-    assert_eq!(q.without_groups(), [vec!["category"], vec!["price_min", "price_max"], vec![], vec!["feature"]]);
-    assert_eq!(Query::parse(&repeated("without", 12)).without_groups().len(), 9);
+    let q = Query::parse(
+        "category=a&without=category&without=price_min,price_max&without=q,page,nonsense&without=feature",
+    );
+    assert_eq!(
+        q.without_groups(),
+        [
+            vec!["category"],
+            vec!["price_min", "price_max"],
+            vec![],
+            vec!["feature"]
+        ]
+    );
+    assert_eq!(
+        Query::parse(&repeated("without", 12))
+            .without_groups()
+            .len(),
+        9
+    );
     assert!(Query::parse("q=category").without_groups().is_empty());
-    assert_eq!(Query::parse("kind=avatar&without=kind").without_groups(), [vec!["kind"]]);
-    assert!(matches!(Query::parse("kind=avatar").without(&["kind"]).filters().view, View::Items));
+    assert_eq!(
+        Query::parse("kind=avatar&without=kind").without_groups(),
+        [vec!["kind"]]
+    );
+    assert!(matches!(
+        Query::parse("kind=avatar")
+            .without(&["kind"])
+            .filters()
+            .view,
+        View::Items
+    ));
     let q = Query::parse("q=a&price_min=5&category=x&price_max=9&category=y");
-    assert_eq!(q.without(&["price_min", "price_max"]), Query::parse("q=a&category=x&category=y"));
+    assert_eq!(
+        q.without(&["price_min", "price_max"]),
+        Query::parse("q=a&category=x&category=y")
+    );
 }

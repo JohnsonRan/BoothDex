@@ -62,7 +62,12 @@ impl Csr {
         starts.push(0);
         let mut ids = Vec::with_capacity(self.ids.len());
         for span in self.starts.windows(2) {
-            ids.extend(self.ids[span[0] as usize..span[1] as usize].iter().copied().filter(|&id| kept[id as usize]));
+            ids.extend(
+                self.ids[span[0] as usize..span[1] as usize]
+                    .iter()
+                    .copied()
+                    .filter(|&id| kept[id as usize]),
+            );
             starts.push(ids.len() as u32);
         }
         self.starts = starts;
@@ -130,7 +135,11 @@ impl DocProfile {
 
     /// Leaves the BOOTH tags and smart tags that `drop_booth` and `drop_smart` name out of the profile; the catalogue's
     /// own tag indexes keep them.
-    pub(crate) fn drop_tags(&mut self, drop_booth: impl Fn(&str) -> bool, drop_smart: impl Fn(&str) -> bool) {
+    pub(crate) fn drop_tags(
+        &mut self,
+        drop_booth: impl Fn(&str) -> bool,
+        drop_smart: impl Fn(&str) -> bool,
+    ) {
         self.booth_tags.retain(|t| !drop_booth(t));
         self.smart_tags.retain(|t| !drop_smart(t));
     }
@@ -221,11 +230,17 @@ impl Catalog {
 
     /// Doc set for item ids (e.g. a user's favourites); unknown ids are skipped.
     pub fn docs_for(&self, ids: &[i64]) -> RoaringBitmap {
-        ids.iter().filter_map(|id| self.doc_of.get(id)).copied().collect()
+        ids.iter()
+            .filter_map(|id| self.doc_of.get(id))
+            .copied()
+            .collect()
     }
 
     /// Each doc of `ids` scored by its place there, the first highest.
     pub fn ranks_of(&self, ids: &[i64]) -> FxHashMap<u32, f32> {
-        ids.iter().enumerate().filter_map(|(n, id)| Some((*self.doc_of.get(id)?, (ids.len() - n) as f32))).collect()
+        ids.iter()
+            .enumerate()
+            .filter_map(|(n, id)| Some((*self.doc_of.get(id)?, (ids.len() - n) as f32)))
+            .collect()
     }
 }

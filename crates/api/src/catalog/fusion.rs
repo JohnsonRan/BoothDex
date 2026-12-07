@@ -8,13 +8,26 @@ use rustc_hash::FxHashMap;
 /// half: they add recall, but a word match is the stronger signal, so such an item ranks with text hits around
 /// 60th place unless two lists agree on it. Items in a category the query names get a little more than the best
 /// meaning-only match: below the top text hits, above meaning-only ones.
-pub(super) fn fuse(text: &FxHashMap<u32, f32>, semantic: &[u32], translated: &FxHashMap<u32, f32>, category: &RoaringBitmap) -> FxHashMap<u32, f32> {
+pub(super) fn fuse(
+    text: &FxHashMap<u32, f32>,
+    semantic: &[u32],
+    translated: &FxHashMap<u32, f32>,
+    category: &RoaringBitmap,
+) -> FxHashMap<u32, f32> {
     const K: f32 = 60.0;
-    let mut out = FxHashMap::with_capacity_and_hasher(text.len() + semantic.len() + translated.len(), Default::default());
+    let mut out = FxHashMap::with_capacity_and_hasher(
+        text.len() + semantic.len() + translated.len(),
+        Default::default(),
+    );
     for (d, rank) in ranks(text) {
         *out.entry(d).or_default() += 1.0 / (K + rank as f32 + 1.0);
     }
-    for (d, rank) in semantic.iter().enumerate().map(|(rank, d)| (*d, rank)).chain(ranks(translated)) {
+    for (d, rank) in semantic
+        .iter()
+        .enumerate()
+        .map(|(rank, d)| (*d, rank))
+        .chain(ranks(translated))
+    {
         *out.entry(d).or_default() += 0.5 / (K + rank as f32 + 1.0);
     }
     for d in category {

@@ -17,9 +17,15 @@ use rustc_hash::FxHashMap;
 use tantivy::collector::{Collector, DocSetCollector, SegmentCollector};
 use tantivy::query::{BooleanQuery, FuzzyTermQuery, Occur, Query, QueryParser, TermQuery};
 use tantivy::schema::{FAST, Field, IndexRecordOption, Schema, TextFieldIndexing, TextOptions};
-use tantivy::tokenizer::{LowerCaser, NgramTokenizer, SimpleTokenizer, TextAnalyzer, Token, TokenFilter, TokenStream, Tokenizer};
+use tantivy::tokenizer::{
+    LowerCaser, NgramTokenizer, SimpleTokenizer, TextAnalyzer, Token, TokenFilter, TokenStream,
+    Tokenizer,
+};
+use tantivy::{
+    DocAddress, DocId, Index, IndexReader, Score, SegmentOrdinal, SegmentReader, TantivyDocument,
+    Term,
+};
 use unicode_normalization::UnicodeNormalization;
-use tantivy::{DocAddress, DocId, Index, IndexReader, Score, SegmentOrdinal, SegmentReader, TantivyDocument, Term};
 
 pub struct TextDoc {
     /// the title and its translations, but for the Chinese one
@@ -69,8 +75,15 @@ impl Collector for ScoredDocs {
     type Fruit = Vec<(Score, DocAddress)>;
     type Child = ScoredSegment;
 
-    fn for_segment(&self, segment_ord: SegmentOrdinal, _reader: &SegmentReader) -> tantivy::Result<Self::Child> {
-        Ok(ScoredSegment { segment_ord, hits: Vec::new() })
+    fn for_segment(
+        &self,
+        segment_ord: SegmentOrdinal,
+        _reader: &SegmentReader,
+    ) -> tantivy::Result<Self::Child> {
+        Ok(ScoredSegment {
+            segment_ord,
+            hits: Vec::new(),
+        })
     }
 
     fn requires_scoring(&self) -> bool {
@@ -86,7 +99,13 @@ impl SegmentCollector for ScoredSegment {
     type Fruit = Vec<(Score, DocAddress)>;
 
     fn collect(&mut self, doc_id: DocId, score: Score) {
-        self.hits.push((score, DocAddress { segment_ord: self.segment_ord, doc_id }));
+        self.hits.push((
+            score,
+            DocAddress {
+                segment_ord: self.segment_ord,
+                doc_id,
+            },
+        ));
     }
 
     fn harvest(self) -> Self::Fruit {
@@ -144,7 +163,11 @@ fn text_field(tokenizer: &str, positions: bool) -> TextOptions {
     TextOptions::default().set_indexing_options(
         TextFieldIndexing::default()
             .set_tokenizer(tokenizer)
-            .set_index_option(if positions { IndexRecordOption::WithFreqsAndPositions } else { IndexRecordOption::Basic }),
+            .set_index_option(if positions {
+                IndexRecordOption::WithFreqsAndPositions
+            } else {
+                IndexRecordOption::Basic
+            }),
     )
 }
 
@@ -167,7 +190,11 @@ pub(crate) fn one_typo(a: &str, b: &str) -> bool {
     let p = a.iter().zip(b).take_while(|(x, y)| x == y).count();
     let (a, b) = (&a[p..], &b[p..]);
     match a.len() as isize - b.len() as isize {
-        0 => !a.is_empty() && (a[1..] == b[1..] || (a.len() >= 2 && a[0] == b[1] && a[1] == b[0] && a[2..] == b[2..])),
+        0 => {
+            !a.is_empty()
+                && (a[1..] == b[1..]
+                    || (a.len() >= 2 && a[0] == b[1] && a[1] == b[0] && a[2..] == b[2..]))
+        }
         1 => a[1..] == *b,
         -1 => *a == b[1..],
         _ => false,
@@ -177,7 +204,9 @@ pub(crate) fn one_typo(a: &str, b: &str) -> bool {
 /// Hiragana as katakana; every other character unchanged.
 fn kana(c: char) -> char {
     match c {
-        '\u{3041}'..='\u{3096}' | '\u{309d}'..='\u{309e}' => char::from_u32(c as u32 + 0x60).unwrap_or(c),
+        '\u{3041}'..='\u{3096}' | '\u{309d}'..='\u{309e}' => {
+            char::from_u32(c as u32 + 0x60).unwrap_or(c)
+        }
         _ => c,
     }
 }
@@ -227,7 +256,16 @@ fn joined_pairs(texts: &[&str]) -> String {
 /// Separators users type between words ("short-hair", "a/b") mean a word break, not query syntax
 /// (a leading "-" would otherwise exclude the word).
 fn query_words(q: &str) -> String {
-    nfkc(q).chars().map(|c| if c.is_alphanumeric() || c == '"' { c } else { ' ' }).collect()
+    nfkc(q)
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '"' {
+                c
+            } else {
+                ' '
+            }
+        })
+        .collect()
 }
 
 /// What the substring path verifies a doc against: its title, translated titles and tags, compacted. The Chinese title
@@ -247,7 +285,11 @@ impl TextIndex {
     /// `dir`: index root; text content and format select a reusable subdirectory. `None` keeps it in RAM.
     /// An on-disk index is memory-mapped, so its pages live in the OS page cache instead of the heap,
     /// and a restart with an unchanged catalogue skips re-indexing.
-    pub fn build(docs: impl ExactSizeIterator<Item = TextDoc>, dir: Option<&Path>, fingerprint: u64) -> Result<Self> {
+    pub fn build(
+        docs: impl ExactSizeIterator<Item = TextDoc>,
+        dir: Option<&Path>,
+        fingerprint: u64,
+    ) -> Result<Self> {
         let mut sb = Schema::builder();
         let doc = sb.add_u64_field("doc", FAST);
         let title = sb.add_text_field("title", text_field("ja", true));
@@ -263,7 +305,9 @@ impl TextIndex {
         // the marker records doc count and content fingerprint, so a half-written or stale index is never reused
         let marker = index_dir.as_ref().map(|d| d.join("READY"));
         let expected_marker = format!("v{FORMAT}:{doc_count}:{fingerprint:016x}");
-        let reuse = marker.as_ref().is_some_and(|m| std::fs::read_to_string(m).ok().as_deref() == Some(&expected_marker));
+        let reuse = marker
+            .as_ref()
+            .is_some_and(|m| std::fs::read_to_string(m).ok().as_deref() == Some(&expected_marker));
         let index = match index_dir.as_deref() {
             Some(d) if reuse => Index::open_in_dir(d)?,
             Some(d) => {
@@ -276,14 +320,26 @@ impl TextIndex {
 
         for (name, dictionary) in [("ja", "embedded://ipadic"), ("zh", "embedded://cc-cedict")] {
             let segmenter = Segmenter::new(Mode::Normal, load_dictionary(dictionary)?, None);
-            index
-                .tokenizers()
-                .register(name, TextAnalyzer::builder(LinderaTokenizer::from_segmenter(segmenter)).filter(LowerCaser).filter(KanaFolder).build());
+            index.tokenizers().register(
+                name,
+                TextAnalyzer::builder(LinderaTokenizer::from_segmenter(segmenter))
+                    .filter(LowerCaser)
+                    .filter(KanaFolder)
+                    .build(),
+            );
         }
-        index
-            .tokenizers()
-            .register("bigram", TextAnalyzer::builder(NgramTokenizer::new(2, 2, false)?).filter(LowerCaser).build());
-        index.tokenizers().register("simple", TextAnalyzer::builder(SimpleTokenizer::default()).filter(LowerCaser).build());
+        index.tokenizers().register(
+            "bigram",
+            TextAnalyzer::builder(NgramTokenizer::new(2, 2, false)?)
+                .filter(LowerCaser)
+                .build(),
+        );
+        index.tokenizers().register(
+            "simple",
+            TextAnalyzer::builder(SimpleTokenizer::default())
+                .filter(LowerCaser)
+                .build(),
+        );
 
         let mut haystack = Vec::with_capacity(doc_count);
         if reuse {
@@ -295,8 +351,17 @@ impl TextIndex {
                 let hay = haystack_of(&d);
                 let mut td = TantivyDocument::default();
                 td.add_u64(doc, i as u64);
-                let all_tags = if d.tag_words.is_empty() { d.tags } else { format!("{}\n{}", d.tags, d.tag_words) };
-                let (t, z, g, b) = (nfkc(&d.title), nfkc(&d.title_zh), nfkc(&all_tags), nfkc(&d.bio));
+                let all_tags = if d.tag_words.is_empty() {
+                    d.tags
+                } else {
+                    format!("{}\n{}", d.tags, d.tag_words)
+                };
+                let (t, z, g, b) = (
+                    nfkc(&d.title),
+                    nfkc(&d.title_zh),
+                    nfkc(&all_tags),
+                    nfkc(&d.bio),
+                );
                 td.add_text(title, &t);
                 td.add_text(title_zh, &z);
                 td.add_text(tags, &g);
@@ -320,13 +385,16 @@ impl TextIndex {
             .iter()
             .map(|seg| {
                 let col = seg.fast_fields().u64("doc")?;
-                Ok((0..seg.max_doc()).map(|d| col.first(d).unwrap_or(0) as u32).collect())
+                Ok((0..seg.max_doc())
+                    .map(|d| col.first(d).unwrap_or(0) as u32)
+                    .collect())
             })
             .collect::<Result<_>>()?;
 
         let mut title_parser = QueryParser::for_index(&index, vec![title, title_zh]);
         title_parser.set_conjunction_by_default();
-        let mut parser = QueryParser::for_index(&index, vec![title, title_zh, tags, author, bio, pairs]);
+        let mut parser =
+            QueryParser::for_index(&index, vec![title, title_zh, tags, author, bio, pairs]);
         parser.set_conjunction_by_default();
         parser.set_field_boost(title, 3.0);
         parser.set_field_boost(title_zh, 3.0);
@@ -340,13 +408,25 @@ impl TextIndex {
             for entry in entries.flatten() {
                 let name = entry.file_name();
                 let name = name.to_string_lossy();
-                let owned = name.starts_with("text-v") || name.strip_prefix('v').is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()));
+                let owned = name.starts_with("text-v")
+                    || name
+                        .strip_prefix('v')
+                        .is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()));
                 if owned && entry.path() != *current {
                     let _ = std::fs::remove_dir_all(entry.path());
                 }
             }
         }
-        Ok(Self { reader, parser, title_parser, gram, named: [title, title_zh, tags, author], bio, seg_docs, haystack })
+        Ok(Self {
+            reader,
+            parser,
+            title_parser,
+            gram,
+            named: [title, title_zh, tags, author],
+            bio,
+            seg_docs,
+            haystack,
+        })
     }
 
     /// Docs whose title (original or a translation) has every query word as a word: no substrings, no typo
@@ -354,7 +434,11 @@ impl TextIndex {
     pub fn title_hits(&self, q: &str) -> Result<RoaringBitmap> {
         let searcher = self.reader.searcher();
         let (query, _errors) = self.title_parser.parse_query_lenient(&query_words(q));
-        Ok(searcher.search(&query, &DocSetCollector)?.into_iter().map(|a| self.seg_docs[a.segment_ord as usize][a.doc_id as usize]).collect())
+        Ok(searcher
+            .search(&query, &DocSetCollector)?
+            .into_iter()
+            .map(|a| self.seg_docs[a.segment_ord as usize][a.doc_id as usize])
+            .collect())
     }
 
     /// Matching catalog docs with a relevance score (substring-only hits get a small floor score).
@@ -372,7 +456,11 @@ impl TextIndex {
 
         // every query word must appear in the compacted title + tags; also tried with all words joined, so
         // "short hair" finds "ShortHair" and "shorthair" finds "Short Hair"
-        let words: Vec<String> = query_words(q).split_whitespace().map(compact).filter(|w| !w.is_empty()).collect();
+        let words: Vec<String> = query_words(q)
+            .split_whitespace()
+            .map(compact)
+            .filter(|w| !w.is_empty())
+            .collect();
         let mut needles = vec![words.clone()];
         // With no single-character word, the joined hits are already a subset of the per-word hits.
         if words.len() > 1 && words.iter().any(|w| w.chars().count() < 2) {
@@ -390,7 +478,10 @@ impl TextIndex {
                 grams
                     .iter()
                     .map(|g| {
-                        let tq: Box<dyn Query> = Box::new(TermQuery::new(Term::from_field_text(self.gram, g), IndexRecordOption::Basic));
+                        let tq: Box<dyn Query> = Box::new(TermQuery::new(
+                            Term::from_field_text(self.gram, g),
+                            IndexRecordOption::Basic,
+                        ));
                         (Occur::Must, tq)
                     })
                     .collect(),
@@ -412,23 +503,38 @@ impl TextIndex {
                 scores.insert(d, score);
             }
         }
-        Ok(TextMatches { typo: retry && !hits.is_empty(), hits, scores })
+        Ok(TextMatches {
+            typo: retry && !hits.is_empty(),
+            hits,
+            scores,
+        })
     }
 
     /// Whether some title, tag, author name or description has `word` (folded) as a word.
     pub fn knows(&self, word: &str) -> bool {
         let searcher = self.reader.searcher();
         let word = fold(word);
-        self.named.iter().chain([&self.bio]).any(|&f| searcher.doc_freq(&Term::from_field_text(f, &word)).is_ok_and(|n| n > 0))
+        self.named.iter().chain([&self.bio]).any(|&f| {
+            searcher
+                .doc_freq(&Term::from_field_text(f, &word))
+                .is_ok_and(|n| n > 0)
+        })
     }
 
     /// Matches for a query that found nothing, allowing one typo (a letter added, dropped, changed, or two swapped)
     /// in each word of at least `TYPO_MIN` letters: "shinnano" finds "Shinano". Shorter words, and words with digits
     /// ("20277" is not "2077"), must match exactly. Only for ASCII queries of at most `TYPO_MAX_WORDS` words: in
     /// kana or kanji one changed character is usually another word.
-    fn typo_tolerant(&self, searcher: &tantivy::Searcher, words: &[String]) -> Result<Vec<(Score, DocAddress)>> {
+    fn typo_tolerant(
+        &self,
+        searcher: &tantivy::Searcher,
+        words: &[String],
+    ) -> Result<Vec<(Score, DocAddress)>> {
         let typo = |w: &String| w.len() >= TYPO_MIN && w.bytes().all(|b| b.is_ascii_alphabetic());
-        if words.len() > TYPO_MAX_WORDS || !words.iter().all(|w| w.is_ascii()) || !words.iter().any(typo) {
+        if words.len() > TYPO_MAX_WORDS
+            || !words.iter().all(|w| w.is_ascii())
+            || !words.iter().any(typo)
+        {
             return Ok(Vec::new());
         }
         let word = |w: &String| -> Box<dyn Query> {
@@ -453,11 +559,23 @@ mod tests {
     use super::*;
 
     fn doc(title: &str, tags: &str) -> TextDoc {
-        TextDoc { title: title.into(), title_zh: String::new(), tags: tags.into(), tag_words: String::new(), author: String::new(), bio: String::new() }
+        TextDoc {
+            title: title.into(),
+            title_zh: String::new(),
+            tags: tags.into(),
+            tag_words: String::new(),
+            author: String::new(),
+            bio: String::new(),
+        }
     }
 
     fn sample() -> std::vec::IntoIter<TextDoc> {
-        vec![doc("ミルティナ用 ゴシックドレス", "衣装"), doc("Gothic Bone Dress", "VRChat"), doc("髪型セット", "hair")].into_iter()
+        vec![
+            doc("ミルティナ用 ゴシックドレス", "衣装"),
+            doc("Gothic Bone Dress", "VRChat"),
+            doc("髪型セット", "hair"),
+        ]
+        .into_iter()
     }
 
     fn fingerprint(docs: &[TextDoc]) -> u64 {
@@ -481,14 +599,33 @@ mod tests {
         let fp1 = fingerprint(&s1);
         drop(TextIndex::build(s1.into_iter(), Some(&dir), fp1).unwrap());
         let index_dir = dir.join(format!("text-v{FORMAT}-{fp1:016x}"));
-        assert_eq!(std::fs::read_to_string(index_dir.join("READY")).unwrap(), format!("v{FORMAT}:3:{fp1:016x}"));
+        assert_eq!(
+            std::fs::read_to_string(index_dir.join("READY")).unwrap(),
+            format!("v{FORMAT}:3:{fp1:016x}")
+        );
         std::fs::write(index_dir.join("reused"), "keep").unwrap();
         std::fs::create_dir(dir.join("unrelated")).unwrap();
         // reopened from disk: same results
         let reopened = TextIndex::build(sample(), Some(&dir), fp1).unwrap();
         assert!(index_dir.join("reused").exists());
-        assert_eq!(reopened.search("dress").unwrap().hits.iter().collect::<Vec<_>>(), [1]);
-        assert_eq!(reopened.search("ミルティ").unwrap().hits.iter().collect::<Vec<_>>(), [0]);
+        assert_eq!(
+            reopened
+                .search("dress")
+                .unwrap()
+                .hits
+                .iter()
+                .collect::<Vec<_>>(),
+            [1]
+        );
+        assert_eq!(
+            reopened
+                .search("ミルティ")
+                .unwrap()
+                .hits
+                .iter()
+                .collect::<Vec<_>>(),
+            [0]
+        );
         // same doc count (3), but changed content and fingerprint forces a rebuild
         let s_changed = vec![
             doc("ミルティナ用 ゴシックドレス", "衣装"),
@@ -497,9 +634,33 @@ mod tests {
         ];
         let fp_changed = fingerprint(&s_changed);
         let changed = TextIndex::build(s_changed.into_iter(), Some(&dir), fp_changed).unwrap();
-        assert_eq!(changed.search("beach").unwrap().hits.iter().collect::<Vec<_>>(), [1]);
-        assert_eq!(changed.search("bone").unwrap().hits.iter().collect::<Vec<_>>(), Vec::<u32>::new());
-        assert_eq!(reopened.search("bone").unwrap().hits.iter().collect::<Vec<_>>(), [1]);
+        assert_eq!(
+            changed
+                .search("beach")
+                .unwrap()
+                .hits
+                .iter()
+                .collect::<Vec<_>>(),
+            [1]
+        );
+        assert_eq!(
+            changed
+                .search("bone")
+                .unwrap()
+                .hits
+                .iter()
+                .collect::<Vec<_>>(),
+            Vec::<u32>::new()
+        );
+        assert_eq!(
+            reopened
+                .search("bone")
+                .unwrap()
+                .hits
+                .iter()
+                .collect::<Vec<_>>(),
+            [1]
+        );
         assert!(dir.join("unrelated").exists());
         drop(reopened);
         drop(changed);
@@ -507,7 +668,10 @@ mod tests {
         let s_two = vec![doc("Gothic Bone Dress", "VRChat"), doc("x", "y")];
         let fp_two = fingerprint(&s_two);
         let two = TextIndex::build(s_two.into_iter(), Some(&dir), fp_two).unwrap();
-        assert_eq!(two.search("dress").unwrap().hits.iter().collect::<Vec<_>>(), [0]);
+        assert_eq!(
+            two.search("dress").unwrap().hits.iter().collect::<Vec<_>>(),
+            [0]
+        );
         drop(two);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -519,13 +683,23 @@ mod tests {
         let (old, dir) = (root.join("old"), root.join("new"));
         let fp = fingerprint(&sample().collect::<Vec<_>>());
         // an index of other docs, where format 4 kept the index of these, marked complete
-        drop(TextIndex::build(vec![doc("Summer Beach Outfit", ""), doc("x", ""), doc("y", "")].into_iter(), Some(&old), fp).unwrap());
+        drop(
+            TextIndex::build(
+                vec![doc("Summer Beach Outfit", ""), doc("x", ""), doc("y", "")].into_iter(),
+                Some(&old),
+                fp,
+            )
+            .unwrap(),
+        );
         std::fs::create_dir_all(&dir).unwrap();
         let v4 = dir.join(format!("text-v4-{fp:016x}"));
         std::fs::rename(old.join(format!("text-v{FORMAT}-{fp:016x}")), &v4).unwrap();
         std::fs::write(v4.join("READY"), format!("v4:3:{fp:016x}")).unwrap();
         let idx = TextIndex::build(sample(), Some(&dir), fp).unwrap();
-        assert_eq!(idx.search("dress").unwrap().hits.iter().collect::<Vec<_>>(), [1]);
+        assert_eq!(
+            idx.search("dress").unwrap().hits.iter().collect::<Vec<_>>(),
+            [1]
+        );
         drop(idx);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -545,14 +719,34 @@ mod tests {
 
     #[test]
     fn chinese_titles_are_segmented_as_chinese_and_matched_as_words_only() {
-        let zh = |title: &str, title_zh: &str| TextDoc { title_zh: title_zh.into(), ..doc(title, "") };
-        let docs = vec![zh("Water Shader", "aleph 9 水着色器"), zh("Summer", "夏日水着"), zh("Order", "定制服务（委托）"), zh("Uniform", "JK制服"), zh("Demon Maid", "恶魔女仆"), zh("ボブ", "Short Hair 短发")];
+        let zh = |title: &str, title_zh: &str| TextDoc {
+            title_zh: title_zh.into(),
+            ..doc(title, "")
+        };
+        let docs = vec![
+            zh("Water Shader", "aleph 9 水着色器"),
+            zh("Summer", "夏日水着"),
+            zh("Order", "定制服务（委托）"),
+            zh("Uniform", "JK制服"),
+            zh("Demon Maid", "恶魔女仆"),
+            zh("ボブ", "Short Hair 短发"),
+        ];
         let idx = TextIndex::build(docs.into_iter(), None, 0).unwrap();
         let ids = |q: &str| idx.search(q).unwrap().hits.iter().collect::<Vec<_>>();
         // CC-CEDICT reads 水|着色|器 and 定制|服务, where IPADIC reads 水着|色|器 and 定|制服|务; 魔女 is no substring
-        for (q, expected) in [("水着", vec![1]), ("制服", vec![3]), ("着色器", vec![0]), ("魔女", vec![]), ("aleph", vec![0])] {
+        for (q, expected) in [
+            ("水着", vec![1]),
+            ("制服", vec![3]),
+            ("着色器", vec![0]),
+            ("魔女", vec![]),
+            ("aleph", vec![0]),
+        ] {
             assert_eq!(ids(q), expected, "query {q:?}");
-            assert_eq!(idx.title_hits(q).unwrap().iter().collect::<Vec<_>>(), expected, "title words {q:?}");
+            assert_eq!(
+                idx.title_hits(q).unwrap().iter().collect::<Vec<_>>(),
+                expected,
+                "title words {q:?}"
+            );
         }
         assert!(idx.knows("制服") && !idx.knows("魔女"));
         // its Latin words are joined like any title's
@@ -561,23 +755,53 @@ mod tests {
 
     #[test]
     fn a_word_of_a_chinese_title_weighs_more_than_a_tag() {
-        let docs = vec![TextDoc { title_zh: "帽子".into(), ..doc("A", "") }, doc("B", "帽子")];
-        let scores = TextIndex::build(docs.into_iter(), None, 0).unwrap().search("帽子").unwrap().scores;
+        let docs = vec![
+            TextDoc {
+                title_zh: "帽子".into(),
+                ..doc("A", "")
+            },
+            doc("B", "帽子"),
+        ];
+        let scores = TextIndex::build(docs.into_iter(), None, 0)
+            .unwrap()
+            .search("帽子")
+            .unwrap()
+            .scores;
         assert!(scores[&0] > scores[&1], "{scores:?}");
     }
 
     #[test]
     fn single_character_words_keep_the_joined_substring_fallback() {
-        let docs = vec![doc("AB accessory", ""), doc("XZ set", ""), doc("ShortHair", ""), doc("ショートヘア", "")];
+        let docs = vec![
+            doc("AB accessory", ""),
+            doc("XZ set", ""),
+            doc("ShortHair", ""),
+            doc("ショートヘア", ""),
+        ];
         let idx = TextIndex::build(docs.into_iter(), None, 0).unwrap();
-        for (query, expected) in [("a b", vec![0]), ("x z", vec![1]), ("s h", vec![2]), ("シ ョート", vec![3]), ("short hair", vec![2])] {
-            assert_eq!(idx.search(query).unwrap().hits.iter().collect::<Vec<_>>(), expected, "query {query:?}");
+        for (query, expected) in [
+            ("a b", vec![0]),
+            ("x z", vec![1]),
+            ("s h", vec![2]),
+            ("シ ョート", vec![3]),
+            ("short hair", vec![2]),
+        ] {
+            assert_eq!(
+                idx.search(query).unwrap().hits.iter().collect::<Vec<_>>(),
+                expected,
+                "query {query:?}"
+            );
         }
     }
 
     #[test]
     fn width_and_kana_variants_match_the_same_items() {
-        let docs = vec![doc("ミルティナ用 ゴシックドレス", "衣装"), doc("Gothic Bone Dress", "VRChat"), doc("しなの用 ショートヘア", ""), doc("ＦＵＬＬ Ｗｉｄｔｈ Hat", "")];
+        let docs = vec![
+            doc("ミルティナ用 ゴシックドレス", "衣装"),
+            doc("Gothic Bone Dress", "VRChat"),
+            doc("しなの用 ショートヘア", ""),
+            doc("ＦＵＬＬ Ｗｉｄｔｈ Hat", ""),
+        ];
         let idx = TextIndex::build(docs.into_iter(), None, 0).unwrap();
         let ids = |q: &str| idx.search(q).unwrap().hits.iter().collect::<Vec<_>>();
         for (q, expected) in [
@@ -596,11 +820,28 @@ mod tests {
     #[test]
     fn author_and_bio_words_ignore_width_and_kana() {
         // author and bio have no substring path: only their words can match
-        let bio = |title: &str, author: &str, bio: &str| TextDoc { title: title.into(), title_zh: String::new(), tags: String::new(), tag_words: String::new(), author: author.into(), bio: bio.into() };
-        let docs = vec![bio("衣装", "", "しなの対応"), bio("帽子", "", "ＲＥＡＤＭＥ included"), bio("髪型", "ＳＡＫＵＲＡ工房", ""), bio("靴", "", "Works on Kikyo")];
+        let bio = |title: &str, author: &str, bio: &str| TextDoc {
+            title: title.into(),
+            title_zh: String::new(),
+            tags: String::new(),
+            tag_words: String::new(),
+            author: author.into(),
+            bio: bio.into(),
+        };
+        let docs = vec![
+            bio("衣装", "", "しなの対応"),
+            bio("帽子", "", "ＲＥＡＤＭＥ included"),
+            bio("髪型", "ＳＡＫＵＲＡ工房", ""),
+            bio("靴", "", "Works on Kikyo"),
+        ];
         let idx = TextIndex::build(docs.into_iter(), None, 0).unwrap();
         let ids = |q: &str| idx.search(q).unwrap().hits.iter().collect::<Vec<_>>();
-        for (q, expected) in [("シナノ", vec![0]), ("readme", vec![1]), ("sakura", vec![2]), ("ＫＩＫＹＯ", vec![3])] {
+        for (q, expected) in [
+            ("シナノ", vec![0]),
+            ("readme", vec![1]),
+            ("sakura", vec![2]),
+            ("ＫＩＫＹＯ", vec![3]),
+        ] {
             assert_eq!(ids(q), expected, "query {q:?}");
         }
     }
@@ -647,7 +888,20 @@ mod tests {
         // words of titles, tags and author names, in any case; never a word with a typo
         assert!(idx.knows("Shinano") && idx.knows("press") && !idx.knows("shinnano"));
         // and the words of descriptions, which the word query searches too
-        let described = TextIndex::build(vec![TextDoc { title: "Hat".into(), title_zh: String::new(), tags: String::new(), tag_words: String::new(), author: String::new(), bio: "for Karins".into() }].into_iter(), None, 0).unwrap();
+        let described = TextIndex::build(
+            vec![TextDoc {
+                title: "Hat".into(),
+                title_zh: String::new(),
+                tags: String::new(),
+                tag_words: String::new(),
+                author: String::new(),
+                bio: "for Karins".into(),
+            }]
+            .into_iter(),
+            None,
+            0,
+        )
+        .unwrap();
         assert!(described.knows("karins"));
     }
 
@@ -665,11 +919,23 @@ mod tests {
             doc("short-hair set", "shinano"),
             doc("Long Hair", "Shinano"),
             doc("Shinano Shirt", "hair accessory"),
-            TextDoc { title: "Hair cutting tool".into(), title_zh: String::new(), tags: "tool".into(), tag_words: String::new(), author: String::new(), bio: "Works on Shinano, makes short hair.".into() },
+            TextDoc {
+                title: "Hair cutting tool".into(),
+                title_zh: String::new(),
+                tags: "tool".into(),
+                tag_words: String::new(),
+                author: String::new(),
+                bio: "Works on Shinano, makes short hair.".into(),
+            },
         ];
         let idx = TextIndex::build(docs.into_iter(), None, 0).unwrap();
         let ids = |q: &str| idx.search(q).unwrap().hits.iter().collect::<Vec<_>>();
-        for q in ["shinano short hair", "shinano shorthair", "shinano short-hair", "Shinano  Short/Hair"] {
+        for q in [
+            "shinano short hair",
+            "shinano shorthair",
+            "shinano short-hair",
+            "Shinano  Short/Hair",
+        ] {
             assert_eq!(ids(q), [0, 1, 2, 5], "query {q:?}");
         }
         // a hyphen inside a word is a separator, not an exclusion
@@ -680,8 +946,15 @@ mod tests {
     #[test]
     fn chinese_title_with_katakana_name_matches_full_name_as_words_only() {
         let idx = TextIndex::build(
-            vec![TextDoc { title: String::new(), title_zh: "ミルティナ用 连衣裙".into(), tags: String::new(), tag_words: String::new(), author: String::new(), bio: String::new() }]
-                .into_iter(),
+            vec![TextDoc {
+                title: String::new(),
+                title_zh: "ミルティナ用 连衣裙".into(),
+                tags: String::new(),
+                tag_words: String::new(),
+                author: String::new(),
+                bio: String::new(),
+            }]
+            .into_iter(),
             None,
             0,
         )

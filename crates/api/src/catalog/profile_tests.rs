@@ -33,7 +33,11 @@ fn csr_and_doc_profile_resolve_deterministic_ids_and_empty_docs() {
     assert_eq!(profile.shop_of(0), 1);
 
     // Multi-value doc 0 gets sorted avatar IDs ("manuka", "shinano")
-    let a0: Vec<&str> = profile.avatars_of(0).iter().map(|&id| profile.avatar_name(id)).collect();
+    let a0: Vec<&str> = profile
+        .avatars_of(0)
+        .iter()
+        .map(|&id| profile.avatar_name(id))
+        .collect();
     assert_eq!(a0, ["manuka", "shinano"]);
 
     // Empty doc 1 has no avatars, categories, or smart tags
@@ -42,8 +46,22 @@ fn csr_and_doc_profile_resolve_deterministic_ids_and_empty_docs() {
     assert!(profile.smart_tags_of(1).is_empty());
 
     // Doc 2 lookup
-    assert_eq!(profile.cats_of(2).iter().map(|&id| profile.cat_name(id)).collect::<Vec<_>>(), ["clothing"]);
-    assert_eq!(profile.smart_tags_of(2).iter().map(|&id| profile.smart_tag_name(id)).collect::<Vec<_>>(), ["dress"]);
+    assert_eq!(
+        profile
+            .cats_of(2)
+            .iter()
+            .map(|&id| profile.cat_name(id))
+            .collect::<Vec<_>>(),
+        ["clothing"]
+    );
+    assert_eq!(
+        profile
+            .smart_tags_of(2)
+            .iter()
+            .map(|&id| profile.smart_tag_name(id))
+            .collect::<Vec<_>>(),
+        ["dress"]
+    );
 }
 
 #[test]
@@ -59,14 +77,41 @@ fn dropped_tags_leave_the_profile_and_parent_categories_are_marked() {
     cats.add("clothing", 0);
     cats.add("clothing--outfit-dresses", 0);
 
-    let mut profile = DocProfile::build(&Index::default(), &Index::default(), &cats, &smart_tags, &booth_tags, 2);
+    let mut profile = DocProfile::build(
+        &Index::default(),
+        &Index::default(),
+        &cats,
+        &smart_tags,
+        &booth_tags,
+        2,
+    );
     profile.drop_tags(|t| t == "マヌカ", |t| t == "hakka");
     profile.mark_parent_cats(|c| c == "clothing");
 
-    let booth = |d| profile.booth_tags_of(d).iter().map(|&t| profile.booth_tag_name(t)).collect::<Vec<_>>();
+    let booth = |d| {
+        profile
+            .booth_tags_of(d)
+            .iter()
+            .map(|&t| profile.booth_tag_name(t))
+            .collect::<Vec<_>>()
+    };
     assert_eq!(booth(0), ["ニット"]);
     assert!(booth(1).is_empty());
-    assert_eq!(profile.smart_tags_of(0).iter().map(|&t| profile.smart_tag_name(t)).collect::<Vec<_>>(), ["dress"]);
-    let cats: Vec<(&str, bool)> = profile.cats_of(0).iter().map(|&c| (profile.cat_name(c), profile.is_parent_cat(c))).collect();
-    assert_eq!(cats, [("clothing", true), ("clothing--outfit-dresses", false)]);
+    assert_eq!(
+        profile
+            .smart_tags_of(0)
+            .iter()
+            .map(|&t| profile.smart_tag_name(t))
+            .collect::<Vec<_>>(),
+        ["dress"]
+    );
+    let cats: Vec<(&str, bool)> = profile
+        .cats_of(0)
+        .iter()
+        .map(|&c| (profile.cat_name(c), profile.is_parent_cat(c)))
+        .collect();
+    assert_eq!(
+        cats,
+        [("clothing", true), ("clothing--outfit-dresses", false)]
+    );
 }

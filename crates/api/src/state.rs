@@ -72,7 +72,9 @@ impl AppState {
     ) -> Result<Self> {
         let gallery = gallery::Fetcher::new()?;
         // No request this client sends is answered with a redirect it needs, or goes through a proxy.
-        let mut builder = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).no_proxy();
+        let mut builder = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy();
         if let Some(t) = http_timeout {
             builder = builder.timeout(t);
         }
@@ -117,13 +119,16 @@ impl AppState {
             return Ok(c);
         }
         let c = Arc::new(turnstile::config(&self.pool).await?);
-        self.turnstile.compare_and_swap(&None::<Arc<_>>, Some(c.clone()));
+        self.turnstile
+            .compare_and_swap(&None::<Arc<_>>, Some(c.clone()));
         Ok(c)
     }
 
     /// AI settings, read from the database once. They only change through the admin endpoint in this process,
     /// which stores the new value here; a lookup racing with it never overwrites that.
-    pub(crate) async fn ai_config(&self) -> Result<Arc<boothdex_core::settings::AiConfig>, sqlx::Error> {
+    pub(crate) async fn ai_config(
+        &self,
+    ) -> Result<Arc<boothdex_core::settings::AiConfig>, sqlx::Error> {
         if let Some(c) = self.ai.load_full() {
             return Ok(c);
         }
@@ -143,12 +148,17 @@ impl AppState {
         self.snap.load()
     }
 
-    pub(crate) async fn acquire_search(&self) -> std::result::Result<tokio::sync::SemaphorePermit<'_>, limit::RateLimited> {
-        tokio::time::timeout(std::time::Duration::from_secs(2), self.search_permits.acquire())
-            .await
-            .ok()
-            .and_then(std::result::Result::ok)
-            .ok_or(limit::RateLimited::after(2))
+    pub(crate) async fn acquire_search(
+        &self,
+    ) -> std::result::Result<tokio::sync::SemaphorePermit<'_>, limit::RateLimited> {
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            self.search_permits.acquire(),
+        )
+        .await
+        .ok()
+        .and_then(std::result::Result::ok)
+        .ok_or(limit::RateLimited::after(2))
     }
 }
 
@@ -179,7 +189,10 @@ pub(crate) fn test_state_with(avatars: super::Lookup) -> std::sync::Arc<super::A
     std::sync::Arc::new(
         super::AppState::new(
             // no database: a read fails at once instead of waiting for a connection
-            sqlx::postgres::PgPoolOptions::new().acquire_timeout(std::time::Duration::from_millis(100)).connect_lazy("postgres://localhost/unused").unwrap(),
+            sqlx::postgres::PgPoolOptions::new()
+                .acquire_timeout(std::time::Duration::from_millis(100))
+                .connect_lazy("postgres://localhost/unused")
+                .unwrap(),
             snap,
             super::limit::Limits {
                 search: super::limit::Tiered::new((1.0, 1.0), (2.0, 3.0)),

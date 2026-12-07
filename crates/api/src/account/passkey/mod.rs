@@ -27,8 +27,6 @@ pub(crate) mod stored;
 pub(crate) mod vectors;
 
 #[cfg(test)]
-pub(crate) mod soft;
-#[cfg(test)]
 pub(crate) mod harness;
 #[cfg(test)]
 mod login_tests;
@@ -44,6 +42,8 @@ mod reauth_tests;
 mod register_tests;
 #[cfg(test)]
 mod route_tests;
+#[cfg(test)]
+pub(crate) mod soft;
 
 use std::time::Duration;
 
@@ -51,9 +51,9 @@ use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use crate::ApiError;
 use crate::error::Refusal;
 use crate::limit::RateLimited;
-use crate::ApiError;
 
 /// How long a ceremony's challenge lives, here and in the browser (`timeout`); `passkey-auth` refuses older ones too.
 pub(crate) const CEREMONY_TTL: Duration = Duration::from_secs(300);
@@ -93,7 +93,13 @@ impl RelyingParty {
         };
         let domain = !host.is_empty()
             && host.parse::<std::net::Ipv4Addr>().is_err()
-            && host.split('.').all(|label| !label.is_empty() && label.len() <= 63 && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
+            && host.split('.').all(|label| {
+                !label.is_empty()
+                    && label.len() <= 63
+                    && label
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            });
         let default_port = match scheme {
             "https" if domain => 443,
             "http" if host == "localhost" => 80,
@@ -110,7 +116,13 @@ impl RelyingParty {
             .require_user_handle(false)
             .allow_ml_dsa(true)
             .allow_es384(true);
-        Some(Self { webauthn, rp_id: host.to_owned(), rp_id_hash: Sha256::digest(host.as_bytes()).into(), secure: scheme == "https", origin })
+        Some(Self {
+            webauthn,
+            rp_id: host.to_owned(),
+            rp_id_hash: Sha256::digest(host.as_bytes()).into(),
+            secure: scheme == "https",
+            origin,
+        })
     }
 }
 
@@ -139,13 +151,21 @@ impl Default for Ceremonies {
 }
 
 /// A verification permit from `pool`, or a 429 after a second of waiting.
-pub(crate) async fn permit(pool: &tokio::sync::Semaphore) -> Result<tokio::sync::SemaphorePermit<'_>, RateLimited> {
-    tokio::time::timeout(Duration::from_secs(1), pool.acquire()).await.ok().and_then(Result::ok).ok_or(RateLimited::after(1))
+pub(crate) async fn permit(
+    pool: &tokio::sync::Semaphore,
+) -> Result<tokio::sync::SemaphorePermit<'_>, RateLimited> {
+    tokio::time::timeout(Duration::from_secs(1), pool.acquire())
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .ok_or(RateLimited::after(1))
 }
 
 /// The relying party, or 503 `passkeys_unavailable` while `SITE_URL` allows none.
 pub(crate) fn relying_party(s: &crate::AppState) -> Result<&RelyingParty, ApiError> {
-    s.webauthn.as_ref().ok_or(Refusal::PasskeysUnavailable.into())
+    s.webauthn
+        .as_ref()
+        .ok_or(Refusal::PasskeysUnavailable.into())
 }
 
 /// What an options route answers: the ceremony's id, which the finishing request names, and the WebAuthn options
@@ -167,7 +187,8 @@ pub(crate) fn request_options(challenge: &passkey_auth::AuthenticationChallenge)
 }
 
 /// `Cache-Control: no-store`, which every options answer carries: a challenge is good for one ceremony.
-pub(crate) const NO_STORE: (axum::http::HeaderName, &str) = (axum::http::header::CACHE_CONTROL, "no-store");
+pub(crate) const NO_STORE: (axum::http::HeaderName, &str) =
+    (axum::http::header::CACHE_CONTROL, "no-store");
 
 #[cfg(test)]
 mod tests {
@@ -175,12 +196,32 @@ mod tests {
 
     #[test]
     fn the_relying_party_is_site_urls_domain() {
-        let rp = |url: &str| RelyingParty::from_site_url(url).map(|rp| (rp.rp_id, rp.origin, rp.secure));
-        assert_eq!(rp("https://BoothDex.dev/"), Some(("boothdex.dev".into(), "https://boothdex.dev".into(), true)));
-        assert_eq!(rp("https://boothdex.dev:443"), Some(("boothdex.dev".into(), "https://boothdex.dev".into(), true)));
-        assert_eq!(rp("https://boothdex.dev:8443"), Some(("boothdex.dev".into(), "https://boothdex.dev:8443".into(), true)));
-        assert_eq!(rp("http://localhost:80"), Some(("localhost".into(), "http://localhost".into(), false)));
-        assert_eq!(rp("http://localhost:3000"), Some(("localhost".into(), "http://localhost:3000".into(), false)));
+        let rp =
+            |url: &str| RelyingParty::from_site_url(url).map(|rp| (rp.rp_id, rp.origin, rp.secure));
+        assert_eq!(
+            rp("https://BoothDex.dev/"),
+            Some(("boothdex.dev".into(), "https://boothdex.dev".into(), true))
+        );
+        assert_eq!(
+            rp("https://boothdex.dev:443"),
+            Some(("boothdex.dev".into(), "https://boothdex.dev".into(), true))
+        );
+        assert_eq!(
+            rp("https://boothdex.dev:8443"),
+            Some((
+                "boothdex.dev".into(),
+                "https://boothdex.dev:8443".into(),
+                true
+            ))
+        );
+        assert_eq!(
+            rp("http://localhost:80"),
+            Some(("localhost".into(), "http://localhost".into(), false))
+        );
+        assert_eq!(
+            rp("http://localhost:3000"),
+            Some(("localhost".into(), "http://localhost:3000".into(), false))
+        );
         for off in [
             "http://127.0.0.1:3000",
             "https://192.0.2.1",

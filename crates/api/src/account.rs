@@ -10,8 +10,8 @@
 
 pub(crate) mod favourites;
 pub(crate) mod owned;
-mod password;
 pub(crate) mod passkey;
+mod password;
 pub(crate) mod profile;
 pub(crate) mod searches;
 pub(crate) mod session;
@@ -54,7 +54,12 @@ pub(crate) fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
-        .find_map(|kv| kv.trim().strip_prefix(name)?.strip_prefix('=').map(str::to_owned))
+        .find_map(|kv| {
+            kv.trim()
+                .strip_prefix(name)?
+                .strip_prefix('=')
+                .map(str::to_owned)
+        })
 }
 
 pub(crate) fn cookie_token(headers: &HeaderMap) -> Option<String> {
@@ -62,16 +67,22 @@ pub(crate) fn cookie_token(headers: &HeaderMap) -> Option<String> {
 }
 
 pub async fn current_user(pool: &PgPool, headers: &HeaderMap) -> Result<Option<User>, ApiError> {
-    let Some(token) = cookie_token(headers) else { return Ok(None) };
-    let id: Option<i64> = sqlx::query_scalar("select user_id from sessions where token_hash = $1 and expires_at > now()")
-        .bind(token_hash(&token))
-        .fetch_optional(pool)
-        .await?;
+    let Some(token) = cookie_token(headers) else {
+        return Ok(None);
+    };
+    let id: Option<i64> = sqlx::query_scalar(
+        "select user_id from sessions where token_hash = $1 and expires_at > now()",
+    )
+    .bind(token_hash(&token))
+    .fetch_optional(pool)
+    .await?;
     Ok(id.map(|id| User { id }))
 }
 
 pub(crate) async fn require_user(s: &AppState, headers: &HeaderMap) -> Result<User, ApiError> {
-    Ok(current_user(&s.pool, headers).await?.ok_or(Refusal::SignInRequired)?)
+    Ok(current_user(&s.pool, headers)
+        .await?
+        .ok_or(Refusal::SignInRequired)?)
 }
 
 /// Account changes are database writes; reading the account is not limited.
@@ -81,7 +92,9 @@ pub(crate) async fn account_write_rate_limit(
     req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
-    if req.method() != axum::http::Method::GET && let Err(r) = s.limits.account.check(ip) {
+    if req.method() != axum::http::Method::GET
+        && let Err(r) = s.limits.account.check(ip)
+    {
         return r.into_response();
     }
     next.run(req).await
@@ -89,10 +102,16 @@ pub(crate) async fn account_write_rate_limit(
 
 /// Refuses a write the browser sent from another origin, same-site subdomains included. `none` is a request the
 /// visitor made directly (typed in the address bar); the site's own calls arrive as `same-origin` through its rewrite.
-pub(crate) async fn refuse_cross_site_writes(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+pub(crate) async fn refuse_cross_site_writes(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
     use axum::http::Method;
     let write = ![Method::GET, Method::HEAD, Method::OPTIONS].contains(req.method());
-    let cross = req.headers().get("sec-fetch-site").is_some_and(|v| v != "same-origin" && v != "none");
+    let cross = req
+        .headers()
+        .get("sec-fetch-site")
+        .is_some_and(|v| v != "same-origin" && v != "none");
     if write && cross {
         return ApiError::from(Refusal::CrossSiteRequest).into_response();
     }
@@ -131,19 +150,19 @@ pub(crate) fn test_state(pool: PgPool) -> Arc<AppState> {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use axum::Json;
     use axum::extract::{Path, State};
     use axum::http::StatusCode;
     use axum::response::{IntoResponse, Response};
-    use axum::Json;
     use serde_json::Value;
 
-    use super::*;
     use super::favourites::list_favourites;
     use super::password::MAX_FAILURES;
     use super::profile::{DeleteAccount, put_preferences};
-    use super::sign_in::{Login, Register};
-    use crate::v1::account::{add_favourite, delete_me, login, register, update_me};
     use super::searches::{self, MAX_SAVED_SEARCHES, NewSearch};
+    use super::sign_in::{Login, Register};
+    use super::*;
+    use crate::v1::account::{add_favourite, delete_me, login, register, update_me};
 
     #[test]
     fn cookie_parsing() {
@@ -187,7 +206,12 @@ pub(crate) mod tests {
 
     /// The `ids` of a list answer.
     pub(super) async fn ids(r: Response) -> Vec<i64> {
-        let body: Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), usize::MAX).await.unwrap()).unwrap();
+        let body: Value = serde_json::from_slice(
+            &axum::body::to_bytes(r.into_body(), usize::MAX)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
         serde_json::from_value(body["ids"].clone()).unwrap()
     }
 
@@ -195,7 +219,11 @@ pub(crate) mod tests {
     pub(super) async fn answer(r: Result<Response, ApiError>) -> (StatusCode, Value) {
         let r = r.into_response();
         let status = r.status();
-        (status, serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap())
+        (
+            status,
+            serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap())
+                .unwrap(),
+        )
     }
 
     /// A refusal keeps its status, its code and its message, which version 1 answers as the problem's title or detail
@@ -206,47 +234,171 @@ pub(crate) mod tests {
         signed_in(&pool).await;
         let state = test_state(pool.clone());
         let ip = crate::limit::ClientIp([203, 0, 113, 20].into());
-        let refused = |status: StatusCode, code: &str, message: &str| (status, json!({ "ok": false, "code": code, "error": message }));
-        let sign_in = |name: &str| login(State(state.clone()), ip, HeaderMap::new(), Json(Login { login: name.into(), password: "0123456789".into(), keep: false, token: String::new() }));
+        let refused = |status: StatusCode, code: &str, message: &str| {
+            (
+                status,
+                json!({ "ok": false, "code": code, "error": message }),
+            )
+        };
+        let sign_in = |name: &str| {
+            login(
+                State(state.clone()),
+                ip,
+                HeaderMap::new(),
+                Json(Login {
+                    login: name.into(),
+                    password: "0123456789".into(),
+                    keep: false,
+                    token: String::new(),
+                }),
+            )
+        };
 
-        assert_eq!(answer(sign_in("nobody").await).await, refused(StatusCode::UNAUTHORIZED, "bad_credentials", "Incorrect username or password."));
+        assert_eq!(
+            answer(sign_in("nobody").await).await,
+            refused(
+                StatusCode::UNAUTHORIZED,
+                "bad_credentials",
+                "Incorrect username or password."
+            )
+        );
         for _ in 0..MAX_FAILURES {
             state.throttle.fail("locked");
         }
-        assert_eq!(answer(sign_in("locked").await).await, refused(StatusCode::UNAUTHORIZED, "bad_credentials", "Incorrect username or password."));
+        assert_eq!(
+            answer(sign_in("locked").await).await,
+            refused(
+                StatusCode::UNAUTHORIZED,
+                "bad_credentials",
+                "Incorrect username or password."
+            )
+        );
 
         // a sign-up form, from an address of its own: one address has five attempts
         let sign_up = |display_name: &str, username: &str, email: &str, password: &str| {
-            let form = Register { display_name: display_name.into(), username: username.into(), email: email.into(), password: password.into(), keep: false, token: String::new() };
-            register(State(state.clone()), crate::limit::ClientIp([203, 0, 113, 21].into()), HeaderMap::new(), Json(form))
+            let form = Register {
+                display_name: display_name.into(),
+                username: username.into(),
+                email: email.into(),
+                password: password.into(),
+                keep: false,
+                token: String::new(),
+            };
+            register(
+                State(state.clone()),
+                crate::limit::ClientIp([203, 0, 113, 21].into()),
+                HeaderMap::new(),
+                Json(form),
+            )
         };
         let bad = |code: &str, message: &str| refused(StatusCode::BAD_REQUEST, code, message);
-        assert_eq!(answer(sign_up(" ", "ann", "ann@example.test", "0123456789").await).await, bad("display_name_required", "Display name is required."));
-        assert_eq!(answer(sign_up("Ann", "an", "ann@example.test", "0123456789").await).await, bad("bad_username", "Username must be 3-24 letters, digits or underscores."));
-        assert_eq!(answer(sign_up("Ann", "ann", "ann", "0123456789").await).await, bad("bad_email", "Invalid email."));
-        assert_eq!(answer(sign_up("Ann", "ann", "ann@example.test", "short").await).await, bad("password_too_short", "Your password must be at least 10 characters."));
+        assert_eq!(
+            answer(sign_up(" ", "ann", "ann@example.test", "0123456789").await).await,
+            bad("display_name_required", "Display name is required.")
+        );
+        assert_eq!(
+            answer(sign_up("Ann", "an", "ann@example.test", "0123456789").await).await,
+            bad(
+                "bad_username",
+                "Username must be 3-24 letters, digits or underscores."
+            )
+        );
+        assert_eq!(
+            answer(sign_up("Ann", "ann", "ann", "0123456789").await).await,
+            bad("bad_email", "Invalid email.")
+        );
+        assert_eq!(
+            answer(sign_up("Ann", "ann", "ann@example.test", "short").await).await,
+            bad(
+                "password_too_short",
+                "Your password must be at least 10 characters."
+            )
+        );
         // account 'a' has this email
         assert_eq!(
             answer(sign_up("Ann", "ann", "a@example.test", "0123456789").await).await,
-            refused(StatusCode::CONFLICT, "name_taken", "Username or email is already taken.")
+            refused(
+                StatusCode::CONFLICT,
+                "name_taken",
+                "Username or email is already taken."
+            )
         );
 
-        let delete = delete_me(State(state.clone()), crate::limit::ClientIp([203, 0, 113, 22].into()), headers(), Json(DeleteAccount { password: "x".into() }));
-        assert_eq!(answer(delete.await).await, refused(StatusCode::FORBIDDEN, "wrong_password", "Password is incorrect."));
+        let delete = delete_me(
+            State(state.clone()),
+            crate::limit::ClientIp([203, 0, 113, 22].into()),
+            headers(),
+            Json(DeleteAccount {
+                password: "x".into(),
+            }),
+        );
+        assert_eq!(
+            answer(delete.await).await,
+            refused(
+                StatusCode::FORBIDDEN,
+                "wrong_password",
+                "Password is incorrect."
+            )
+        );
 
         sqlx::query("insert into saved_searches (user_id, name, query) select u.id, 'n', 'q=' || g from users u, generate_series(1, $1) g")
             .bind(MAX_SAVED_SEARCHES)
             .execute(&pool)
             .await
             .unwrap();
-        let one_more = async { searches::add(&state, &headers(), NewSearch { name: "n".into(), query: "q=x".into() }).await.map(|s| Json(s).into_response()) };
-        assert_eq!(answer(one_more.await).await, refused(StatusCode::CONFLICT, "saved_search_limit", "Saved search limit reached."));
-
-        assert_eq!(answer(list_favourites(State(state.clone()), HeaderMap::new()).await).await, refused(StatusCode::UNAUTHORIZED, "sign_in_required", "Sign in required"));
-        assert_eq!(answer(add_favourite(State(state.clone()), headers(), Path(999)).await.map(IntoResponse::into_response)).await, refused(StatusCode::NOT_FOUND, "unknown_item", "Unknown item."));
+        let one_more = async {
+            searches::add(
+                &state,
+                &headers(),
+                NewSearch {
+                    name: "n".into(),
+                    query: "q=x".into(),
+                },
+            )
+            .await
+            .map(|s| Json(s).into_response())
+        };
         assert_eq!(
-            answer(put_preferences(State(state.clone()), headers(), Json(json!({ "evil": "x" }))).await).await,
-            refused(StatusCode::BAD_REQUEST, "bad_preferences", "unknown preference")
+            answer(one_more.await).await,
+            refused(
+                StatusCode::CONFLICT,
+                "saved_search_limit",
+                "Saved search limit reached."
+            )
+        );
+
+        assert_eq!(
+            answer(list_favourites(State(state.clone()), HeaderMap::new()).await).await,
+            refused(
+                StatusCode::UNAUTHORIZED,
+                "sign_in_required",
+                "Sign in required"
+            )
+        );
+        assert_eq!(
+            answer(
+                add_favourite(State(state.clone()), headers(), Path(999))
+                    .await
+                    .map(IntoResponse::into_response)
+            )
+            .await,
+            refused(StatusCode::NOT_FOUND, "unknown_item", "Unknown item.")
+        );
+        assert_eq!(
+            answer(
+                put_preferences(
+                    State(state.clone()),
+                    headers(),
+                    Json(json!({ "evil": "x" }))
+                )
+                .await
+            )
+            .await,
+            refused(
+                StatusCode::BAD_REQUEST,
+                "bad_preferences",
+                "unknown preference"
+            )
         );
     }
 
@@ -257,27 +409,61 @@ pub(crate) mod tests {
         signed_in(&pool).await;
         let state = test_state(pool.clone());
         let status = |r: Result<Response, ApiError>| r.into_response().status();
-        let sign_in = login(State(state.clone()), crate::limit::ClientIp([203, 0, 113, 30].into()), HeaderMap::new(), Json(Login {
-            login: "a\0".into(),
-            password: "0123456789".into(),
-            keep: false,
-            token: String::new(),
-        }));
+        let sign_in = login(
+            State(state.clone()),
+            crate::limit::ClientIp([203, 0, 113, 30].into()),
+            HeaderMap::new(),
+            Json(Login {
+                login: "a\0".into(),
+                password: "0123456789".into(),
+                keep: false,
+                token: String::new(),
+            }),
+        );
         assert_eq!(status(sign_in.await), StatusCode::UNAUTHORIZED);
-        let sign_up = register(State(state.clone()), crate::limit::ClientIp([203, 0, 113, 31].into()), HeaderMap::new(), Json(Register {
-            display_name: "Ann\0".into(),
-            username: "ann".into(),
-            email: "ann@example.test".into(),
-            password: "0123456789".into(),
-            keep: false,
-            token: String::new(),
-        }));
+        let sign_up = register(
+            State(state.clone()),
+            crate::limit::ClientIp([203, 0, 113, 31].into()),
+            HeaderMap::new(),
+            Json(Register {
+                display_name: "Ann\0".into(),
+                username: "ann".into(),
+                email: "ann@example.test".into(),
+                password: "0123456789".into(),
+                keep: false,
+                token: String::new(),
+            }),
+        );
         assert_eq!(status(sign_up.await), StatusCode::BAD_REQUEST);
         let profile = serde_json::from_value(json!({ "display_name": "A\0" })).unwrap();
-        assert_eq!(status(update_me(State(state.clone()), headers(), Json(profile)).await.map(IntoResponse::into_response)), StatusCode::BAD_REQUEST);
-        let add = |name: &str, query: &str| { let state = state.clone(); let b = NewSearch { name: name.into(), query: query.into() }; async move { searches::add(&state, &headers(), b).await.map(|s| Json(s).into_response()) } };
+        assert_eq!(
+            status(
+                update_me(State(state.clone()), headers(), Json(profile))
+                    .await
+                    .map(IntoResponse::into_response)
+            ),
+            StatusCode::BAD_REQUEST
+        );
+        let add = |name: &str, query: &str| {
+            let state = state.clone();
+            let b = NewSearch {
+                name: name.into(),
+                query: query.into(),
+            };
+            async move {
+                searches::add(&state, &headers(), b)
+                    .await
+                    .map(|s| Json(s).into_response())
+            }
+        };
         assert_eq!(status(add("n\0", "q=x").await), StatusCode::BAD_REQUEST);
         assert_eq!(status(add("n", "q=\0").await), StatusCode::BAD_REQUEST);
-        assert_eq!(sqlx::query_scalar::<_, i64>("select count(*) from users").fetch_one(&pool).await.unwrap(), 1);
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("select count(*) from users")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1
+        );
     }
 }

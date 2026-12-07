@@ -20,12 +20,16 @@ fn from_env(url: &str) -> AiConfig {
 }
 
 fn provider() -> Provider {
-    rustls::crypto::ring::default_provider().install_default().ok();
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .ok();
     Provider::new(None).unwrap()
 }
 
 fn loopback(lookup: Option<Lookup>) -> Provider {
-    rustls::crypto::ring::default_provider().install_default().ok();
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .ok();
     Provider::loopback(None, lookup).unwrap()
 }
 
@@ -52,13 +56,17 @@ impl StandIn {
                         if stream.read_line(&mut line).await.unwrap_or(0) == 0 {
                             return;
                         }
-                        seen.lock().unwrap().push(line.split(' ').nth(1).unwrap_or_default().to_owned());
+                        seen.lock()
+                            .unwrap()
+                            .push(line.split(' ').nth(1).unwrap_or_default().to_owned());
                         let mut header = String::new();
                         while stream.read_line(&mut header).await.unwrap_or(0) > 2 {
                             header.clear();
                         }
                         let reply = format!("HTTP/1.1 {head}Content-Length: 2\r\n\r\n{{}}");
-                        if stream.get_mut().write_all(reply.as_bytes()).await.is_err() || head.contains("Connection: close") {
+                        if stream.get_mut().write_all(reply.as_bytes()).await.is_err()
+                            || head.contains("Connection: close")
+                        {
                             return;
                         }
                     }
@@ -91,9 +99,17 @@ fn counting(ip: &str) -> (Lookup, Arc<AtomicUsize>) {
 #[test]
 fn endpoints_are_appended_as_path_segments_of_the_checked_url() {
     let p = provider();
-    for (base, prefix) in [("http://h", "http://h/"), ("http://h/v1", "http://h/v1/"), ("http://h/v1/", "http://h/v1/")] {
+    for (base, prefix) in [
+        ("http://h", "http://h/"),
+        ("http://h/v1", "http://h/v1/"),
+        ("http://h/v1/", "http://h/v1/"),
+    ] {
         let dest = p.destination(&from_db(base)).unwrap();
-        for (segments, path) in [(&["models"][..], "models"), (&["embeddings"], "embeddings"), (&["chat", "completions"], "chat/completions")] {
+        for (segments, path) in [
+            (&["models"][..], "models"),
+            (&["embeddings"], "embeddings"),
+            (&["chat", "completions"], "chat/completions"),
+        ] {
             let url = dest.post(segments).build().unwrap().url().to_string();
             assert_eq!(url, format!("{prefix}{path}"), "{base} {segments:?}");
         }
@@ -103,11 +119,26 @@ fn endpoints_are_appended_as_path_segments_of_the_checked_url() {
 #[test]
 fn a_database_url_needs_its_shape_and_a_public_literal() {
     let (checked, open) = (provider(), loopback(None));
-    for url in ["http://h/v1?x=", "http://h/v1#f", "http://u:p@h/v1", "ftp://h/v1", "data:text/plain,x", "not a url", &format!("http://h/{}", "v".repeat(300))] {
+    for url in [
+        "http://h/v1?x=",
+        "http://h/v1#f",
+        "http://u:p@h/v1",
+        "ftp://h/v1",
+        "data:text/plain,x",
+        "not a url",
+        &format!("http://h/{}", "v".repeat(300)),
+    ] {
         assert!(checked.destination(&from_db(url)).is_err(), "{url}");
         assert!(open.destination(&from_db(url)).is_err(), "loopback: {url}");
     }
-    for url in ["http://127.0.0.1:9/v1", "http://2130706433/v1", "http://[::1]/v1", "http://[::ffff:127.0.0.1]/v1", "http://10.0.0.1/v1", "http://169.254.169.254/v1"] {
+    for url in [
+        "http://127.0.0.1:9/v1",
+        "http://2130706433/v1",
+        "http://[::1]/v1",
+        "http://[::ffff:127.0.0.1]/v1",
+        "http://10.0.0.1/v1",
+        "http://169.254.169.254/v1",
+    ] {
         assert!(checked.destination(&from_db(url)).is_err(), "{url}");
         assert!(open.destination(&from_db(url)).is_ok(), "loopback: {url}");
     }
@@ -118,16 +149,40 @@ fn a_database_url_needs_its_shape_and_a_public_literal() {
 async fn a_database_name_that_resolves_to_loopback_reaches_nothing() {
     let stand_in = StandIn::ok().await;
     let url = format!("http://localhost:{}/v1", stand_in.port);
-    let refused = provider().destination(&from_db(&url)).unwrap().get(&["models"]).send().await.unwrap_err();
-    assert!(format!("{refused:?}").contains("resolves to no public address"), "{refused:?}");
+    let refused = provider()
+        .destination(&from_db(&url))
+        .unwrap()
+        .get(&["models"])
+        .send()
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{refused:?}").contains("resolves to no public address"),
+        "{refused:?}"
+    );
     assert!(stand_in.paths().is_empty(), "{:?}", stand_in.paths());
 
     // the same URL from AI_BASE_URL is not checked, so the stand-in does see a request when one gets through
-    let reached = provider().destination(&from_env(&url)).unwrap().get(&["models"]).send().await.unwrap();
-    assert_eq!((reached.status().as_u16(), stand_in.paths()), (200, vec!["/v1/models".to_owned()]));
+    let reached = provider()
+        .destination(&from_env(&url))
+        .unwrap()
+        .get(&["models"])
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(
+        (reached.status().as_u16(), stand_in.paths()),
+        (200, vec!["/v1/models".to_owned()])
+    );
     // and so does the test seam, from the database
     let literal = format!("http://127.0.0.1:{}/v1", stand_in.port);
-    loopback(None).destination(&from_db(&literal)).unwrap().get(&["models"]).send().await.unwrap();
+    loopback(None)
+        .destination(&from_db(&literal))
+        .unwrap()
+        .get(&["models"])
+        .send()
+        .await
+        .unwrap();
     assert_eq!(stand_in.paths(), ["/v1/models", "/v1/models"]);
 }
 
@@ -138,7 +193,9 @@ async fn a_new_connection_resolves_the_name_again() {
     for (head, lookups) in [("200 OK\r\nConnection: close\r\n", 2), ("200 OK\r\n", 1)] {
         let stand_in = StandIn::start(head.into()).await;
         let (lookup, calls) = counting("127.0.0.1");
-        let dest = loopback(Some(lookup)).destination(&from_db(&format!("http://probe.test:{}/v1", stand_in.port))).unwrap();
+        let dest = loopback(Some(lookup))
+            .destination(&from_db(&format!("http://probe.test:{}/v1", stand_in.port)))
+            .unwrap();
         for _ in 0..2 {
             assert_eq!(dest.get(&["models"]).send().await.unwrap().status(), 200);
         }
@@ -149,13 +206,33 @@ async fn a_new_connection_resolves_the_name_again() {
 
 #[tokio::test]
 async fn no_client_follows_a_redirect() {
-    for (name, p, config) in [("database", loopback(None), from_db as fn(&str) -> AiConfig), ("environment", provider(), from_env)] {
+    for (name, p, config) in [
+        ("database", loopback(None), from_db as fn(&str) -> AiConfig),
+        ("environment", provider(), from_env),
+    ] {
         let target = StandIn::ok().await;
-        let head = format!("307 Temporary Redirect\r\nLocation: http://127.0.0.1:{}/v1/models\r\n", target.port);
+        let head = format!(
+            "307 Temporary Redirect\r\nLocation: http://127.0.0.1:{}/v1/models\r\n",
+            target.port
+        );
         let first = StandIn::start(head).await;
-        let reply = p.destination(&config(&format!("http://127.0.0.1:{}/v1", first.port))).unwrap().get(&["models"]).send().await.unwrap();
-        assert_eq!((reply.status().as_u16(), first.paths()), (307, vec!["/v1/models".to_owned()]), "{name}");
-        assert!(target.paths().is_empty(), "{name}: the redirect target got {:?}", target.paths());
+        let reply = p
+            .destination(&config(&format!("http://127.0.0.1:{}/v1", first.port)))
+            .unwrap()
+            .get(&["models"])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            (reply.status().as_u16(), first.paths()),
+            (307, vec!["/v1/models".to_owned()]),
+            "{name}"
+        );
+        assert!(
+            target.paths().is_empty(),
+            "{name}: the redirect target got {:?}",
+            target.paths()
+        );
     }
 }
 
@@ -178,22 +255,47 @@ async fn no_client_uses_a_proxy() {
         }
     });
     let mut child = std::process::Command::new(std::env::current_exe().unwrap());
-    child.args(["--exact", "provider::tests::proxy_child"]).env(PROXY_CHILD, format!("http://127.0.0.1:{}/v1", stand_in.port));
+    child.args(["--exact", "provider::tests::proxy_child"]).env(
+        PROXY_CHILD,
+        format!("http://127.0.0.1:{}/v1", stand_in.port),
+    );
     child.env_remove("NO_PROXY").env_remove("no_proxy");
-    for var in ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"] {
+    for var in [
+        "HTTP_PROXY",
+        "http_proxy",
+        "HTTPS_PROXY",
+        "https_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+    ] {
         child.env(var, &proxy_url);
     }
-    let out = tokio::task::spawn_blocking(move || child.output()).await.unwrap().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+    let out = tokio::task::spawn_blocking(move || child.output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
     assert_eq!(stand_in.paths(), ["/v1/models"]);
-    assert_eq!(connections.load(Ordering::SeqCst), 0, "the request went to the proxy");
+    assert_eq!(
+        connections.load(Ordering::SeqCst),
+        0,
+        "the request went to the proxy"
+    );
 }
 
 /// The child half of `no_client_uses_a_proxy`; it passes without doing anything in a normal run.
 #[tokio::test]
 async fn proxy_child() {
-    let Some(url) = std::env::var_os(PROXY_CHILD) else { return };
-    let dest = provider().destination(&from_env(url.to_str().unwrap())).unwrap();
+    let Some(url) = std::env::var_os(PROXY_CHILD) else {
+        return;
+    };
+    let dest = provider()
+        .destination(&from_env(url.to_str().unwrap()))
+        .unwrap();
     assert_eq!(dest.get(&["models"]).send().await.unwrap().status(), 200);
 }
 
@@ -209,7 +311,9 @@ async fn a_saved_url_needs_every_address_public() {
         let answer = answer.iter().map(|a| a.parse().unwrap()).collect();
         Box::pin(async move { Ok(answer) })
     });
-    rustls::crypto::ring::default_provider().install_default().ok();
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .ok();
     let checked = Provider::with_lookup(None, lookup).unwrap();
     for (url, admitted) in [
         ("https://public.test/v1", true),

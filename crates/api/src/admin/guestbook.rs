@@ -22,7 +22,11 @@ pub(super) struct ListQuery {
     before: Option<i64>,
 }
 
-pub(super) async fn list(State(s): State<Arc<AppState>>, headers: HeaderMap, Query(q): Query<ListQuery>) -> Result<Response, ApiError> {
+pub(super) async fn list(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(q): Query<ListQuery>,
+) -> Result<Response, ApiError> {
     require_admin(&s, &headers).await?;
     let mut entries: Vec<Value> = sqlx::query_scalar(
         "select jsonb_build_object('id', id, 'nickname', nickname, 'body', body, 'status', status, 'created_at', created_at, 'hidden_at', hidden_at)
@@ -62,9 +66,14 @@ pub(super) async fn patch(
     .bind(b.status)
     .fetch_optional(&s.pool)
     .await?;
-    let Some((hidden_at, status)) = changed else { return Err(Refusal::NoSuchEntry.into()) };
+    let Some((hidden_at, status)) = changed else {
+        return Err(Refusal::NoSuchEntry.into());
+    };
     if let Some(hidden) = b.hidden {
-        println!("admin {who} {} guestbook entry {id}", if hidden { "hid" } else { "showed" });
+        println!(
+            "admin {who} {} guestbook entry {id}",
+            if hidden { "hid" } else { "showed" }
+        );
     }
     if let Some(status) = b.status {
         // the state as the API and the column name it
@@ -73,9 +82,17 @@ pub(super) async fn patch(
     Ok(Json(json!({ "id": id, "hidden_at": hidden_at, "status": status })).into_response())
 }
 
-pub(super) async fn delete(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(id): Path<i64>) -> Result<Response, ApiError> {
+pub(super) async fn delete(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Response, ApiError> {
     let who = require_admin_fresh(&s, &headers).await?;
-    let gone = sqlx::query("delete from guestbook where id = $1").bind(id).execute(&s.pool).await?.rows_affected();
+    let gone = sqlx::query("delete from guestbook where id = $1")
+        .bind(id)
+        .execute(&s.pool)
+        .await?
+        .rows_affected();
     if gone == 0 {
         return Err(Refusal::NoSuchEntry.into());
     }
@@ -112,21 +129,92 @@ mod tests {
     #[ignore = "requires PostgreSQL with pgvector"]
     async fn an_admin_hides_shows_and_deletes(pool: sqlx::PgPool) {
         let h = boss(&pool).await;
-        let id: i64 = sqlx::query_scalar("insert into guestbook (nickname, body) values ('Ann', 'hi') returning id").fetch_one(&pool).await.unwrap();
+        let id: i64 = sqlx::query_scalar(
+            "insert into guestbook (nickname, body) values ('Ann', 'hi') returning id",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
         let s = account::test_state(pool.clone());
         let status = |r: Result<Response, ApiError>| r.into_response().status();
-        let hidden = || sqlx::query_scalar::<_, bool>("select hidden_at is not null from guestbook where id = $1").bind(id).fetch_one(&pool);
+        let hidden = || {
+            sqlx::query_scalar::<_, bool>(
+                "select hidden_at is not null from guestbook where id = $1",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+        };
 
-        assert_eq!(status(patch(State(s.clone()), h.clone(), Path(id), Json(Moderation { hidden: Some(true), ..Default::default() })).await), StatusCode::OK);
+        assert_eq!(
+            status(
+                patch(
+                    State(s.clone()),
+                    h.clone(),
+                    Path(id),
+                    Json(Moderation {
+                        hidden: Some(true),
+                        ..Default::default()
+                    })
+                )
+                .await
+            ),
+            StatusCode::OK
+        );
         assert!(hidden().await.unwrap());
-        let listed = list(State(s.clone()), h.clone(), Query(ListQuery { before: None })).await.ok().unwrap();
-        let listed: Value = serde_json::from_slice(&axum::body::to_bytes(listed.into_body(), 1 << 20).await.unwrap()).unwrap();
+        let listed = list(
+            State(s.clone()),
+            h.clone(),
+            Query(ListQuery { before: None }),
+        )
+        .await
+        .ok()
+        .unwrap();
+        let listed: Value = serde_json::from_slice(
+            &axum::body::to_bytes(listed.into_body(), 1 << 20)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
         assert!(listed["entries"][0]["hidden_at"].is_string(), "{listed}");
-        assert_eq!(status(patch(State(s.clone()), h.clone(), Path(id), Json(Moderation { hidden: Some(false), ..Default::default() })).await), StatusCode::OK);
+        assert_eq!(
+            status(
+                patch(
+                    State(s.clone()),
+                    h.clone(),
+                    Path(id),
+                    Json(Moderation {
+                        hidden: Some(false),
+                        ..Default::default()
+                    })
+                )
+                .await
+            ),
+            StatusCode::OK
+        );
         assert!(!hidden().await.unwrap());
-        assert_eq!(status(delete(State(s.clone()), h.clone(), Path(id)).await), StatusCode::OK);
-        assert_eq!(status(delete(State(s.clone()), h.clone(), Path(id)).await), StatusCode::NOT_FOUND);
-        assert_eq!(status(patch(State(s.clone()), h.clone(), Path(id), Json(Moderation { hidden: Some(true), ..Default::default() })).await), StatusCode::NOT_FOUND);
+        assert_eq!(
+            status(delete(State(s.clone()), h.clone(), Path(id)).await),
+            StatusCode::OK
+        );
+        assert_eq!(
+            status(delete(State(s.clone()), h.clone(), Path(id)).await),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            status(
+                patch(
+                    State(s.clone()),
+                    h.clone(),
+                    Path(id),
+                    Json(Moderation {
+                        hidden: Some(true),
+                        ..Default::default()
+                    })
+                )
+                .await
+            ),
+            StatusCode::NOT_FOUND
+        );
     }
 
     /// Closing and reopening leave a hidden message hidden, and hiding leaves a closed one closed.
@@ -134,30 +222,101 @@ mod tests {
     #[ignore = "requires PostgreSQL with pgvector"]
     async fn an_admin_closes_and_reopens(pool: sqlx::PgPool) {
         let h = boss(&pool).await;
-        let id: i64 = sqlx::query_scalar("insert into guestbook (nickname, body) values ('Ann', 'hi') returning id").fetch_one(&pool).await.unwrap();
+        let id: i64 = sqlx::query_scalar(
+            "insert into guestbook (nickname, body) values ('Ann', 'hi') returning id",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
         let s = account::test_state(pool.clone());
-        let stored = || sqlx::query_as::<_, (String, bool)>("select status, hidden_at is not null from guestbook where id = $1").bind(id).fetch_one(&pool);
+        let stored = || {
+            sqlx::query_as::<_, (String, bool)>(
+                "select status, hidden_at is not null from guestbook where id = $1",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+        };
         assert_eq!(stored().await.unwrap(), ("open".into(), false));
 
-        for (status, text) in [(GuestbookStatus::Completed, "completed"), (GuestbookStatus::NotPlanned, "not_planned"), (GuestbookStatus::Open, "open")] {
-            let r = patch(State(s.clone()), h.clone(), Path(id), Json(Moderation { status: Some(status), ..Default::default() })).await.ok().unwrap();
-            let r: Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap();
-            assert_eq!((&r["status"], &r["hidden_at"]), (&json!(text), &Value::Null));
+        for (status, text) in [
+            (GuestbookStatus::Completed, "completed"),
+            (GuestbookStatus::NotPlanned, "not_planned"),
+            (GuestbookStatus::Open, "open"),
+        ] {
+            let r = patch(
+                State(s.clone()),
+                h.clone(),
+                Path(id),
+                Json(Moderation {
+                    status: Some(status),
+                    ..Default::default()
+                }),
+            )
+            .await
+            .ok()
+            .unwrap();
+            let r: Value = serde_json::from_slice(
+                &axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap(),
+            )
+            .unwrap();
+            assert_eq!(
+                (&r["status"], &r["hidden_at"]),
+                (&json!(text), &Value::Null)
+            );
             assert_eq!(stored().await.unwrap(), (text.into(), false));
         }
 
         let change = |m: Moderation| patch(State(s.clone()), h.clone(), Path(id), Json(m));
-        assert!(change(Moderation { hidden: Some(true), ..Default::default() }).await.is_ok());
-        assert!(change(Moderation { status: Some(GuestbookStatus::NotPlanned), ..Default::default() }).await.is_ok());
+        assert!(
+            change(Moderation {
+                hidden: Some(true),
+                ..Default::default()
+            })
+            .await
+            .is_ok()
+        );
+        assert!(
+            change(Moderation {
+                status: Some(GuestbookStatus::NotPlanned),
+                ..Default::default()
+            })
+            .await
+            .is_ok()
+        );
         assert_eq!(stored().await.unwrap(), ("not_planned".into(), true));
-        assert!(change(Moderation { hidden: Some(false), ..Default::default() }).await.is_ok());
+        assert!(
+            change(Moderation {
+                hidden: Some(false),
+                ..Default::default()
+            })
+            .await
+            .is_ok()
+        );
         assert_eq!(stored().await.unwrap(), ("not_planned".into(), false));
-        let listed = list(State(s.clone()), h.clone(), Query(ListQuery { before: None })).await.ok().unwrap();
-        let listed: Value = serde_json::from_slice(&axum::body::to_bytes(listed.into_body(), 1 << 20).await.unwrap()).unwrap();
+        let listed = list(
+            State(s.clone()),
+            h.clone(),
+            Query(ListQuery { before: None }),
+        )
+        .await
+        .ok()
+        .unwrap();
+        let listed: Value = serde_json::from_slice(
+            &axum::body::to_bytes(listed.into_body(), 1 << 20)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
         assert_eq!(listed["entries"][0]["status"], "not_planned");
 
         // a state the site does not know is refused where the request is read, and the table's check backs it
         assert!(serde_json::from_value::<Moderation>(json!({ "status": "closed" })).is_err());
-        assert!(sqlx::query("update guestbook set status = 'closed' where id = $1").bind(id).execute(&pool).await.is_err());
+        assert!(
+            sqlx::query("update guestbook set status = 'closed' where id = $1")
+                .bind(id)
+                .execute(&pool)
+                .await
+                .is_err()
+        );
     }
 }

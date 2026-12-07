@@ -3,10 +3,10 @@
 
 use std::sync::Arc;
 
+use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -34,7 +34,11 @@ pub(super) struct ListQuery {
 
 /// Admins first, then by sign-up, newest first; `PAGE` at a time. `q` matches part of the username, email or display
 /// name, ignoring case.
-pub(super) async fn list(State(s): State<Arc<AppState>>, headers: HeaderMap, Query(p): Query<ListQuery>) -> Result<Response, ApiError> {
+pub(super) async fn list(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(p): Query<ListQuery>,
+) -> Result<Response, ApiError> {
     require_admin(&s, &headers).await?;
     let q: String = p.q.trim().to_lowercase().chars().take(100).collect();
     // no stored name holds a NUL
@@ -59,7 +63,11 @@ pub(super) async fn list(State(s): State<Arc<AppState>>, headers: HeaderMap, Que
 }
 
 /// One account with what it keeps and its live sessions.
-pub(super) async fn get(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(id): Path<i64>) -> Result<Response, ApiError> {
+pub(super) async fn get(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Response, ApiError> {
     require_admin(&s, &headers).await?;
     let user: Option<Value> = sqlx::query_scalar(concat!(
         "select ",
@@ -73,7 +81,9 @@ pub(super) async fn get(State(s): State<Arc<AppState>>, headers: HeaderMap, Path
     .bind(id)
     .fetch_optional(&s.pool)
     .await?;
-    let Some(mut user) = user else { return Err(Refusal::NoSuchUser.into()) };
+    let Some(mut user) = user else {
+        return Err(Refusal::NoSuchUser.into());
+    };
     user["sessions"] = account::sessions_json(&s.pool, id, None).await?;
     Ok(Json(user).into_response())
 }
@@ -85,28 +95,58 @@ pub(super) struct Patch {
 
 /// Disabling signs the account out everywhere; enabling lets it sign in again with its old password and lifts its
 /// sign-in lockout.
-pub(super) async fn patch(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(id): Path<i64>, Json(b): Json<Patch>) -> Result<Response, ApiError> {
+pub(super) async fn patch(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(b): Json<Patch>,
+) -> Result<Response, ApiError> {
     let who = require_admin_fresh(&s, &headers).await?;
     let mut tx = s.pool.begin().await?;
     // the row lock orders this against a sign-in in flight (account/session.rs start_session)
-    let row: Option<(String, bool)> = sqlx::query_as("select username, is_admin from users where id = $1 for update").bind(id).fetch_optional(&mut *tx).await?;
-    let Some((username, is_admin)) = row else { return Err(Refusal::NoSuchUser.into()) };
+    let row: Option<(String, bool)> =
+        sqlx::query_as("select username, is_admin from users where id = $1 for update")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some((username, is_admin)) = row else {
+        return Err(Refusal::NoSuchUser.into());
+    };
     if b.disabled && is_admin {
         return Err(Refusal::AdminCannotBeDisabled.into());
     }
     sqlx::query("update users set disabled_at = case when $2 then coalesce(disabled_at, now()) end where id = $1").bind(id).bind(b.disabled).execute(&mut *tx).await?;
-    let revoked = if b.disabled { sqlx::query("delete from sessions where user_id = $1").bind(id).execute(&mut *tx).await?.rows_affected() } else { 0 };
+    let revoked = if b.disabled {
+        sqlx::query("delete from sessions where user_id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+    } else {
+        0
+    };
     tx.commit().await?;
     if !b.disabled {
         s.throttle.clear(&username.to_lowercase());
     }
-    println!("admin {who} {} {username}", if b.disabled { "disabled" } else { "enabled" });
+    println!(
+        "admin {who} {} {username}",
+        if b.disabled { "disabled" } else { "enabled" }
+    );
     Ok(Json(json!({ "ok": true, "sessions_revoked": revoked })).into_response())
 }
 
-pub(super) async fn remove_session(State(s): State<Arc<AppState>>, headers: HeaderMap, Path((id, session)): Path<(i64, i64)>) -> Result<Response, ApiError> {
+pub(super) async fn remove_session(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path((id, session)): Path<(i64, i64)>,
+) -> Result<Response, ApiError> {
     require_admin_fresh(&s, &headers).await?;
-    sqlx::query("delete from sessions where id = $1 and user_id = $2").bind(session).bind(id).execute(&s.pool).await?;
+    sqlx::query("delete from sessions where id = $1 and user_id = $2")
+        .bind(session)
+        .bind(id)
+        .execute(&s.pool)
+        .await?;
     Ok(Json(json!({ "ok": true })).into_response())
 }
 
@@ -138,7 +178,14 @@ mod tests {
         let mut boss = HeaderMap::new();
         boss.insert(header::COOKIE, "session=tok-boss".parse().unwrap());
         let status = |r: Result<Response, ApiError>| r.into_response().status();
-        let disable = |id: i64, disabled: bool| patch(State(state.clone()), boss.clone(), Path(id), Json(Patch { disabled }));
+        let disable = |id: i64, disabled: bool| {
+            patch(
+                State(state.clone()),
+                boss.clone(),
+                Path(id),
+                Json(Patch { disabled }),
+            )
+        };
 
         assert_eq!(status(disable(ids[0], true).await), StatusCode::CONFLICT);
         assert_eq!(status(disable(0, true).await), StatusCode::NOT_FOUND);
@@ -152,11 +199,37 @@ mod tests {
         // a non-admin can't call it
         let mut plain = HeaderMap::new();
         plain.insert(header::COOKIE, "session=nobody".parse().unwrap());
-        assert_eq!(status(patch(State(state.clone()), plain, Path(ids[1]), Json(Patch { disabled: false })).await), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            status(
+                patch(
+                    State(state.clone()),
+                    plain,
+                    Path(ids[1]),
+                    Json(Patch { disabled: false })
+                )
+                .await
+            ),
+            StatusCode::UNAUTHORIZED
+        );
 
         // search matches part of a name, ignoring case
-        let found = list(State(state.clone()), boss.clone(), Query(ListQuery { q: " AN ".into(), offset: 0 })).await.ok().unwrap();
-        let body: Value = serde_json::from_slice(&axum::body::to_bytes(found.into_body(), 1 << 20).await.unwrap()).unwrap();
+        let found = list(
+            State(state.clone()),
+            boss.clone(),
+            Query(ListQuery {
+                q: " AN ".into(),
+                offset: 0,
+            }),
+        )
+        .await
+        .ok()
+        .unwrap();
+        let body: Value = serde_json::from_slice(
+            &axum::body::to_bytes(found.into_body(), 1 << 20)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
         assert_eq!(body["total"], 1);
         assert_eq!(body["users"][0]["username"], "ann");
         assert!(body["users"][0]["disabled_at"].is_string());
@@ -166,11 +239,22 @@ mod tests {
         lock();
         assert!(state.throttle.blocked("ann"));
         assert_eq!(status(disable(ids[1], false).await), StatusCode::OK);
-        let disabled: bool = sqlx::query_scalar("select disabled_at is not null from users where id = $1").bind(ids[1]).fetch_one(&pool).await.unwrap();
+        let disabled: bool =
+            sqlx::query_scalar("select disabled_at is not null from users where id = $1")
+                .bind(ids[1])
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert!(!disabled);
         assert!(!state.throttle.blocked("ann"));
         lock();
-        let reset = crate::admin::reset::reset_password(State(state.clone()), boss.clone(), Json(crate::admin::reset::ResetPassword { username: "ANN".into() }));
+        let reset = crate::admin::reset::reset_password(
+            State(state.clone()),
+            boss.clone(),
+            Json(crate::admin::reset::ResetPassword {
+                username: "ANN".into(),
+            }),
+        );
         assert_eq!(status(reset.await), StatusCode::OK);
         assert!(!state.throttle.blocked("ann"));
 
@@ -182,9 +266,29 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let all = list(State(state.clone()), boss.clone(), Query(ListQuery { q: String::new(), offset: 0 })).await.ok().unwrap();
-        let body: Value = serde_json::from_slice(&axum::body::to_bytes(all.into_body(), 1 << 20).await.unwrap()).unwrap();
-        let names: Vec<&str> = body["users"].as_array().unwrap().iter().map(|u| u["username"].as_str().unwrap()).collect();
+        let all = list(
+            State(state.clone()),
+            boss.clone(),
+            Query(ListQuery {
+                q: String::new(),
+                offset: 0,
+            }),
+        )
+        .await
+        .ok()
+        .unwrap();
+        let body: Value = serde_json::from_slice(
+            &axum::body::to_bytes(all.into_body(), 1 << 20)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let names: Vec<&str> = body["users"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|u| u["username"].as_str().unwrap())
+            .collect();
         assert_eq!(names, ["boss", "ann", "cy"]);
     }
 }

@@ -166,7 +166,12 @@ impl ItemResponse {
         let titles = match &self.translations {
             Value::Object(langs) => langs
                 .iter()
-                .filter_map(|(lang, t)| Some((lang.clone(), serde_json::json!({ "title": t.get("title")? }))))
+                .filter_map(|(lang, t)| {
+                    Some((
+                        lang.clone(),
+                        serde_json::json!({ "title": t.get("title")? }),
+                    ))
+                })
                 .collect(),
             _ => serde_json::Map::new(),
         };
@@ -247,19 +252,37 @@ struct Row {
 
 /// The lowercased spellings that make a BOOTH tag a smart tag: a booth tag maps to a master tag when it equals
 /// (case-insensitively) its name, display or an alias.
-pub(crate) fn smart_tag_spellings<'a>(name: &'a str, display: &'a str, aliases: &'a [String]) -> impl Iterator<Item = String> + 'a {
-    aliases.iter().map(String::as_str).chain([name, display]).map(str::to_lowercase)
+pub(crate) fn smart_tag_spellings<'a>(
+    name: &'a str,
+    display: &'a str,
+    aliases: &'a [String],
+) -> impl Iterator<Item = String> + 'a {
+    aliases
+        .iter()
+        .map(String::as_str)
+        .chain([name, display])
+        .map(str::to_lowercase)
 }
 
 pub async fn load_docs(pool: &PgPool) -> Result<Vec<DocInput>> {
     let mut alias: HashMap<String, String> = HashMap::new();
-    for (name, display, aliases) in sqlx::query_as::<_, (String, String, Vec<String>)>("select name, display, aliases from smart_tags").fetch_all(pool).await? {
+    for (name, display, aliases) in sqlx::query_as::<_, (String, String, Vec<String>)>(
+        "select name, display, aliases from smart_tags",
+    )
+    .fetch_all(pool)
+    .await?
+    {
         for spelling in smart_tag_spellings(&name, &display, &aliases) {
             alias.insert(spelling, name.clone());
         }
     }
-    let parent: HashMap<String, String> =
-        sqlx::query_as::<_, (String, String)>("select slug, parent_slug from smart_categories where parent_slug is not null").fetch_all(pool).await?.into_iter().collect();
+    let parent: HashMap<String, String> = sqlx::query_as::<_, (String, String)>(
+        "select slug, parent_slug from smart_categories where parent_slug is not null",
+    )
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .collect();
 
     // only titles are translated (titles_translated, title_zh); descriptions are searched in their original language.
     // One jsonpath call detoasts `translations` (~2 KB, TOASTed) once per row instead of once per `->` (≈1.5x faster); silent mode keeps non-object translations from failing the load.
@@ -294,10 +317,11 @@ pub async fn load_docs(pool: &PgPool) -> Result<Vec<DocInput>> {
         .into_iter()
         .map(|r| {
             let mut categories: Vec<(String, bool)> = Vec::new();
-            let mut add = |slug: &str, primary: bool| match categories.iter_mut().find(|(s, _)| s == slug) {
-                Some(e) => e.1 |= primary,
-                None => categories.push((slug.to_owned(), primary)),
-            };
+            let mut add =
+                |slug: &str, primary: bool| match categories.iter_mut().find(|(s, _)| s == slug) {
+                    Some(e) => e.1 |= primary,
+                    None => categories.push((slug.to_owned(), primary)),
+                };
             for slug in &r.cats {
                 let primary = r.cats_primary.contains(slug);
                 add(slug, primary);
@@ -305,7 +329,11 @@ pub async fn load_docs(pool: &PgPool) -> Result<Vec<DocInput>> {
                     add(p, primary);
                 }
             }
-            let mut smart_tags: Vec<String> = r.booth_tags.iter().filter_map(|t| alias.get(&t.to_lowercase()).cloned()).collect();
+            let mut smart_tags: Vec<String> = r
+                .booth_tags
+                .iter()
+                .filter_map(|t| alias.get(&t.to_lowercase()).cloned())
+                .collect();
             smart_tags.sort();
             smart_tags.dedup();
             let mut features = r.features;
@@ -317,7 +345,10 @@ pub async fn load_docs(pool: &PgPool) -> Result<Vec<DocInput>> {
             let titles_translated = if r.title_is_zh {
                 r.titles_translated
             } else {
-                r.titles_translated.into_iter().filter(|t| *t != r.title).collect()
+                r.titles_translated
+                    .into_iter()
+                    .filter(|t| *t != r.title)
+                    .collect()
             };
             DocInput {
                 id: r.id,
@@ -348,14 +379,30 @@ pub async fn load_docs(pool: &PgPool) -> Result<Vec<DocInput>> {
 }
 
 /// (tag, en, ja, ko, zh, keywords) of `booth_tag_translations`
-type TagRowColumns = (String, Option<String>, Option<String>, Option<String>, Option<String>, Vec<String>);
+type TagRowColumns = (
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Vec<String>,
+);
 
 /// The BOOTH tag dictionary, one query per snapshot: each tag with its translations and keywords.
 pub async fn load_tag_rows(pool: &PgPool) -> Result<Vec<TagRow>> {
-    let rows: Vec<TagRowColumns> = sqlx::query_as("select tag, en, ja, ko, zh, keywords from booth_tag_translations").fetch_all(pool).await?;
-    Ok(rows.into_iter().map(|(tag, en, ja, ko, zh, keywords)| TagRow { tag, values: [en, ja, ko, zh], keywords }).collect())
+    let rows: Vec<TagRowColumns> =
+        sqlx::query_as("select tag, en, ja, ko, zh, keywords from booth_tag_translations")
+            .fetch_all(pool)
+            .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(tag, en, ja, ko, zh, keywords)| TagRow {
+            tag,
+            values: [en, ja, ko, zh],
+            keywords,
+        })
+        .collect())
 }
-
 
 /// Item payloads in the given order. Card mode avoids loading details that result grids discard.
 pub async fn load_items(pool: &PgPool, ids: &[i64], card: bool) -> Result<Vec<ItemResponse>> {
@@ -441,8 +488,17 @@ mod tests {
                 status: "addable_to_cart".into(),
                 kind: "digital".into(),
             }],
-            linked_avatars: vec![LinkedAvatar { slug: "shinano".into(), en: "Shinano".into(), ja: None, ko: None, image_url: Some("a".into()) }],
-            categories: vec![ItemCategory { slug: "hair".into(), is_primary: true }],
+            linked_avatars: vec![LinkedAvatar {
+                slug: "shinano".into(),
+                en: "Shinano".into(),
+                ja: None,
+                ko: None,
+                image_url: Some("a".into()),
+            }],
+            categories: vec![ItemCategory {
+                slug: "hair".into(),
+                is_primary: true,
+            }],
             translations: json!({
                 "en": { "title": "T", "bio": "B", "variations": { "v": "V" } },
                 "ja": { "bio": "only a bio" },
@@ -457,22 +513,56 @@ mod tests {
         assert_eq!(card.media, vec!["m1", "m2"]);
         assert_eq!(card.booth_images, Some(vec!["b1".into(), "b2".into()]));
         assert!(card.variations.is_empty() && card.categories.is_empty());
-        assert_eq!(card.linked_avatars, vec![LinkedAvatar { slug: "shinano".into(), en: "Shinano".into(), ja: None, ko: None, image_url: None }]);
+        assert_eq!(
+            card.linked_avatars,
+            vec![LinkedAvatar {
+                slug: "shinano".into(),
+                en: "Shinano".into(),
+                ja: None,
+                ko: None,
+                image_url: None
+            }]
+        );
         assert_eq!(card.translations, json!({ "en": { "title": "T" } }));
     }
 
     #[test]
     fn card_tolerates_non_object_translations() {
-        let card = ItemResponse { translations: json!(null), ..Default::default() }.card();
+        let card = ItemResponse {
+            translations: json!(null),
+            ..Default::default()
+        }
+        .card();
         assert_eq!(card.translations, json!({}));
     }
 
     #[test]
     fn order_preservation_and_empty_behavior() {
         let mut by_id = HashMap::new();
-        by_id.insert(10, ItemResponse { id: 10, title: "Ten".into(), ..Default::default() });
-        by_id.insert(20, ItemResponse { id: 20, title: "Twenty".into(), ..Default::default() });
-        by_id.insert(30, ItemResponse { id: 30, title: "Thirty".into(), ..Default::default() });
+        by_id.insert(
+            10,
+            ItemResponse {
+                id: 10,
+                title: "Ten".into(),
+                ..Default::default()
+            },
+        );
+        by_id.insert(
+            20,
+            ItemResponse {
+                id: 20,
+                title: "Twenty".into(),
+                ..Default::default()
+            },
+        );
+        by_id.insert(
+            30,
+            ItemResponse {
+                id: 30,
+                title: "Thirty".into(),
+                ..Default::default()
+            },
+        );
 
         // Preserves exact query order
         let ordered = order_items(&[30, 10, 20], by_id.clone());

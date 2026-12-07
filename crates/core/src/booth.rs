@@ -45,7 +45,12 @@ pub fn item_fields(v: &Value) -> Option<ItemFields> {
         "booth_tags": v["tags"].as_array().into_iter().flatten().filter_map(|t| t["name"].as_str()).collect::<Vec<_>>(),
         "variations": variations,
     });
-    let images = v["images"].as_array().into_iter().flatten().filter_map(|i| i["original"].as_str().map(str::to_owned)).collect();
+    let images = v["images"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|i| i["original"].as_str().map(str::to_owned))
+        .collect();
     Some(ItemFields { id, row, images })
 }
 
@@ -61,7 +66,9 @@ macro_rules! text_changed {
 /// Upserts crawler-owned columns and the full gallery. New items are flagged for AI enrichment, and so are
 /// existing ones whose title or description changed (their translations are stale). Returns true if inserted.
 pub async fn store_item(pool: &PgPool, v: &Value) -> Result<bool, sqlx::Error> {
-    let Some(f) = item_fields(v) else { return Err(sqlx::Error::Protocol("Booth item JSON without id".into())) };
+    let Some(f) = item_fields(v) else {
+        return Err(sqlx::Error::Protocol("Booth item JSON without id".into()));
+    };
     let inserted: bool = sqlx::query_scalar(concat!(
         "insert into items (id, title, bio, author_name, author_uri, author_icon, booth_category, price_jpy, likes, is_adult,
                             published_at, booth_tags, variations, status, scraped_at, needs_enrichment)
@@ -101,7 +108,10 @@ pub async fn store_item(pool: &PgPool, v: &Value) -> Result<bool, sqlx::Error> {
 }
 
 pub async fn mark_delisted(pool: &PgPool, id: i64) -> Result<(), sqlx::Error> {
-    sqlx::query("update items set status = 'delisted', scraped_at = now() where id = $1").bind(id).execute(pool).await?;
+    sqlx::query("update items set status = 'delisted', scraped_at = now() where id = $1")
+        .bind(id)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 

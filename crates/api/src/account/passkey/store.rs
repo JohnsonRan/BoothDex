@@ -24,7 +24,11 @@ pub(crate) enum Binding {
     /// the SHA-256 of the browser's `pk_ctx` cookie
     Browser([u8; 32]),
     /// the account, and the SHA-256 of its session token
-    Session { purpose: Purpose, user_id: i64, session: Vec<u8> },
+    Session {
+        purpose: Purpose,
+        user_id: i64,
+        session: Vec<u8>,
+    },
 }
 
 impl Binding {
@@ -70,7 +74,11 @@ pub(crate) struct Gone;
 
 impl Store {
     pub(crate) fn new(cap: usize, per_user: Option<usize>) -> Self {
-        Self { entries: Mutex::new(HashMap::new()), cap, per_user }
+        Self {
+            entries: Mutex::new(HashMap::new()),
+            cap,
+            per_user,
+        }
     }
 
     /// Keeps `state` for its finish and returns the ceremony's id; a 429 while the store is full of live ceremonies.
@@ -81,7 +89,11 @@ impl Store {
         let mut entries = self.entries.lock().unwrap();
         entries.retain(|_, e| e.expires > now);
         if let (Some(max), Some(user)) = (self.per_user, binding.user()) {
-            let mut own: Vec<([u8; 16], Instant)> = entries.iter().filter(|(_, e)| e.binding.user() == Some(user)).map(|(k, e)| (*k, e.expires)).collect();
+            let mut own: Vec<([u8; 16], Instant)> = entries
+                .iter()
+                .filter(|(_, e)| e.binding.user() == Some(user))
+                .map(|(k, e)| (*k, e.expires))
+                .collect();
             own.sort_by_key(|(_, expires)| *expires);
             for (key, _) in own.iter().take((own.len() + 1).saturating_sub(max)) {
                 entries.remove(key);
@@ -89,15 +101,26 @@ impl Store {
         }
         if entries.len() >= self.cap {
             let soonest = entries.values().map(|e| e.expires).min().unwrap_or(now);
-            return Err(RateLimited::after(soonest.saturating_duration_since(now).as_secs().max(1)));
+            return Err(RateLimited::after(
+                soonest.saturating_duration_since(now).as_secs().max(1),
+            ));
         }
-        entries.insert(id, Entry { binding, expires: now + CEREMONY_TTL, state });
+        entries.insert(
+            id,
+            Entry {
+                binding,
+                expires: now + CEREMONY_TTL,
+                state,
+            },
+        );
         Ok(super::stored::to_b64url(&id))
     }
 
     /// The ceremony `id`, removed, when it is live and `binding` started it. A ceremony of another binding stays.
     pub(crate) fn take(&self, id: &str, binding: &Binding) -> Result<State, Gone> {
-        let key: [u8; 16] = super::stored::b64url(id).and_then(|b| b.try_into().ok()).ok_or(Gone)?;
+        let key: [u8; 16] = super::stored::b64url(id)
+            .and_then(|b| b.try_into().ok())
+            .ok_or(Gone)?;
         let mut entries = self.entries.lock().unwrap();
         let entry = entries.get(&key).ok_or(Gone)?;
         if entry.expires <= Instant::now() {
@@ -118,7 +141,11 @@ impl Store {
     /// Makes every ceremony expire now.
     #[cfg(test)]
     pub(crate) fn expire_all(&self) {
-        self.entries.lock().unwrap().values_mut().for_each(|e| e.expires = Instant::now());
+        self.entries
+            .lock()
+            .unwrap()
+            .values_mut()
+            .for_each(|e| e.expires = Instant::now());
     }
 }
 
@@ -127,11 +154,19 @@ mod tests {
     use super::*;
 
     fn login() -> State {
-        State::Login(passkey_auth::Webauthn::new("boothdex.test", "B", "https://boothdex.test").start_authentication(&[]).1)
+        State::Login(
+            passkey_auth::Webauthn::new("boothdex.test", "B", "https://boothdex.test")
+                .start_authentication(&[])
+                .1,
+        )
     }
 
     fn session(user_id: i64, session: u8) -> Binding {
-        Binding::Session { purpose: Purpose::Reauth, user_id, session: vec![session] }
+        Binding::Session {
+            purpose: Purpose::Reauth,
+            user_id,
+            session: vec![session],
+        }
     }
 
     #[test]
@@ -140,7 +175,11 @@ mod tests {
         let id = store.put(session(1, 1), login()).unwrap();
         // another session of the same account, another purpose, another account: the ceremony stays
         assert_eq!(store.take(&id, &session(1, 2)).err(), Some(Gone));
-        let register = Binding::Session { purpose: Purpose::Register, user_id: 1, session: vec![1] };
+        let register = Binding::Session {
+            purpose: Purpose::Register,
+            user_id: 1,
+            session: vec![1],
+        };
         assert_eq!(store.take(&id, &register).err(), Some(Gone));
         assert_eq!(store.take(&id, &session(2, 1)).err(), Some(Gone));
         assert!(store.take(&id, &session(1, 1)).is_ok());
@@ -149,7 +188,10 @@ mod tests {
 
         let id = store.put(Binding::Browser([1; 32]), login()).unwrap();
         store.expire_all();
-        assert_eq!(store.take(&id, &Binding::Browser([1; 32])).err(), Some(Gone));
+        assert_eq!(
+            store.take(&id, &Binding::Browser([1; 32])).err(),
+            Some(Gone)
+        );
         assert_eq!(store.len(), 0);
     }
 
@@ -161,7 +203,10 @@ mod tests {
         // a third of the same account ends its oldest
         let third = store.put(session(1, 1), login()).unwrap();
         assert_eq!(store.take(&first, &session(1, 1)).err(), Some(Gone));
-        assert!(store.take(&second, &session(1, 1)).is_ok() && store.take(&third, &session(1, 1)).is_ok());
+        assert!(
+            store.take(&second, &session(1, 1)).is_ok()
+                && store.take(&third, &session(1, 1)).is_ok()
+        );
         for user in 2..6 {
             store.put(session(user, 1), login()).unwrap();
         }

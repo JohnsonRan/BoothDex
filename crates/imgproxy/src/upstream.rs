@@ -14,32 +14,66 @@ pub(crate) const MAX_UPSTREAM_BYTES: usize = 25 * 1024 * 1024;
 pub(crate) const UPSTREAM_TIMEOUT: Duration = Duration::from_secs(20);
 
 fn is_uuid(s: &str) -> bool {
-    s.len() == 36 && s.char_indices().all(|(i, c)| if [8, 13, 18, 23].contains(&i) { c == '-' } else { c.is_ascii_hexdigit() && !c.is_ascii_uppercase() })
+    s.len() == 36
+        && s.char_indices().all(|(i, c)| {
+            if [8, 13, 18, 23].contains(&i) {
+                c == '-'
+            } else {
+                c.is_ascii_hexdigit() && !c.is_ascii_uppercase()
+            }
+        })
 }
 
 fn is_booth_file(s: &str) -> bool {
-    let Some((stem, ext)) = s.rsplit_once('.') else { return false };
+    let Some((stem, ext)) = s.rsplit_once('.') else {
+        return false;
+    };
     (1..=120).contains(&stem.len())
-        && stem.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        && stem
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
         && ["jpg", "jpeg", "png", "gif"].contains(&ext.to_ascii_lowercase().as_str())
 }
 
 /// Upstream URL for a validated request, or None if the path isn't Booth-shaped.
 pub(crate) fn upstream_url(size: &str, uuid: &str, item: &str, file: &str) -> Option<String> {
-    if !SIZES.contains(&size) || !is_uuid(uuid) || item.is_empty() || item.len() > 12 || !item.bytes().all(|b| b.is_ascii_digit()) || !is_booth_file(file) {
+    if !SIZES.contains(&size)
+        || !is_uuid(uuid)
+        || item.is_empty()
+        || item.len() > 12
+        || !item.bytes().all(|b| b.is_ascii_digit())
+        || !is_booth_file(file)
+    {
         return None;
     }
-    let prefix = if size == "orig" { String::new() } else { format!("c/{size}/") };
-    Some(format!("https://booth.pximg.net/{prefix}{uuid}/i/{item}/{file}"))
+    let prefix = if size == "orig" {
+        String::new()
+    } else {
+        format!("c/{size}/")
+    };
+    Some(format!(
+        "https://booth.pximg.net/{prefix}{uuid}/i/{item}/{file}"
+    ))
 }
 
 /// Upstream URL for a shop icon; Booth names the file after a UUID, so a new icon is a new address.
 pub(crate) fn icon_upstream_url(size: &str, user: &str, file: &str) -> Option<String> {
-    if !SIZES.contains(&size) || user.is_empty() || user.len() > 12 || !user.bytes().all(|b| b.is_ascii_digit()) || !is_booth_file(file) {
+    if !SIZES.contains(&size)
+        || user.is_empty()
+        || user.len() > 12
+        || !user.bytes().all(|b| b.is_ascii_digit())
+        || !is_booth_file(file)
+    {
         return None;
     }
-    let prefix = if size == "orig" { String::new() } else { format!("c/{size}/") };
-    Some(format!("https://booth.pximg.net/{prefix}users/{user}/icon_image/{file}"))
+    let prefix = if size == "orig" {
+        String::new()
+    } else {
+        format!("c/{size}/")
+    };
+    Some(format!(
+        "https://booth.pximg.net/{prefix}users/{user}/icon_image/{file}"
+    ))
 }
 
 /// Upstream URL for one of BOOTH's static images, such as the icon of a shop that has none.
@@ -51,13 +85,17 @@ pub(crate) fn asset_upstream_url(file: &str) -> Option<String> {
 /// extension is compared exactly because `is_booth_file` accepts any case, which the site never sends.
 pub(crate) fn factory_upstream_url(uuid: &str, file: &str) -> Option<String> {
     let png = file.rsplit_once('.').is_some_and(|(_, ext)| ext == "png");
-    (png && is_uuid(uuid) && is_booth_file(file)).then(|| format!("https://factory.pixiv.net/files/uploads/i/conceptual_drawing/{uuid}/{file}"))
+    (png && is_uuid(uuid) && is_booth_file(file)).then(|| {
+        format!("https://factory.pixiv.net/files/uploads/i/conceptual_drawing/{uuid}/{file}")
+    })
 }
 
 /// A redirect may move along the path of the same https host and port, never to another host, port or scheme: the
 /// hosts are fixed by the URL builders above, and a redirect must not lead past them.
 fn redirect_allowed(from: &Url, to: &Url) -> bool {
-    to.scheme() == "https" && to.host_str() == from.host_str() && to.port_or_known_default() == from.port_or_known_default()
+    to.scheme() == "https"
+        && to.host_str() == from.host_str()
+        && to.port_or_known_default() == from.port_or_known_default()
 }
 
 /// Redirects followed for one request, reqwest's default count.
@@ -75,21 +113,41 @@ fn follow_redirect(previous: &[Url], to: &Url) -> bool {
 /// host itself, past `PublicOnly`.
 pub(crate) fn upstream_client() -> reqwest::Result<reqwest::Client> {
     // reqwest is built with `rustls-no-provider`, so building a client panics until a provider is installed
-    rustls::crypto::ring::default_provider().install_default().ok();
-    let policy = Policy::custom(|a| if follow_redirect(a.previous(), a.url()) { a.follow() } else { a.stop() });
-    reqwest::Client::builder().timeout(UPSTREAM_TIMEOUT).redirect(policy).dns_resolver(PublicOnly::new()).no_proxy().build()
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .ok();
+    let policy = Policy::custom(|a| {
+        if follow_redirect(a.previous(), a.url()) {
+            a.follow()
+        } else {
+            a.stop()
+        }
+    });
+    reqwest::Client::builder()
+        .timeout(UPSTREAM_TIMEOUT)
+        .redirect(policy)
+        .dns_resolver(PublicOnly::new())
+        .no_proxy()
+        .build()
 }
 
 /// The upstream response for `url` with its headers read and its body not yet, or None for a 404. A response that
 /// declares more than MAX_UPSTREAM_BYTES is refused here.
-pub(crate) async fn open_upstream(client: &reqwest::Client, url: &str) -> Result<Option<reqwest::Response>> {
+pub(crate) async fn open_upstream(
+    client: &reqwest::Client,
+    url: &str,
+) -> Result<Option<reqwest::Response>> {
     // one retry: transient connect errors were seen right after startup
     let resp = match client.get(url).send().await {
         Ok(r) => r,
         Err(_) => {
             tokio::time::sleep(Duration::from_millis(300)).await;
             // Debug keeps reqwest's source chain (TLS/DNS/connect detail) that Display drops
-            client.get(url).send().await.map_err(|e| anyhow::anyhow!("{e:?}"))?
+            client
+                .get(url)
+                .send()
+                .await
+                .map_err(|e| anyhow::anyhow!("{e:?}"))?
         }
     };
     // only 404 is cached as permanent; a 403 could be a transient block (e.g. a future Referer check) and must not stick
@@ -99,7 +157,10 @@ pub(crate) async fn open_upstream(client: &reqwest::Client, url: &str) -> Result
     if !resp.status().is_success() {
         bail!("upstream {} for {url}", resp.status());
     }
-    if resp.content_length().is_some_and(|n| n as usize > MAX_UPSTREAM_BYTES) {
+    if resp
+        .content_length()
+        .is_some_and(|n| n as usize > MAX_UPSTREAM_BYTES)
+    {
         bail!("upstream too large: {url}");
     }
     Ok(Some(resp))
@@ -108,7 +169,8 @@ pub(crate) async fn open_upstream(client: &reqwest::Client, url: &str) -> Result
 /// The most bytes the body of a response from `open_upstream` may have: its declared length, or MAX_UPSTREAM_BYTES
 /// when it declares none.
 pub(crate) fn body_bound(resp: &reqwest::Response) -> usize {
-    resp.content_length().map_or(MAX_UPSTREAM_BYTES, |n| n as usize)
+    resp.content_length()
+        .map_or(MAX_UPSTREAM_BYTES, |n| n as usize)
 }
 
 /// The body of `resp`, refused once it passes `bound` bytes, so it never outgrows the memory reserved for it.
@@ -131,10 +193,21 @@ mod tests {
     fn only_booth_shaped_paths_pass() {
         let uuid = "dc33a5b5-f8f7-418f-8087-393ea802b496";
         assert_eq!(
-            upstream_url("300x300_a2_g5", uuid, "9064622", "7da36066-7fd0_base_resized.jpg").as_deref(),
-            Some("https://booth.pximg.net/c/300x300_a2_g5/dc33a5b5-f8f7-418f-8087-393ea802b496/i/9064622/7da36066-7fd0_base_resized.jpg")
+            upstream_url(
+                "300x300_a2_g5",
+                uuid,
+                "9064622",
+                "7da36066-7fd0_base_resized.jpg"
+            )
+            .as_deref(),
+            Some(
+                "https://booth.pximg.net/c/300x300_a2_g5/dc33a5b5-f8f7-418f-8087-393ea802b496/i/9064622/7da36066-7fd0_base_resized.jpg"
+            )
         );
-        assert_eq!(upstream_url("orig", uuid, "1", "a.png").as_deref(), Some("https://booth.pximg.net/dc33a5b5-f8f7-418f-8087-393ea802b496/i/1/a.png"));
+        assert_eq!(
+            upstream_url("orig", uuid, "1", "a.png").as_deref(),
+            Some("https://booth.pximg.net/dc33a5b5-f8f7-418f-8087-393ea802b496/i/1/a.png")
+        );
         assert!(upstream_url("999x999", uuid, "1", "a.jpg").is_none()); // unknown size
         assert!(upstream_url("orig", "not-a-uuid", "1", "a.jpg").is_none());
         assert!(upstream_url("orig", uuid, "1a", "a.jpg").is_none());
@@ -142,8 +215,15 @@ mod tests {
         assert!(upstream_url("orig", uuid, "1", "a.svg").is_none());
         assert!(upstream_url("orig", uuid, "1", "a.jpg?x=@evil.com").is_none());
         assert_eq!(
-            icon_upstream_url("48x48", "15037164", "5fa34b7c-9f3a-4123-889f-ab80a8f3a79d_base_resized.jpg").as_deref(),
-            Some("https://booth.pximg.net/c/48x48/users/15037164/icon_image/5fa34b7c-9f3a-4123-889f-ab80a8f3a79d_base_resized.jpg")
+            icon_upstream_url(
+                "48x48",
+                "15037164",
+                "5fa34b7c-9f3a-4123-889f-ab80a8f3a79d_base_resized.jpg"
+            )
+            .as_deref(),
+            Some(
+                "https://booth.pximg.net/c/48x48/users/15037164/icon_image/5fa34b7c-9f3a-4123-889f-ab80a8f3a79d_base_resized.jpg"
+            )
         );
         assert!(icon_upstream_url("48x48", "1x", "a.jpg").is_none());
         assert!(icon_upstream_url("999x999", "1", "a.jpg").is_none());
@@ -153,8 +233,18 @@ mod tests {
     #[test]
     fn only_booth_asset_files_pass() {
         let placeholder = format!("thumbnail_placeholder_f_150x150-{}.png", "0".repeat(64));
-        assert_eq!(asset_upstream_url(&placeholder), Some(format!("https://asset.booth.pm/assets/{placeholder}")));
-        for bad in ["", "../a.png", "a.svg", "a.png?x=@evil.com", "a.b.png", &format!("{}.png", "a".repeat(121))] {
+        assert_eq!(
+            asset_upstream_url(&placeholder),
+            Some(format!("https://asset.booth.pm/assets/{placeholder}"))
+        );
+        for bad in [
+            "",
+            "../a.png",
+            "a.svg",
+            "a.png?x=@evil.com",
+            "a.b.png",
+            &format!("{}.png", "a".repeat(121)),
+        ] {
             assert!(asset_upstream_url(bad).is_none(), "{bad}");
         }
     }
@@ -164,11 +254,20 @@ mod tests {
         let uuid = "04cee5a2-f70c-49f2-b9b6-4c09a6b9bb74";
         assert_eq!(
             factory_upstream_url(uuid, "canvas_94032c5836.png").as_deref(),
-            Some("https://factory.pixiv.net/files/uploads/i/conceptual_drawing/04cee5a2-f70c-49f2-b9b6-4c09a6b9bb74/canvas_94032c5836.png")
+            Some(
+                "https://factory.pixiv.net/files/uploads/i/conceptual_drawing/04cee5a2-f70c-49f2-b9b6-4c09a6b9bb74/canvas_94032c5836.png"
+            )
         );
         assert!(factory_upstream_url(&uuid.to_uppercase(), "a.png").is_none());
         assert!(factory_upstream_url("04cee5a2-f70c-49f2-b9b6", "a.png").is_none());
-        for bad in ["", "a.jpg", "a.PNG", "../a.png", "a.svg", "a.png?x=@evil.com"] {
+        for bad in [
+            "",
+            "a.jpg",
+            "a.PNG",
+            "../a.png",
+            "a.svg",
+            "a.png?x=@evil.com",
+        ] {
             assert!(factory_upstream_url(uuid, bad).is_none(), "{bad}");
         }
     }
@@ -177,12 +276,24 @@ mod tests {
     fn redirects_stay_on_the_same_https_host() {
         let url = |s: &str| Url::parse(s).unwrap();
         for host in ["booth.pximg.net", "asset.booth.pm", "factory.pixiv.net"] {
-            assert!(redirect_allowed(&url(&format!("https://{host}/a")), &url(&format!("https://{host}/b"))));
-            assert!(!redirect_allowed(&url(&format!("https://{host}/a")), &url(&format!("http://{host}/b"))));
-            assert!(!redirect_allowed(&url(&format!("https://{host}/a")), &url(&format!("https://{host}:8443/b"))));
+            assert!(redirect_allowed(
+                &url(&format!("https://{host}/a")),
+                &url(&format!("https://{host}/b"))
+            ));
+            assert!(!redirect_allowed(
+                &url(&format!("https://{host}/a")),
+                &url(&format!("http://{host}/b"))
+            ));
+            assert!(!redirect_allowed(
+                &url(&format!("https://{host}/a")),
+                &url(&format!("https://{host}:8443/b"))
+            ));
         }
         let factory = url("https://factory.pixiv.net/a");
-        assert!(!redirect_allowed(&factory, &url("https://booth.pximg.net/b")));
+        assert!(!redirect_allowed(
+            &factory,
+            &url("https://booth.pximg.net/b")
+        ));
         assert!(!redirect_allowed(&factory, &url("https://evil.example/b")));
         assert!(!redirect_allowed(&factory, &url("https://127.0.0.1/b")));
     }
@@ -194,12 +305,17 @@ mod tests {
         // the 10th redirect: the original request and 9 followed redirects came before it
         assert!(follow_redirect(&requested(9), &hop(10)));
         assert!(!follow_redirect(&requested(10), &hop(11)));
-        assert!(!follow_redirect(&requested(0), &Url::parse("https://evil.example/").unwrap()));
+        assert!(!follow_redirect(
+            &requested(0),
+            &Url::parse("https://evil.example/").unwrap()
+        ));
     }
 
     /// The whole body for `url`, as a cache miss reads it without the memory reservation.
     async fn fetch_upstream(client: &reqwest::Client, url: &str) -> Result<Option<Vec<u8>>> {
-        let Some(resp) = open_upstream(client, url).await? else { return Ok(None) };
+        let Some(resp) = open_upstream(client, url).await? else {
+            return Ok(None);
+        };
         let bound = body_bound(&resp);
         read_body(resp, bound).await.map(Some)
     }
@@ -217,25 +333,52 @@ mod tests {
     async fn the_client_refuses_an_off_host_redirect() {
         use axum::http::header::LOCATION;
         use axum::routing::get;
-        let other = serve_on_loopback(axum::Router::new().route("/i", get(|| async { "image" }))).await;
-        let app = axum::Router::new().route("/r", get(move || async move { (StatusCode::FOUND, [(LOCATION, format!("http://127.0.0.1:{other}/i"))]) }));
+        let other =
+            serve_on_loopback(axum::Router::new().route("/i", get(|| async { "image" }))).await;
+        let app = axum::Router::new().route(
+            "/r",
+            get(move || async move {
+                (
+                    StatusCode::FOUND,
+                    [(LOCATION, format!("http://127.0.0.1:{other}/i"))],
+                )
+            }),
+        );
         let start = format!("http://127.0.0.1:{}/r", serve_on_loopback(app).await);
-        assert!(fetch_upstream(&upstream_client().unwrap(), &start).await.is_err());
+        assert!(
+            fetch_upstream(&upstream_client().unwrap(), &start)
+                .await
+                .is_err()
+        );
         // the same request with reqwest's default policy, so the refusal above is the policy's doing
         let default = reqwest::Client::builder().build().unwrap();
-        assert_eq!(fetch_upstream(&default, &start).await.unwrap().as_deref(), Some(&b"image"[..]));
+        assert_eq!(
+            fetch_upstream(&default, &start).await.unwrap().as_deref(),
+            Some(&b"image"[..])
+        );
     }
 
     /// Loopback only: proves the client refuses a host name that resolves to loopback, which reqwest's default
     /// resolver connects to.
     #[tokio::test]
     async fn the_client_refuses_a_name_that_resolves_to_loopback() {
-        let port = serve_on_loopback(axum::Router::new().route("/i", axum::routing::get(|| async { "image" }))).await;
+        let port = serve_on_loopback(
+            axum::Router::new().route("/i", axum::routing::get(|| async { "image" })),
+        )
+        .await;
         let url = format!("http://localhost:{port}/i");
-        let refused = fetch_upstream(&upstream_client().unwrap(), &url).await.unwrap_err();
-        assert!(format!("{refused:#}").contains("resolves to no public address"), "{refused:#}");
+        let refused = fetch_upstream(&upstream_client().unwrap(), &url)
+            .await
+            .unwrap_err();
+        assert!(
+            format!("{refused:#}").contains("resolves to no public address"),
+            "{refused:#}"
+        );
         let default = reqwest::Client::builder().build().unwrap();
-        assert_eq!(fetch_upstream(&default, &url).await.unwrap().as_deref(), Some(&b"image"[..]));
+        assert_eq!(
+            fetch_upstream(&default, &url).await.unwrap().as_deref(),
+            Some(&b"image"[..])
+        );
     }
 
     /// Set only in the child process of `the_client_ignores_proxy_variables`.
@@ -259,13 +402,34 @@ mod tests {
             }
         });
         let mut child = std::process::Command::new(std::env::current_exe().unwrap());
-        child.args(["--exact", "upstream::tests::proxy_child"]).env(PROXY_CHILD, "1").env_remove("NO_PROXY").env_remove("no_proxy");
-        for var in ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"] {
+        child
+            .args(["--exact", "upstream::tests::proxy_child"])
+            .env(PROXY_CHILD, "1")
+            .env_remove("NO_PROXY")
+            .env_remove("no_proxy");
+        for var in [
+            "HTTP_PROXY",
+            "http_proxy",
+            "HTTPS_PROXY",
+            "https_proxy",
+            "ALL_PROXY",
+            "all_proxy",
+        ] {
             child.env(var, &proxy_url);
         }
-        let out = tokio::task::spawn_blocking(move || child.output()).await.unwrap().unwrap();
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
-        assert!(!connected.load(Ordering::SeqCst), "the request went to the proxy");
+        let out = tokio::task::spawn_blocking(move || child.output())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        assert!(
+            !connected.load(Ordering::SeqCst),
+            "the request went to the proxy"
+        );
     }
 
     /// The child half of `the_client_ignores_proxy_variables`; it passes without doing anything in a normal run.
@@ -274,7 +438,12 @@ mod tests {
         if std::env::var_os(PROXY_CHILD).is_none() {
             return;
         }
-        let refused = fetch_upstream(&upstream_client().unwrap(), "http://localhost:9/i").await.unwrap_err();
-        assert!(format!("{refused:#}").contains("resolves to no public address"), "{refused:#}");
+        let refused = fetch_upstream(&upstream_client().unwrap(), "http://localhost:9/i")
+            .await
+            .unwrap_err();
+        assert!(
+            format!("{refused:#}").contains("resolves to no public address"),
+            "{refused:#}"
+        );
     }
 }

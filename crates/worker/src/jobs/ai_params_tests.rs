@@ -23,7 +23,10 @@ struct Seen {
 /// embeddings request and a valid enrichment of a dress.
 async fn provider_stand_in(pool: &PgPool) -> Arc<Seen> {
     for key in ["AI_BASE_URL", "AI_API_KEY", "AI_MODEL", "AI_EMBED_MODEL"] {
-        assert!(std::env::var(key).ok().is_none_or(|v| v.trim().is_empty()), "unset {key}: this test's provider is a local stand-in");
+        assert!(
+            std::env::var(key).ok().is_none_or(|v| v.trim().is_empty()),
+            "unset {key}: this test's provider is a local stand-in"
+        );
     }
     crate::install_tls();
     let seen = Arc::new(Seen::default());
@@ -43,7 +46,9 @@ async fn provider_stand_in(pool: &PgPool) -> Arc<Seen> {
             seen.most_open.fetch_max(open, Ordering::SeqCst);
             tokio::time::sleep(Duration::from_millis(400)).await;
             seen.open.fetch_sub(1, Ordering::SeqCst);
-            let data: Vec<Value> = (0..inputs).map(|i| json!({ "index": i, "embedding": vec![0.5; boothdex_core::embed::DIMS] })).collect();
+            let data: Vec<Value> = (0..inputs)
+                .map(|i| json!({ "index": i, "embedding": vec![0.5; boothdex_core::embed::DIMS] }))
+                .collect();
             axum::Json(json!({ "data": data, "choices": [{ "message": { "content": content } }] }))
         }
     });
@@ -79,9 +84,23 @@ async fn run(pool: &PgPool, seen: &Seen, kind: &str, params: Value) -> (String, 
         .unwrap();
     let (booth, provider) = (Booth::new().unwrap(), crate::loopback_provider());
     // a concurrency of 0 would never poll a request: the timeout turns that hang into a failure
-    let summary = tokio::time::timeout(Duration::from_secs(60), super::run(&mut Ctx::new(pool, &booth, &provider, job), kind, &params)).await.unwrap().unwrap();
-    sqlx::query("update jobs set status = 'succeeded' where id = $1").bind(job).execute(pool).await.unwrap();
-    (summary, seen.bodies.lock().unwrap().clone(), seen.most_open.load(Ordering::SeqCst))
+    let summary = tokio::time::timeout(
+        Duration::from_secs(60),
+        super::run(&mut Ctx::new(pool, &booth, &provider, job), kind, &params),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    sqlx::query("update jobs set status = 'succeeded' where id = $1")
+        .bind(job)
+        .execute(pool)
+        .await
+        .unwrap();
+    (
+        summary,
+        seen.bodies.lock().unwrap().clone(),
+        seen.most_open.load(Ordering::SeqCst),
+    )
 }
 
 #[sqlx::test(migrations = "../core/migrations")]
@@ -91,11 +110,26 @@ async fn embed_reads_its_options_within_bounds(pool: PgPool) {
     dresses(&pool, false).await;
     // a negative limit reads as 0: nothing is sent
     let (summary, bodies, _) = run(&pool, &seen, "embed", json!({"limit": -1})).await;
-    assert_eq!((summary.as_str(), bodies.len()), ("0 items embedded with e", 0));
+    assert_eq!(
+        (summary.as_str(), bodies.len()),
+        ("0 items embedded with e", 0)
+    );
     // a batch below 1 reads as 1 item per request, a concurrency above 16 as 16 requests at once
-    let (summary, bodies, most_open) = run(&pool, &seen, "embed", json!({"batch": 0, "concurrency": 99})).await;
+    let (summary, bodies, most_open) = run(
+        &pool,
+        &seen,
+        "embed",
+        json!({"batch": 0, "concurrency": 99}),
+    )
+    .await;
     assert_eq!(summary, "20 items embedded with e");
-    assert_eq!(bodies.iter().map(|b| b["input"].as_array().unwrap().len()).collect::<Vec<_>>(), [1; 20]);
+    assert_eq!(
+        bodies
+            .iter()
+            .map(|b| b["input"].as_array().unwrap().len())
+            .collect::<Vec<_>>(),
+        [1; 20]
+    );
     assert_eq!(most_open, 16);
 }
 
@@ -107,11 +141,17 @@ async fn enrich_reads_its_options_within_bounds(pool: PgPool) {
     crate::relink::record_current(&pool).await;
     // `relink_only` links avatars and sends nothing
     let (summary, bodies, _) = run(&pool, &seen, "enrich", json!({"relink_only": true})).await;
-    assert_eq!((summary.as_str(), bodies.len()), ("no avatar names added", 0));
+    assert_eq!(
+        (summary.as_str(), bodies.len()),
+        ("no avatar names added", 0)
+    );
     // a batch below 1 reads as 1 item
     let (summary, _, _) = run(&pool, &seen, "enrich", json!({"batch": 0})).await;
     assert_eq!(summary, "1 enriched, 0 failed of 1");
     // a concurrency above 16 reads as 16 requests at once
     let (summary, _, most_open) = run(&pool, &seen, "enrich", json!({"concurrency": 99})).await;
-    assert_eq!((summary.as_str(), most_open), ("19 enriched, 0 failed of 19", 16));
+    assert_eq!(
+        (summary.as_str(), most_open),
+        ("19 enriched, 0 failed of 19", 16)
+    );
 }

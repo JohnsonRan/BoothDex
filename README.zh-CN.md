@@ -238,7 +238,7 @@ target/release/worker once incremental '{"max_pages": 3, "full": true}'
 运行测试与静态检查：
 
 ```sh
-PODMAN=podman cargo test --workspace -- --include-ignored && CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all -- --check && PODMAN=podman cargo test --workspace -- --include-ignored && CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets -- -D warnings
 # 使用 Docker 运行 PostgreSQL 时省略 PODMAN=podman；容器名不是 boothdex-pg 时请额外设置 PG_CONTAINER=<名称>。
 python3 scripts/check-requirements.py && python3 scripts/test_check_requirements.py
 cd web && bun test && bunx next typegen && bunx tsc --noEmit && bunx biome check

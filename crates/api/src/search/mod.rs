@@ -10,10 +10,10 @@ use std::time::Instant;
 
 use self::embed::{EmbedPlan, nearest, semantic_vector};
 use self::scope::{SearchScope, resolve_auth};
-use self::types::{Trace, recognized};
 pub(crate) use self::types::{Recognized, RecognizedKind, SemanticStatus, Timing, TraceStep};
-use crate::search_request::SearchRequest;
+use self::types::{Trace, recognized};
 use crate::recommend::RecommendationStatus;
+use crate::search_request::SearchRequest;
 use crate::{ApiError, AppState, catalog, db};
 
 pub(crate) use embed::{EMBED_CACHE_CAP, EmbedWatch, stored_query_embedding};
@@ -46,7 +46,8 @@ impl SearchInput {
         if !self.records {
             return 0;
         }
-        self.head.map_or(self.req.page_size, |n| self.req.page_size.min(n))
+        self.head
+            .map_or(self.req.page_size, |n| self.req.page_size.min(n))
     }
 }
 
@@ -65,7 +66,12 @@ pub(crate) struct Searched {
 }
 
 /// Runs a search whose rate limit the route has already checked.
-pub(crate) async fn run(s: &Arc<AppState>, ip: std::net::IpAddr, headers: &axum::http::HeaderMap, input: SearchInput) -> Result<Searched, ApiError> {
+pub(crate) async fn run(
+    s: &Arc<AppState>,
+    ip: std::net::IpAddr,
+    headers: &axum::http::HeaderMap,
+    input: SearchInput,
+) -> Result<Searched, ApiError> {
     let req = &input.req;
     let t0 = Instant::now();
     let mut trace = Trace::default();
@@ -80,7 +86,9 @@ pub(crate) async fn run(s: &Arc<AppState>, ip: std::net::IpAddr, headers: &axum:
     // as the tags that translate it
     let names_item = snap.catalog.referenced(q).is_some();
     // without typos every word counts as known, so none is read as a misspelt model
-    let (meaning, named, misspelt) = snap.avatars.split_names(q, |w| !input.typo || snap.catalog.knows_word(w));
+    let (meaning, named, misspelt) = snap
+        .avatars
+        .split_names(q, |w| !input.typo || snap.catalog.knows_word(w));
     let name_typo = !misspelt.is_empty();
     let models: Vec<String> = named.iter().map(|(slug, _)| slug.clone()).collect();
     trace.step("prepare");
@@ -109,19 +117,46 @@ pub(crate) async fn run(s: &Arc<AppState>, ip: std::net::IpAddr, headers: &axum:
     };
     // a query that names a category ("short hair", "shorthair") also matches the items enriched into it, so
     // spellings of one meaning end up with the same results
-    let categories: Vec<String> =
-        snap.category_phrases.get(&crate::text::fold(&meaning.split_whitespace().collect::<String>())).cloned().into_iter().collect();
+    let categories: Vec<String> = snap
+        .category_phrases
+        .get(&crate::text::fold(
+            &meaning.split_whitespace().collect::<String>(),
+        ))
+        .cloned()
+        .into_iter()
+        .collect();
     let recognized = recognized(&named, &misspelt, categories.first(), &meaning);
     let catalog_now = chrono::Utc::now().timestamp();
     let resolved = SearchScope::resolve(auth, s, &snap, req, catalog_now, &mut trace).await?;
-    let semantic = (semantic.is_some() || !categories.is_empty() || !models.is_empty())
-        .then(|| catalog::Semantic { ids: semantic.as_deref().unwrap_or_default(), categories: &categories, models: &models, rest: &meaning });
+    let semantic =
+        (semantic.is_some() || !categories.is_empty() || !models.is_empty()).then(|| {
+            catalog::Semantic {
+                ids: semantic.as_deref().unwrap_or_default(),
+                categories: &categories,
+                models: &models,
+                rest: &meaning,
+            }
+        });
     let expand = (!names_item && input.expand).then_some(meaning.as_str());
     let search_start = Instant::now();
     let (r, wider_counts) = tokio::task::block_in_place(|| -> anyhow::Result<_> {
         let scope = resolved.as_catalog_scope();
-        let r = snap.catalog.search(req, catalog_now, scope, semantic, expand, input.facets)?;
-        let wider = if r.count > 0 { Vec::new() } else { wider_counts(&snap.catalog, req, &input.wider, catalog_now, scope, semantic, expand)? };
+        let r = snap
+            .catalog
+            .search(req, catalog_now, scope, semantic, expand, input.facets)?;
+        let wider = if r.count > 0 {
+            Vec::new()
+        } else {
+            wider_counts(
+                &snap.catalog,
+                req,
+                &input.wider,
+                catalog_now,
+                scope,
+                semantic,
+                expand,
+            )?
+        };
         Ok((r, wider))
     })?;
     let search_ms = search_start.elapsed().as_secs_f64() * 1e3;
@@ -142,7 +177,10 @@ pub(crate) async fn run(s: &Arc<AppState>, ip: std::net::IpAddr, headers: &axum:
         semantic: semantic_status,
         recognized,
         trace: trace.steps,
-        timing: Timing { search_ms, total_ms: t0.elapsed().as_secs_f64() * 1e3 },
+        timing: Timing {
+            search_ms,
+            total_ms: t0.elapsed().as_secs_f64() * 1e3,
+        },
         wider_counts,
         name_typo,
         recommendation: resolved.recommendation_status(),
@@ -162,7 +200,11 @@ fn wider_counts(
     semantic: Option<catalog::Semantic>,
     expand: Option<&str>,
 ) -> anyhow::Result<Vec<u64>> {
-    if wider.is_empty() { Ok(Vec::new()) } else { catalog.counts(req, wider, now, scope, semantic, expand) }
+    if wider.is_empty() {
+        Ok(Vec::new())
+    } else {
+        catalog.counts(req, wider, now, scope, semantic, expand)
+    }
 }
 
 #[cfg(test)]
@@ -176,7 +218,15 @@ pub(crate) fn search_and_wider(
 ) -> anyhow::Result<(catalog::SearchResult, Vec<u64>)> {
     let req = &query.search();
     let r = catalog.search(req, now, scope, semantic, expand, true)?;
-    let wider: Vec<SearchRequest> = query.without_groups().iter().map(|g| query.without(g).search()).collect();
-    let wider = if r.count > 0 { Vec::new() } else { wider_counts(catalog, req, &wider, now, scope, semantic, expand)? };
+    let wider: Vec<SearchRequest> = query
+        .without_groups()
+        .iter()
+        .map(|g| query.without(g).search())
+        .collect();
+    let wider = if r.count > 0 {
+        Vec::new()
+    } else {
+        wider_counts(catalog, req, &wider, now, scope, semantic, expand)?
+    };
     Ok((r, wider))
 }

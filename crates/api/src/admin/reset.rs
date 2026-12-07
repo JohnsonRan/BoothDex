@@ -24,7 +24,10 @@ fn random_password() -> anyhow::Result<String> {
     let mut raw = [0u8; 16];
     getrandom::fill(&mut raw).map_err(|e| anyhow::anyhow!("rng: {e}"))?;
     // modulo bias over 56 symbols from a byte is < 0.5% per symbol; acceptable for a one-time password
-    Ok(raw.iter().map(|b| ALPHABET[*b as usize % ALPHABET.len()] as char).collect())
+    Ok(raw
+        .iter()
+        .map(|b| ALPHABET[*b as usize % ALPHABET.len()] as char)
+        .collect())
 }
 
 /// Sets a random password for a user, signs them out everywhere, removes their passkeys and lifts their sign-in
@@ -33,7 +36,11 @@ fn random_password() -> anyhow::Result<String> {
 /// Only the primary admin (`AppState::primary_admin`) resets another admin's password (owner ruling 2026-12-06). No
 /// admin resets their own here: the reset would sign them out of the console that shows the new password, so
 /// Settings changes it. A refusal writes nothing.
-pub(super) async fn reset_password(State(s): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<ResetPassword>) -> Result<Response, ApiError> {
+pub(super) async fn reset_password(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(b): Json<ResetPassword>,
+) -> Result<Response, ApiError> {
     let who = require_admin_fresh(&s, &headers).await?;
     // no stored name holds a NUL
     if !crate::error::storable(&b.username) {
@@ -44,11 +51,15 @@ pub(super) async fn reset_password(State(s): State<Arc<AppState>>, headers: Head
     let hash = account::hash_password(password.clone()).await?;
     let mut tx = s.pool.begin().await?;
     // the lock makes a promotion of the target that is not yet committed finish first, so the check reads it
-    let target: Option<(i64, String, bool)> = sqlx::query_as("select id, username, is_admin from users where lower(username) = lower($1) for update")
-        .bind(b.username.trim())
-        .fetch_optional(&mut *tx)
-        .await?;
-    let Some((id, username, is_admin)) = target else { return Err(Refusal::NoSuchUser.into()) };
+    let target: Option<(i64, String, bool)> = sqlx::query_as(
+        "select id, username, is_admin from users where lower(username) = lower($1) for update",
+    )
+    .bind(b.username.trim())
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((id, username, is_admin)) = target else {
+        return Err(Refusal::NoSuchUser.into());
+    };
     let caller = who.to_lowercase();
     if username.to_lowercase() == caller {
         return Err(Refusal::OwnPasswordInSettings.into());
@@ -56,10 +67,22 @@ pub(super) async fn reset_password(State(s): State<Arc<AppState>>, headers: Head
     if is_admin && s.primary_admin() != Some(caller.as_str()) {
         return Err(Refusal::AdminCannotBeReset.into());
     }
-    sqlx::query("update users set password_hash = $2 where id = $1").bind(id).bind(hash).execute(&mut *tx).await?;
+    sqlx::query("update users set password_hash = $2 where id = $1")
+        .bind(id)
+        .bind(hash)
+        .execute(&mut *tx)
+        .await?;
     // a lost passkey must not outlive the recovery (docs/DEPLOY.md): the account comes back with its new password only
-    let passkeys = sqlx::query("delete from user_passkeys where user_id = $1").bind(id).execute(&mut *tx).await?.rows_affected();
-    let sessions = sqlx::query("delete from sessions where user_id = $1").bind(id).execute(&mut *tx).await?.rows_affected();
+    let passkeys = sqlx::query("delete from user_passkeys where user_id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    let sessions = sqlx::query("delete from sessions where user_id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
     tx.commit().await?;
     s.throttle.clear(&username.to_lowercase());
     println!("admin {who} reset the password of {username}");
@@ -74,6 +97,9 @@ mod tests {
         let b = super::random_password().unwrap();
         assert_eq!(a.chars().count(), 16);
         assert_ne!(a, b);
-        assert!(a.chars().all(|c| c.is_ascii_alphanumeric() && !"0O1lI".contains(c)));
+        assert!(
+            a.chars()
+                .all(|c| c.is_ascii_alphanumeric() && !"0O1lI".contains(c))
+        );
     }
 }

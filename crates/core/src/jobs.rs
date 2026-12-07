@@ -14,7 +14,15 @@ pub enum JobKind {
 }
 
 impl JobKind {
-    pub const ALL: [JobKind; 7] = [Self::Incremental, Self::Details, Self::Refresh, Self::Sweep, Self::Enrich, Self::Embed, Self::Localize];
+    pub const ALL: [JobKind; 7] = [
+        Self::Incremental,
+        Self::Details,
+        Self::Refresh,
+        Self::Sweep,
+        Self::Enrich,
+        Self::Embed,
+        Self::Localize,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -77,7 +85,10 @@ pub const PARAMS: &[(JobKind, &str, Bound)] = &[
 ];
 
 fn bound(kind: JobKind, key: &str) -> Option<Bound> {
-    PARAMS.iter().find(|(k, name, _)| *k == kind && *name == key).map(|p| p.2)
+    PARAMS
+        .iter()
+        .find(|(k, name, _)| *k == kind && *name == key)
+        .map(|p| p.2)
 }
 
 /// The check of a job's options as a request gives them (the console, `worker once`): `null` or an object holding only
@@ -91,8 +102,12 @@ pub fn check_params(kind: JobKind, params: &serde_json::Value) -> Result<(), Str
     for (key, value) in options {
         match bound(kind, key) {
             None => return Err(format!("unknown option for {}", kind.as_str())),
-            Some(Bound::Flag) if !value.is_boolean() => return Err(format!("{key} must be true or false")),
-            Some(Bound::Int { min, max, .. }) if !value.as_i64().is_some_and(|v| (min..=max).contains(&v)) => {
+            Some(Bound::Flag) if !value.is_boolean() => {
+                return Err(format!("{key} must be true or false"));
+            }
+            Some(Bound::Int { min, max, .. })
+                if !value.as_i64().is_some_and(|v| (min..=max).contains(&v)) =>
+            {
                 return Err(format!("{key} must be a whole number from {min} to {max}"));
             }
             Some(_) => {}
@@ -106,9 +121,14 @@ pub fn check_params(kind: JobKind, params: &serde_json::Value) -> Result<(), Str
 /// value, and the nearest bound for one outside the bounds. Panics on a key the kind does not list, which is a mistake
 /// in the job's code.
 pub fn int_param(kind: JobKind, params: &serde_json::Value, key: &str) -> i64 {
-    let Some(Bound::Int { min, max, default }) = bound(kind, key) else { panic!("{key} is not a number option of {}", kind.as_str()) };
+    let Some(Bound::Int { min, max, default }) = bound(kind, key) else {
+        panic!("{key} is not a number option of {}", kind.as_str())
+    };
     // a whole number past i64 is past every bound
-    match params.get(key).and_then(|v| v.as_i64().or_else(|| v.as_u64().map(|_| i64::MAX))) {
+    match params
+        .get(key)
+        .and_then(|v| v.as_i64().or_else(|| v.as_u64().map(|_| i64::MAX)))
+    {
         Some(v) => v.clamp(min, max),
         None => default,
     }
@@ -116,8 +136,16 @@ pub fn int_param(kind: JobKind, params: &serde_json::Value, key: &str) -> i64 {
 
 /// A flag option as a job runs with it: false unless it is stored as `true`. Panics on a key the kind does not list.
 pub fn flag_param(kind: JobKind, params: &serde_json::Value, key: &str) -> bool {
-    assert_eq!(bound(kind, key), Some(Bound::Flag), "{key} is not a flag of {}", kind.as_str());
-    params.get(key).and_then(serde_json::Value::as_bool).unwrap_or(false)
+    assert_eq!(
+        bound(kind, key),
+        Some(Bound::Flag),
+        "{key} is not a flag of {}",
+        kind.as_str()
+    );
+    params
+        .get(key)
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -136,7 +164,10 @@ mod tests {
     fn all_lists_every_variant() {
         // `as_str` is an exhaustive match, so it has one arm per variant; ALL must be as long
         let source = include_str!("jobs.rs");
-        let arms = source.lines().filter(|l| l.trim_start().starts_with("Self::") && l.contains("=> \"")).count();
+        let arms = source
+            .lines()
+            .filter(|l| l.trim_start().starts_with("Self::") && l.contains("=> \""))
+            .count();
         assert_eq!(JobKind::ALL.len(), arms);
     }
 
@@ -152,11 +183,30 @@ mod tests {
     fn kinds_match_the_newest_database_constraint() {
         // migrations already applied are never edited: the newest one that redefines the constraint lists every kind
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/migrations");
-        let mut files: Vec<_> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+        let mut files: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
         files.sort();
-        let sql = files.iter().rev().map(|f| std::fs::read_to_string(f).unwrap()).find(|s| s.contains("add constraint jobs_kind_check")).unwrap();
-        let line = sql.lines().find(|l| l.contains("add constraint jobs_kind_check")).unwrap();
-        let db = line.split('\x27').skip(1).step_by(2).map(str::to_owned).collect();
-        assert_eq!(sorted(JobKind::ALL.iter().map(|k| k.as_str().to_owned()).collect()), sorted(db));
+        let sql = files
+            .iter()
+            .rev()
+            .map(|f| std::fs::read_to_string(f).unwrap())
+            .find(|s| s.contains("add constraint jobs_kind_check"))
+            .unwrap();
+        let line = sql
+            .lines()
+            .find(|l| l.contains("add constraint jobs_kind_check"))
+            .unwrap();
+        let db = line
+            .split('\x27')
+            .skip(1)
+            .step_by(2)
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(
+            sorted(JobKind::ALL.iter().map(|k| k.as_str().to_owned()).collect()),
+            sorted(db)
+        );
     }
 }

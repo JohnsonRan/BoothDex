@@ -12,7 +12,12 @@ use crate::search_request::{Sort, Support, View};
 
 fn ids(page: &Answer) -> Vec<i64> {
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
-    page.body["items"].as_array().unwrap().iter().map(|i| i["id"].as_i64().unwrap()).collect()
+    page.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["id"].as_i64().unwrap())
+        .collect()
 }
 
 /// Item 1 has both test tags, item 2 one of them: "any" finds both, "every" item 1 only.
@@ -26,10 +31,18 @@ async fn several_tags_keep_items_with_every_one(pool: PgPool) {
     crate::search_tests::multi_thread(async move {
         let site = site_with(&pool, TAGS).await;
         assert_eq!(ids(&site.get("/items?tag=zz-ears&tag=zz-tail").await), [1]);
-        assert_eq!(ids(&site.get("/items?booth_tag=zz-ears&booth_tag=zz-tail").await), [1]);
+        assert_eq!(
+            ids(&site.get("/items?booth_tag=zz-ears&booth_tag=zz-tail").await),
+            [1]
+        );
         assert_eq!(ids(&site.get("/items?tag=zz-ears").await), [1, 2]);
         // an exclusion leaves out items with any of its tags
-        assert_eq!(ids(&site.get("/items?exclude_booth_tag=zz-tail&exclude_booth_tag=nothing").await), [2, 3]);
+        assert_eq!(
+            ids(&site
+                .get("/items?exclude_booth_tag=zz-tail&exclude_booth_tag=nothing")
+                .await),
+            [2, 3]
+        );
     })
     .await;
 }
@@ -82,10 +95,22 @@ fn a_personal_view_keeps_the_avatar_body_filter() {
     let query = Query::parse("kind=avatar&avatar_support=all");
     for over in [Over::Favourites, Over::Recommendations] {
         let r = request(&query, over);
-        assert!(matches!((r.view, r.bodies), (View::Favourites | View::ForYou, Some(Support::All))));
+        assert!(matches!(
+            (r.view, r.bodies),
+            (View::Favourites | View::ForYou, Some(Support::All))
+        ));
     }
     let r = request(&query, Over::Catalogue);
-    assert!(matches!((r.view, r.bodies), (View::Avatars(Support::All), None)));
-    assert!(matches!(request(&Query::parse(""), Over::Recommendations).sort, Sort::Relevant));
-    assert!(matches!(request(&Query::parse("sort=newest"), Over::Favourites).sort, Sort::Newest));
+    assert!(matches!(
+        (r.view, r.bodies),
+        (View::Avatars(Support::All), None)
+    ));
+    assert!(matches!(
+        request(&Query::parse(""), Over::Recommendations).sort,
+        Sort::Relevant
+    ));
+    assert!(matches!(
+        request(&Query::parse("sort=newest"), Over::Favourites).sort,
+        Sort::Newest
+    ));
 }

@@ -46,8 +46,18 @@ pub(super) async fn retrieve_neighbours(
 
     let mut tasks = Vec::with_capacity(clusters.len() + MAX_SCOPED_CLUSTERS);
     for (k, c) in clusters.iter().enumerate() {
-        let (ef, limit) = if k == 0 { (PRIMARY_EF_SEARCH, PRIMARY_LIMIT) } else { (SECONDARY_EF_SEARCH, SECONDARY_LIMIT) };
-        tasks.push(QuerySpec { cluster_idx: k, center: c.center.clone(), ef, limit, avatars: None });
+        let (ef, limit) = if k == 0 {
+            (PRIMARY_EF_SEARCH, PRIMARY_LIMIT)
+        } else {
+            (SECONDARY_EF_SEARCH, SECONDARY_LIMIT)
+        };
+        tasks.push(QuerySpec {
+            cluster_idx: k,
+            center: c.center.clone(),
+            ef,
+            limit,
+            avatars: None,
+        });
     }
     let mut scoped_added = 0usize;
     for (k, avatars) in cluster_avatars.iter().enumerate() {
@@ -55,7 +65,11 @@ pub(super) async fn retrieve_neighbours(
             break;
         }
         // Only run DB avatar-scoped HNSW for large avatars; Postgres otherwise abandons HNSW for a slow table sort.
-        let popular: Vec<String> = avatars.iter().filter(|slug| catalog.avatars.len(slug) >= MIN_SCOPED_AVATAR_ITEMS).cloned().collect();
+        let popular: Vec<String> = avatars
+            .iter()
+            .filter(|slug| catalog.avatars.len(slug) >= MIN_SCOPED_AVATAR_ITEMS)
+            .cloned()
+            .collect();
         if !popular.is_empty() {
             tasks.push(QuerySpec {
                 cluster_idx: k,
@@ -71,7 +85,9 @@ pub(super) async fn retrieve_neighbours(
     let extra_wanted = tasks.len().saturating_sub(1).min(MAX_PARALLEL_WORKERS - 1);
     let mut permits = Vec::with_capacity(extra_wanted);
     for _ in 0..extra_wanted {
-        let Ok(p) = fanout.clone().try_acquire_owned() else { break };
+        let Ok(p) = fanout.clone().try_acquire_owned() else {
+            break;
+        };
         permits.push(p);
     }
     let worker_count = 1 + permits.len();
@@ -86,7 +102,8 @@ pub(super) async fn retrieve_neighbours(
         set.spawn(run_worker(pool, bucket));
     }
 
-    let mut per_cluster: Vec<FxHashMap<u32, f32>> = (0..clusters.len()).map(|_| FxHashMap::default()).collect();
+    let mut per_cluster: Vec<FxHashMap<u32, f32>> =
+        (0..clusters.len()).map(|_| FxHashMap::default()).collect();
     while let Some(res) = set.join_next().await {
         for (k, rows) in res?? {
             collect_allowed(catalog, allowed, rows, &mut per_cluster[k]);
@@ -106,7 +123,9 @@ pub(super) async fn retrieve_neighbours(
 
 async fn run_worker(pool: PgPool, tasks: Vec<QuerySpec>) -> Result<Vec<(usize, Vec<(i64, f64)>)>> {
     let mut tx = pool.begin().await?;
-    sqlx::query("set transaction read only").execute(&mut *tx).await?;
+    sqlx::query("set transaction read only")
+        .execute(&mut *tx)
+        .await?;
     let mut cur_ef = 0i32;
     let mut cur_relaxed = false;
     let mut out = Vec::with_capacity(tasks.len());
@@ -122,7 +141,9 @@ async fn run_worker(pool: PgPool, tasks: Vec<QuerySpec>) -> Result<Vec<(usize, V
             cur_ef = task.ef;
         }
         if task.avatars.is_some() && !cur_relaxed {
-            sqlx::query("set local hnsw.iterative_scan = relaxed_order").execute(&mut *tx).await?;
+            sqlx::query("set local hnsw.iterative_scan = relaxed_order")
+                .execute(&mut *tx)
+                .await?;
             cur_relaxed = true;
         }
         let rows: Vec<(i64, f64)> = match &task.avatars {
@@ -158,7 +179,12 @@ async fn run_worker(pool: PgPool, tasks: Vec<QuerySpec>) -> Result<Vec<(usize, V
     Ok(out)
 }
 
-fn collect_allowed(catalog: &Catalog, allowed: &RoaringBitmap, rows: Vec<(i64, f64)>, out: &mut FxHashMap<u32, f32>) {
+fn collect_allowed(
+    catalog: &Catalog,
+    allowed: &RoaringBitmap,
+    rows: Vec<(i64, f64)>,
+    out: &mut FxHashMap<u32, f32>,
+) {
     for (id, sim) in rows {
         let sim = sim as f32;
         if !sim.is_finite() {
@@ -167,7 +193,9 @@ fn collect_allowed(catalog: &Catalog, allowed: &RoaringBitmap, rows: Vec<(i64, f
         if let Some(doc) = catalog.doc(id)
             && allowed.contains(doc)
         {
-            out.entry(doc).and_modify(|s| *s = s.max(sim)).or_insert(sim);
+            out.entry(doc)
+                .and_modify(|s| *s = s.max(sim))
+                .or_insert(sim);
         }
     }
 }

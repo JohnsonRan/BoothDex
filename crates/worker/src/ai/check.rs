@@ -12,7 +12,11 @@ pub const TAG_LANGUAGES: [&str; 4] = ["en", "ja", "ko", "zh"];
 /// A script by its name, and whether a character is written in it.
 type Script = (&'static str, fn(char) -> bool);
 
-const SCRIPTS: [Script; 3] = [("Han characters", is_han), ("kana", is_kana), ("Hangul", is_hangul)];
+const SCRIPTS: [Script; 3] = [
+    ("Han characters", is_han),
+    ("kana", is_kana),
+    ("Hangul", is_hangul),
+];
 
 /// Which indices into `SCRIPTS` are foreign to `lang`.
 fn foreign_scripts(lang: &str) -> &'static [usize] {
@@ -28,7 +32,9 @@ fn foreign_scripts(lang: &str) -> &'static [usize] {
 /// a model that loses its place in a batch files a tag's translation under another tag's id (Rira -> 花鸟风月巫女礼服 in
 /// the local backfill; owner ruling 29, 2026-11-21).
 pub fn answers_tag(answer: &Value, tag: &str) -> bool {
-    answer["tag"].as_str().is_some_and(|echo| crate::avatars::norm(echo.trim()) == crate::avatars::norm(tag.trim()))
+    answer["tag"]
+        .as_str()
+        .is_some_and(|echo| crate::avatars::norm(echo.trim()) == crate::avatars::norm(tag.trim()))
 }
 
 /// An avatar's names from the `avatars` table: Japanese (when known) and romaji (`name_en`).
@@ -41,9 +47,18 @@ impl AvatarName {
     /// The Japanese names of `avatars` that are not in Latin letters, NFKC and lowercase, longest first; names under two
     /// characters are left out, as the matcher leaves them out (avatars.rs).
     pub fn japanese_names<'a>(avatars: impl IntoIterator<Item = &'a AvatarName>) -> Vec<String> {
-        let mut names: Vec<String> =
-            avatars.into_iter().filter_map(|a| a.ja.as_deref()).map(crate::avatars::norm).filter(|n| !n.is_ascii() && n.chars().count() >= 2).collect();
-        names.sort_by(|a, b| b.chars().count().cmp(&a.chars().count()).then_with(|| a.cmp(b)));
+        let mut names: Vec<String> = avatars
+            .into_iter()
+            .filter_map(|a| a.ja.as_deref())
+            .map(crate::avatars::norm)
+            .filter(|n| !n.is_ascii() && n.chars().count() >= 2)
+            .collect();
+        names.sort_by(|a, b| {
+            b.chars()
+                .count()
+                .cmp(&a.chars().count())
+                .then_with(|| a.cmp(b))
+        });
         names.dedup();
         names
     }
@@ -88,26 +103,49 @@ impl HeldName {
 /// (nor, over 20 characters, a part of one) unless it is the tag itself, and keeps every avatar name the tag holds
 /// (English in Latin letters, the romaji). `japanese`: every avatar's Japanese name (`AvatarName::japanese_names`),
 /// which a Japanese, Korean or Chinese value may hold in any script.
-pub fn tag_values(answer: &Value, tag: &str, titles: &[String], names: &[HeldName], japanese: &[String]) -> [std::result::Result<String, String>; 4] {
+pub fn tag_values(
+    answer: &Value,
+    tag: &str,
+    titles: &[String],
+    names: &[HeldName],
+    japanese: &[String],
+) -> [std::result::Result<String, String>; 4] {
     std::array::from_fn(|k| {
         let lang = TAG_LANGUAGES[k];
         let english = lang == "en";
-        let v = answer[lang].as_str().map(str::trim).filter(|v| !v.is_empty()).ok_or("no value")?;
+        let v = answer[lang]
+            .as_str()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .ok_or("no value")?;
         // a control character (a line break, or a NUL, which PostgreSQL text refuses) is no part of a keyword
         if v.chars().count() > 60 || v.chars().any(char::is_control) {
             return Err("not one line of at most 60 characters without control characters".into());
         }
         // English never keeps Han, kana or Hangul from the source tag: avatar names stay in romaji (owner ruling 13)
-        let unnamed = if english { v.to_owned() } else { without_names(v, japanese) };
-        if foreign_scripts(lang).iter().any(|&s| unnamed.chars().any(SCRIPTS[s].1) && (english || !tag.chars().any(SCRIPTS[s].1))) {
+        let unnamed = if english {
+            v.to_owned()
+        } else {
+            without_names(v, japanese)
+        };
+        if foreign_scripts(lang).iter().any(|&s| {
+            unnamed.chars().any(SCRIPTS[s].1) && (english || !tag.chars().any(SCRIPTS[s].1))
+        }) {
             return Err("in a script foreign to its language".into());
         }
-        if v != tag.trim() && titles.iter().any(|t| t.trim() == v || (v.chars().count() > 20 && t.contains(v))) {
+        if v != tag.trim()
+            && titles
+                .iter()
+                .any(|t| t.trim() == v || (v.chars().count() > 20 && t.contains(v)))
+        {
             return Err("copies an example title".into());
         }
         let folded = crate::avatars::norm(v);
         if let Some(lost) = names.iter().find(|n| n.dropped_from(&folded, english)) {
-            return Err(format!("drops the avatar name {}", lost.kept_in(english)[0]));
+            return Err(format!(
+                "drops the avatar name {}",
+                lost.kept_in(english)[0]
+            ));
         }
         Ok(v.to_owned())
     })
@@ -139,15 +177,29 @@ impl TitleCheck<'_> {
         let folded = crate::avatars::norm(title);
         let english = lang == "en";
         if let Some(lost) = self.names.iter().find(|n| n.dropped_from(&folded, english)) {
-            return Some(format!("drops the avatar name {}", lost.kept_in(english)[0]));
+            return Some(format!(
+                "drops the avatar name {}",
+                lost.kept_in(english)[0]
+            ));
         }
         let mut allowed = numbers_of_original(self.original);
         // an avatar's romaji or alternate name may contain digits the original spelled in kana (e.g. さん↑ぷらす→うの↑ / 3+1)
-        allowed.extend(self.names.iter().flat_map(|n| &n.forms).flat_map(|f| numbers(f)));
+        allowed.extend(
+            self.names
+                .iter()
+                .flat_map(|n| &n.forms)
+                .flat_map(|f| numbers(f)),
+        );
         if let Some(n) = numbers(title).into_iter().find(|n| !allowed.contains(n)) {
-            return Some(format!("has the number {n}, which the original title lacks"));
+            return Some(format!(
+                "has the number {n}, which the original title lacks"
+            ));
         }
-        let unnamed = if english { folded } else { without_names(title, self.japanese) };
+        let unnamed = if english {
+            folded
+        } else {
+            without_names(title, self.japanese)
+        };
         foreign_scripts(lang)
             .iter()
             .map(|&s| SCRIPTS[s])
@@ -158,15 +210,27 @@ impl TitleCheck<'_> {
     /// The problems of the titles in `translations` (`Enrichment::translations`), as (language, why).
     pub fn problems(&self, translations: &Value) -> Vec<(&'static str, String)> {
         let own = translations["original_language"].as_str();
-        TAG_LANGUAGES.iter().filter_map(|&lang| Some((lang, self.problem(lang, translations[lang]["title"].as_str()?, own)?))).collect()
+        TAG_LANGUAGES
+            .iter()
+            .filter_map(|&lang| {
+                Some((
+                    lang,
+                    self.problem(lang, translations[lang]["title"].as_str()?, own)?,
+                ))
+            })
+            .collect()
     }
 
     /// `e` without the titles that fail: each is replaced by the item's earlier title in that language (`existing`) when
     /// that one passes, else left out.
     pub fn keep_passing(&self, mut e: Enrichment, existing: &Value) -> Enrichment {
-        let own = e.translations["original_language"].as_str().map(str::to_owned);
+        let own = e.translations["original_language"]
+            .as_str()
+            .map(str::to_owned);
         for (lang, _) in self.problems(&e.translations) {
-            let earlier = existing[lang]["title"].as_str().filter(|t| self.problem(lang, t, own.as_deref()).is_none());
+            let earlier = existing[lang]["title"]
+                .as_str()
+                .filter(|t| self.problem(lang, t, own.as_deref()).is_none());
             match (earlier, e.translations.as_object_mut()) {
                 (Some(t), _) => e.translations[lang] = json!({ "title": t }),
                 (None, Some(map)) => {
@@ -181,7 +245,11 @@ impl TitleCheck<'_> {
 
 /// The correction a reply with title `problems` (`TitleCheck::problems`) gets.
 pub fn title_problems_message(problems: &[(&str, String)]) -> String {
-    problems.iter().map(|(lang, why)| format!("translations.{lang}.title {why}")).collect::<Vec<_>>().join("; ")
+    problems
+        .iter()
+        .map(|(lang, why)| format!("translations.{lang}.title {why}"))
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 /// The numbers `text` writes in digits, after NFKC (full-width, circled and mathematical digits are digits), without
@@ -194,7 +262,10 @@ fn numbers(text: &str) -> BTreeSet<String> {
     for (i, &c) in chars.iter().enumerate() {
         if c.is_ascii_digit() {
             digits.push(c);
-        } else if c == ',' && !digits.is_empty() && chars.get(i + 1).is_some_and(char::is_ascii_digit) {
+        } else if c == ','
+            && !digits.is_empty()
+            && chars.get(i + 1).is_some_and(char::is_ascii_digit)
+        {
             continue;
         } else if !digits.is_empty() {
             out.insert(number(&digits));
@@ -209,29 +280,58 @@ fn numbers(text: &str) -> BTreeSet<String> {
 
 fn number(digits: &str) -> String {
     let n = digits.trim_start_matches('0');
-    if n.is_empty() { "0".to_owned() } else { n.to_owned() }
+    if n.is_empty() {
+        "0".to_owned()
+    } else {
+        n.to_owned()
+    }
 }
 
 /// The numbers a title may write in digits: those of `original` in digits, and those it writes as a Chinese numeral
 /// from 〇 to 十 (三点セット is a 3-piece set).
 fn numbers_of_original(original: &str) -> BTreeSet<String> {
-    const NUMERALS: [(char, &str); 14] =
-        [('〇', "0"), ('零', "0"), ('一', "1"), ('二', "2"), ('两', "2"), ('兩', "2"), ('三', "3"), ('四', "4"), ('五', "5"), ('六', "6"), ('七', "7"), ('八', "8"), ('九', "9"), ('十', "10")];
+    const NUMERALS: [(char, &str); 14] = [
+        ('〇', "0"),
+        ('零', "0"),
+        ('一', "1"),
+        ('二', "2"),
+        ('两', "2"),
+        ('兩', "2"),
+        ('三', "3"),
+        ('四', "4"),
+        ('五', "5"),
+        ('六', "6"),
+        ('七', "7"),
+        ('八', "8"),
+        ('九', "9"),
+        ('十', "10"),
+    ];
     let mut out = numbers(original);
-    out.extend(NUMERALS.iter().filter(|(c, _)| original.contains(*c)).map(|(_, n)| n.to_string()));
+    out.extend(
+        NUMERALS
+            .iter()
+            .filter(|(c, _)| original.contains(*c))
+            .map(|(_, n)| n.to_string()),
+    );
     out
 }
 
 /// `text` (NFKC, lowercase) with each of the `japanese` avatar names blanked out: a name is never translated or
 /// transliterated, so it may stay in the script it is written in (owner ruling 13; the tag 신라 is the avatar 森羅).
 fn without_names(text: &str, japanese: &[String]) -> String {
-    japanese.iter().fold(crate::avatars::norm(text), |t, name| t.replace(name.as_str(), " "))
+    japanese.iter().fold(crate::avatars::norm(text), |t, name| {
+        t.replace(name.as_str(), " ")
+    })
 }
 
 /// Search-only keywords for a tag's Chinese value (owner ruling 20, 2026-11-21): tags use Unity's 纹理 for a texture,
 /// buyers and titles say 贴图, so a value with 纹理 is also found as the same words with 贴图.
 pub fn tag_keywords(zh: &str) -> Vec<String> {
-    if zh.contains("纹理") { vec![zh.replace("纹理", "贴图")] } else { Vec::new() }
+    if zh.contains("纹理") {
+        vec![zh.replace("纹理", "贴图")]
+    } else {
+        Vec::new()
+    }
 }
 
 fn is_han(c: char) -> bool {
@@ -250,5 +350,7 @@ fn is_hangul(c: char) -> bool {
 
 /// Whether a name is written in Latin letters, accents included (the romaji Alué, Kyalóng): no Han, kana or Hangul.
 pub fn latin_letters(name: &str) -> bool {
-    !name.chars().any(|c| is_han(c) || is_kana(c) || is_hangul(c))
+    !name
+        .chars()
+        .any(|c| is_han(c) || is_kana(c) || is_hangul(c))
 }

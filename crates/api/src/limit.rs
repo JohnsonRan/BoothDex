@@ -27,7 +27,10 @@ pub struct RateLimited {
 
 impl RateLimited {
     pub fn after(retry_after: u64) -> Self {
-        Self { retry_after, offer: None }
+        Self {
+            retry_after,
+            offer: None,
+        }
     }
 }
 
@@ -35,11 +38,20 @@ impl RateLimited {
 impl IntoResponse for RateLimited {
     fn into_response(self) -> Response {
         let body = match &self.offer {
-            Some(site_key) => json!({ "ok": false, "code": Refusal::VerificationOffered, "error": TOO_MANY, "site_key": site_key }),
+            Some(site_key) => {
+                json!({ "ok": false, "code": Refusal::VerificationOffered, "error": TOO_MANY, "site_key": site_key })
+            }
             None => json!({ "ok": false, "error": TOO_MANY }),
         };
-        let mut response = (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, self.retry_after.to_string())], Json(body)).into_response();
-        response.extensions_mut().insert(Problem::rate_limited(TOO_MANY, self.offer));
+        let mut response = (
+            StatusCode::TOO_MANY_REQUESTS,
+            [(header::RETRY_AFTER, self.retry_after.to_string())],
+            Json(body),
+        )
+            .into_response();
+        response
+            .extensions_mut()
+            .insert(Problem::rate_limited(TOO_MANY, self.offer));
         response
     }
 }
@@ -70,8 +82,13 @@ pub async fn warn_unforwarded(
     req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
-    if own_server(ip) && req.headers().contains_key("sec-fetch-site") && s.limits.unforwarded_log.take_global().is_ok() {
-        eprintln!("warn: a browser's request reached api with no visitor address ({ip}): set X-Forwarded-For in the front proxy (docs/DEPLOY.md); until then no visitor is rate-limited");
+    if own_server(ip)
+        && req.headers().contains_key("sec-fetch-site")
+        && s.limits.unforwarded_log.take_global().is_ok()
+    {
+        eprintln!(
+            "warn: a browser's request reached api with no visitor address ({ip}): set X-Forwarded-For in the front proxy (docs/DEPLOY.md); until then no visitor is rate-limited"
+        );
     }
     next.run(req).await
 }
@@ -100,7 +117,10 @@ pub enum Tier {
     Base,
     /// a visitor without a pass while the switch is on; a refusal offers the check `config` names. `session` is the
     /// request's session cookie while sign-in is Turnstile-checked too, read only when `strict` refuses
-    Strict { config: Arc<TurnstileConfig>, session: Option<crate::pass::Session> },
+    Strict {
+        config: Arc<TurnstileConfig>,
+        session: Option<crate::pass::Session>,
+    },
 }
 
 /// Two per-address buckets for one group of routes: `base` holds today's numbers and counts every request, so no
@@ -126,7 +146,10 @@ pub struct Tiered {
 impl Tiered {
     /// `(rate per second, burst)` of each bucket, keyed per address as `RateLimiter` keys (IPv6 by /64).
     pub fn new(strict: (f64, f64), base: (f64, f64)) -> Self {
-        Self { strict: RateLimiter::new(strict.0, strict.1, 8192), base: RateLimiter::new(base.0, base.1, 8192) }
+        Self {
+            strict: RateLimiter::new(strict.0, strict.1, 8192),
+            base: RateLimiter::new(base.0, base.1, 8192),
+        }
     }
 
     pub async fn check(&self, ip: IpAddr, tier: &Tier) -> Result<(), RateLimited> {
@@ -135,24 +158,44 @@ impl Tiered {
 
     /// `check` for a route whose requests without a pass also pay records from the shared bucket: `records` is that
     /// bucket and the request's count (`Limits::records`). A route that pays none passes `None`.
-    pub async fn check_records(&self, ip: IpAddr, tier: &Tier, records: Option<(&RateLimiter, usize)>) -> Result<(), RateLimited> {
+    pub async fn check_records(
+        &self,
+        ip: IpAddr,
+        tier: &Tier,
+        records: Option<(&RateLimiter, usize)>,
+    ) -> Result<(), RateLimited> {
         if own_server(ip) {
             return Ok(());
         }
-        let Tier::Strict { config, session } = tier else { return self.base.check(ip) };
+        let Tier::Strict { config, session } = tier else {
+            return self.base.check(ip);
+        };
         let mut draw = vec![(&self.strict, 1.0)];
         draw.extend(records.map(|(bucket, count)| (bucket, count as f64)));
         draw.push((&self.base, 1.0));
         let base = draw.len() - 1;
-        let Err(short) = take_all(ip, &draw) else { return Ok(()) };
+        let Err(short) = take_all(ip, &draw) else {
+            return Ok(());
+        };
         let retry_after = short.iter().map(|(_, wait)| *wait).max().unwrap_or(1);
         if short.iter().all(|(part, _)| *part == base) {
             return Err(RateLimited::after(retry_after));
         }
-        let offer = |after| RateLimited { retry_after: after, offer: config.site_key.clone() };
-        let Some(session) = session else { return Err(offer(retry_after)) };
-        self.base.take(ip).map_err(|base_after| offer(retry_after.max(base_after)))?;
-        if session.checked().await { Ok(()) } else { Err(offer(retry_after)) }
+        let offer = |after| RateLimited {
+            retry_after: after,
+            offer: config.site_key.clone(),
+        };
+        let Some(session) = session else {
+            return Err(offer(retry_after));
+        };
+        self.base
+            .take(ip)
+            .map_err(|base_after| offer(retry_after.max(base_after)))?;
+        if session.checked().await {
+            Ok(())
+        } else {
+            Err(offer(retry_after))
+        }
     }
 }
 

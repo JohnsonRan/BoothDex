@@ -1,10 +1,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use axum::Json;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::PgPool;
@@ -18,13 +18,18 @@ const MAX_VIEWS: i64 = 500;
 /// hold a few more, which `list_views` never returns.
 const TRIM_VIEWS_ONE_IN: u32 = 20;
 
-pub(crate) async fn list_views(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
+pub(crate) async fn list_views(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
     let u = require_user(&s, &headers).await?;
-    let ids: Vec<i64> = sqlx::query_scalar("select item_id from item_views where user_id = $1 order by viewed_at desc limit $2")
-        .bind(u.id)
-        .bind(MAX_VIEWS)
-        .fetch_all(&s.pool)
-        .await?;
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "select item_id from item_views where user_id = $1 order by viewed_at desc limit $2",
+    )
+    .bind(u.id)
+    .bind(MAX_VIEWS)
+    .fetch_all(&s.pool)
+    .await?;
     Ok(Json(json!({ "ids": ids })).into_response())
 }
 
@@ -58,10 +63,17 @@ fn dedupe_views(entries: Vec<ViewEntry>) -> (Vec<i64>, Vec<Option<f64>>) {
             deduped.push((entry.id, at));
         }
     }
-    deduped.into_iter().map(|(id, at)| (id, at.map(|ms| ms as f64 / 1000.0))).unzip()
+    deduped
+        .into_iter()
+        .map(|(id, at)| (id, at.map(|ms| ms as f64 / 1000.0)))
+        .unzip()
 }
 
-pub(crate) async fn record_views(s: &Arc<AppState>, headers: &HeaderMap, b: Views) -> Result<(), ApiError> {
+pub(crate) async fn record_views(
+    s: &Arc<AppState>,
+    headers: &HeaderMap,
+    b: Views,
+) -> Result<(), ApiError> {
     let u = require_user(s, headers).await?;
     let entries: Vec<ViewEntry> = b.views.into_iter().take(MAX_VIEWS as usize).collect();
     if entries.is_empty() {
@@ -110,7 +122,10 @@ async fn trim_views(pool: &PgPool, user_id: i64) -> Result<(), sqlx::Error> {
 
 pub(crate) async fn forget_views(s: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
     let u = require_user(s, headers).await?;
-    sqlx::query("delete from item_views where user_id = $1").bind(u.id).execute(&s.pool).await?;
+    sqlx::query("delete from item_views where user_id = $1")
+        .bind(u.id)
+        .execute(&s.pool)
+        .await?;
     s.recommendations.invalidate(u.id);
     Ok(())
 }
@@ -141,19 +156,46 @@ mod tests {
         let state = test_state(pool.clone());
         // newest first, item n viewed at n ms past a fixed time
         let add = |ids: Vec<i64>| {
-            let views = ids.into_iter().map(|id| ViewEntry { id, at: Some(1_700_000_000_000 + id) }).collect();
+            let views = ids
+                .into_iter()
+                .map(|id| ViewEntry {
+                    id,
+                    at: Some(1_700_000_000_000 + id),
+                })
+                .collect();
             add_views(State(state.clone()), headers(), Json(Views { views }))
         };
-        let count = || sqlx::query_scalar::<_, i64>("select count(*) from item_views where user_id = $1").bind(user).fetch_one(&pool);
+        let count = || {
+            sqlx::query_scalar::<_, i64>("select count(*) from item_views where user_id = $1")
+                .bind(user)
+                .fetch_one(&pool)
+        };
 
         add((1..=300).rev().collect()).await.ok().unwrap();
         add((301..=501).rev().collect()).await.ok().unwrap();
-        assert_eq!(count().await.unwrap(), 500, "an import trims to the newest MAX_VIEWS");
+        assert_eq!(
+            count().await.unwrap(),
+            500,
+            "an import trims to the newest MAX_VIEWS"
+        );
 
         // a single open is one upsert; the account may stay a row over until the next trim
-        add_views(State(state.clone()), headers(), Json(Views { views: vec![ViewEntry { id: 1, at: None }] })).await.ok().unwrap();
+        add_views(
+            State(state.clone()),
+            headers(),
+            Json(Views {
+                views: vec![ViewEntry { id: 1, at: None }],
+            }),
+        )
+        .await
+        .ok()
+        .unwrap();
         assert!((500..=501).contains(&count().await.unwrap()));
-        let listed = ids(list_views(State(state.clone()), headers()).await.ok().unwrap()).await;
+        let listed = ids(list_views(State(state.clone()), headers())
+            .await
+            .ok()
+            .unwrap())
+        .await;
         assert_eq!(listed.len(), 500);
         assert_eq!(listed[..2], [1, 501]);
     }
@@ -171,31 +213,54 @@ mod tests {
         .unwrap();
 
         // another device opens item 1 again, on its own connection; its write is not committed yet when the trim starts
-        let mut conn = <sqlx::PgConnection as sqlx::Connection>::connect_with(&pool.connect_options()).await.unwrap();
+        let mut conn =
+            <sqlx::PgConnection as sqlx::Connection>::connect_with(&pool.connect_options())
+                .await
+                .unwrap();
         let mut open = sqlx::Connection::begin(&mut conn).await.unwrap();
-        sqlx::query("update item_views set viewed_at = now() where user_id = $1 and item_id = 1").bind(user).execute(&mut *open).await.unwrap();
+        sqlx::query("update item_views set viewed_at = now() where user_id = $1 and item_id = 1")
+            .bind(user)
+            .execute(&mut *open)
+            .await
+            .unwrap();
         let trim = tokio::spawn({
             let pool = pool.clone();
             async move { trim_views(&pool, user).await }
         });
         // the trim waits for item 1's row
         for _ in 0..250 {
-            if sqlx::query_scalar("select exists (select 1 from pg_locks where not granted)").fetch_one(&mut *open).await.unwrap() {
+            if sqlx::query_scalar("select exists (select 1 from pg_locks where not granted)")
+                .fetch_one(&mut *open)
+                .await
+                .unwrap()
+            {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        assert!(!trim.is_finished(), "the trim must have waited for the open");
+        assert!(
+            !trim.is_finished(),
+            "the trim must have waited for the open"
+        );
         open.commit().await.unwrap();
         trim.await.unwrap().unwrap();
 
-        let newest: i64 = sqlx::query_scalar("select item_id from item_views where user_id = $1 order by viewed_at desc limit 1")
+        let newest: i64 = sqlx::query_scalar(
+            "select item_id from item_views where user_id = $1 order by viewed_at desc limit 1",
+        )
+        .bind(user)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(newest, 1, "the item just opened again must not be trimmed");
+        let count: i64 = sqlx::query_scalar("select count(*) from item_views where user_id = $1")
             .bind(user)
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert_eq!(newest, 1, "the item just opened again must not be trimmed");
-        let count: i64 = sqlx::query_scalar("select count(*) from item_views where user_id = $1").bind(user).fetch_one(&pool).await.unwrap();
-        assert_eq!(count, 501, "the cap is only ever exceeded until the next trim");
+        assert_eq!(
+            count, 501,
+            "the cap is only ever exceeded until the next trim"
+        );
     }
 }

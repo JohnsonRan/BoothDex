@@ -236,7 +236,7 @@ target/release/worker once incremental '{"max_pages": 3, "full": true}'
 テストと静的解析:
 
 ```sh
-PODMAN=podman cargo test --workspace -- --include-ignored && CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all -- --check && PODMAN=podman cargo test --workspace -- --include-ignored && CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets -- -D warnings
 # Docker で PostgreSQL を起動している場合は PODMAN=podman を省略してください。コンテナー名が boothdex-pg 以外のときは PG_CONTAINER=<名前> を指定します。
 python3 scripts/check-requirements.py && python3 scripts/test_check_requirements.py
 cd web && bun test && bunx next typegen && bunx tsc --noEmit && bunx biome check

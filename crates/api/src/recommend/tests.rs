@@ -53,14 +53,27 @@ fn weighting_time_decay_and_seed_dedup() {
     assert!(fav > recent_view && recent_view > old_view);
 
     let rows = vec![
-        (1, Some(now), true, Some(HalfVector::from_f32_slice(&unit(0)))),
+        (
+            1,
+            Some(now),
+            true,
+            Some(HalfVector::from_f32_slice(&unit(0))),
+        ),
         (1, Some(now), false, None),
         (2, Some(now), false, None),
         (3, Some(now - 30 * day), false, None),
-        (999, Some(now), true, Some(HalfVector::from_f32_slice(&unit(1)))),
+        (
+            999,
+            Some(now),
+            true,
+            Some(HalfVector::from_f32_slice(&unit(1))),
+        ),
     ];
     let (seeds, excluded, embedded) = build_seeds(&catalog, rows, now);
-    assert_eq!(seeds.iter().map(|s| s.item_id).collect::<Vec<_>>(), [1, 2, 3]);
+    assert_eq!(
+        seeds.iter().map(|s| s.item_id).collect::<Vec<_>>(),
+        [1, 2, 3]
+    );
     assert!((seeds[0].weight - (fav + 0.5 * recent_view)).abs() < 1e-4);
     assert_eq!(excluded.len(), 3);
     assert_eq!(embedded.len(), 1);
@@ -74,17 +87,37 @@ fn clustering_splits_orthogonal_interests_and_skips_degenerate_vectors() {
     assert!(!normalize(&mut [1.0; 10]));
 
     let single = [
-        EmbeddedSeed { doc: 0, weight: 3.0, vector: unit(0) },
-        EmbeddedSeed { doc: 1, weight: 1.0, vector: unit(0) },
+        EmbeddedSeed {
+            doc: 0,
+            weight: 3.0,
+            vector: unit(0),
+        },
+        EmbeddedSeed {
+            doc: 1,
+            weight: 1.0,
+            vector: unit(0),
+        },
     ];
     let one = build_clusters(&single);
     assert_eq!(one.len(), 1);
     assert!((one[0].share - 1.0).abs() < 1e-5);
 
     let multi = [
-        EmbeddedSeed { doc: 0, weight: 4.0, vector: unit(0) },
-        EmbeddedSeed { doc: 1, weight: 2.0, vector: unit(1) },
-        EmbeddedSeed { doc: 2, weight: 1.0, vector: unit(2) },
+        EmbeddedSeed {
+            doc: 0,
+            weight: 4.0,
+            vector: unit(0),
+        },
+        EmbeddedSeed {
+            doc: 1,
+            weight: 2.0,
+            vector: unit(1),
+        },
+        EmbeddedSeed {
+            doc: 2,
+            weight: 1.0,
+            vector: unit(2),
+        },
     ];
     let clusters = build_clusters(&multi);
     assert_eq!(clusters.len(), 3);
@@ -131,21 +164,52 @@ fn structured_fallback_ranks_matches_excludes_seen_and_respects_adult_and_bodies
 
     let catalog = Catalog::build(docs, now, None).unwrap();
     let d1 = catalog.doc(1).unwrap();
-    let seeds = vec![Seed { doc: d1, item_id: 1, weight: 3.0 }];
+    let seeds = vec![Seed {
+        doc: d1,
+        item_id: 1,
+        weight: 3.0,
+    }];
 
     let safe_allowed = catalog.allowed_adult(Adult::Safe, false) - catalog.docs_for(&[1]);
     let safe_rec = rank(&catalog, &seeds, &[], &[], &safe_allowed, now);
-    let r = catalog.search(&crate::search_request::request("view=recommendations&per_page=20"), now, Some(Scope::ForYou(&safe_rec)), None, None, false).unwrap();
+    let r = catalog
+        .search(
+            &crate::search_request::request("view=recommendations&per_page=20"),
+            now,
+            Some(Scope::ForYou(&safe_rec)),
+            None,
+            None,
+            false,
+        )
+        .unwrap();
     assert!(!r.ids.contains(&1) && !r.ids.contains(&5) && !r.ids.contains(&6));
     assert_eq!(r.ids[0], 2);
     assert!(r.ids.iter().position(|&id| id == 3) < r.ids.iter().position(|&id| id == 4));
 
     let adult_allowed = catalog.allowed_adult(Adult::Include, true) - catalog.docs_for(&[1]);
     let adult_rec = rank(&catalog, &seeds, &[], &[], &adult_allowed, now);
-    let r_all = catalog.search(&crate::search_request::request("view=recommendations&content_rating=all&per_page=20"), now, Some(Scope::ForYou(&adult_rec)), None, None, false).unwrap();
+    let r_all = catalog
+        .search(
+            &crate::search_request::request("view=recommendations&content_rating=all&per_page=20"),
+            now,
+            Some(Scope::ForYou(&adult_rec)),
+            None,
+            None,
+            false,
+        )
+        .unwrap();
     assert!(r_all.ids.contains(&5) && r_all.ids.contains(&6));
 
-    let no_scope = catalog.search(&crate::search_request::request("view=recommendations&per_page=20"), now, None, None, None, false).unwrap();
+    let no_scope = catalog
+        .search(
+            &crate::search_request::request("view=recommendations&per_page=20"),
+            now,
+            None,
+            None,
+            None,
+            false,
+        )
+        .unwrap();
     assert_eq!(no_scope.count, 0);
     assert!(no_scope.ids.is_empty());
 }
@@ -181,24 +245,67 @@ fn shop_diversity_and_cluster_balance_hold_and_small_catalogues_fill() {
 
     let catalog = Catalog::build(docs, now, None).unwrap();
     let seeds = vec![
-        Seed { doc: catalog.doc(1).unwrap(), item_id: 1, weight: 4.0 },
-        Seed { doc: catalog.doc(2).unwrap(), item_id: 2, weight: 2.0 },
+        Seed {
+            doc: catalog.doc(1).unwrap(),
+            item_id: 1,
+            weight: 4.0,
+        },
+        Seed {
+            doc: catalog.doc(2).unwrap(),
+            item_id: 2,
+            weight: 2.0,
+        },
     ];
     let allowed = catalog.allowed_adult(Adult::Safe, false) - catalog.docs_for(&[1, 2]);
-    let c0_hits: Vec<(u32, f32)> = (10..40).map(|id| (catalog.doc(id).unwrap(), 0.95 - (id - 10) as f32 * 0.002)).collect();
-    let c1_hits: Vec<(u32, f32)> = (55..70).map(|id| (catalog.doc(id).unwrap(), 0.90 - (id - 55) as f32 * 0.002)).collect();
+    let c0_hits: Vec<(u32, f32)> = (10..40)
+        .map(|id| (catalog.doc(id).unwrap(), 0.95 - (id - 10) as f32 * 0.002))
+        .collect();
+    let c1_hits: Vec<(u32, f32)> = (55..70)
+        .map(|id| (catalog.doc(id).unwrap(), 0.90 - (id - 55) as f32 * 0.002))
+        .collect();
 
-    let rec = rank(&catalog, &seeds, &[0.7, 0.3], &[c0_hits, c1_hits], &allowed, now);
-    let ordered = catalog.search(&crate::search_request::request("view=recommendations&per_page=100"), now, Some(Scope::ForYou(&rec)), None, None, false).unwrap().ids;
+    let rec = rank(
+        &catalog,
+        &seeds,
+        &[0.7, 0.3],
+        &[c0_hits, c1_hits],
+        &allowed,
+        now,
+    );
+    let ordered = catalog
+        .search(
+            &crate::search_request::request("view=recommendations&per_page=100"),
+            now,
+            Some(Scope::ForYou(&rec)),
+            None,
+            None,
+            false,
+        )
+        .unwrap()
+        .ids;
 
     // Small catalogue still keeps every eligible candidate when below MAX_POOL
     assert_eq!(ordered.len(), 60);
     // Top 30 caps mono-shop to <= 2
-    let mono_top30 = ordered.iter().take(30).filter(|&&id| (10..40).contains(&id)).count();
-    assert!(mono_top30 <= 2, "expected <= 2 from mono-shop in top 30, got {mono_top30}");
+    let mono_top30 = ordered
+        .iter()
+        .take(30)
+        .filter(|&&id| (10..40).contains(&id))
+        .count();
+    assert!(
+        mono_top30 <= 2,
+        "expected <= 2 from mono-shop in top 30, got {mono_top30}"
+    );
     // Secondary cluster (55..70) appears well inside top 20
-    let c2_top20 = ordered.iter().take(20).filter(|&&id| (55..70).contains(&id)).count();
-    assert!(c2_top20 >= 3, "expected secondary cluster representation in top 20, got {c2_top20}");
+    let c2_top20 = ordered
+        .iter()
+        .take(20)
+        .filter(|&&id| (55..70).contains(&id))
+        .count();
+    assert!(
+        c2_top20 >= 3,
+        "expected secondary cluster representation in top 20, got {c2_top20}"
+    );
 }
 
 /// The structured profile follows the history's main avatar, its subcategory and its specific tags, not tag volume
@@ -206,7 +313,12 @@ fn shop_diversity_and_cluster_balance_hold_and_small_catalogues_fill() {
 #[test]
 fn structured_score_follows_avatar_subcategory_and_specific_tags() {
     let now = 1_700_000_000i64;
-    let cats = |leaf: &str| vec![(leaf.to_owned(), true), (leaf.split_once("--").unwrap().0.to_owned(), true)];
+    let cats = |leaf: &str| {
+        vec![
+            (leaf.to_owned(), true),
+            (leaf.split_once("--").unwrap().0.to_owned(), true),
+        ]
+    };
     let item = |id: i64, avatars: &[&str], leaf: &str, tags: &[&str]| {
         let mut d = doc(id, &format!("shop-{id}"));
         d.avatars = avatars.iter().map(|&a| a.into()).collect();
@@ -220,12 +332,37 @@ fn structured_score_follows_avatar_subcategory_and_specific_tags() {
     stuffed.booth_tags.extend((0..20).map(|i| format!("x{i}")));
     // a Manuka dress history of multi-avatar items (1-3); Shinano fits one of them. Item 4 is item 3 as a hat.
     let mut docs = vec![
-        item(1, &["manuka", "shinano", "kikyo", "moe"], DRESS, &["マヌカ", "ニット"]),
-        item(2, &["manuka", "kikyo", "lime", "moe"], DRESS, &["マヌカ", "ニット"]),
-        item(3, &["manuka", "chiffon", "lime", "rurune"], DRESS, &["マヌカ", "ニット"]),
-        item(4, &["manuka", "chiffon", "lime", "rurune"], HATS, &["マヌカ", "ニット"]),
+        item(
+            1,
+            &["manuka", "shinano", "kikyo", "moe"],
+            DRESS,
+            &["マヌカ", "ニット"],
+        ),
+        item(
+            2,
+            &["manuka", "kikyo", "lime", "moe"],
+            DRESS,
+            &["マヌカ", "ニット"],
+        ),
+        item(
+            3,
+            &["manuka", "chiffon", "lime", "rurune"],
+            DRESS,
+            &["マヌカ", "ニット"],
+        ),
+        item(
+            4,
+            &["manuka", "chiffon", "lime", "rurune"],
+            HATS,
+            &["マヌカ", "ニット"],
+        ),
         item(10, &["manuka"], DRESS, &["ニット"]),
-        item(11, &["manuka"], "clothing--outfit-casual-wear-comfy", &["ニット"]),
+        item(
+            11,
+            &["manuka"],
+            "clothing--outfit-casual-wear-comfy",
+            &["ニット"],
+        ),
         item(12, &["manuka"], HATS, &["ニット"]),
         item(13, &["karin"], DRESS, &["ニット"]),
         stuffed,
@@ -239,23 +376,50 @@ fn structured_score_follows_avatar_subcategory_and_specific_tags() {
     catalog.profile.mark_parent_cats(|c| !c.contains("--"));
 
     let history = |ids: [i64; 3]| {
-        let seeds: Vec<Seed> = ids.map(|id| Seed { doc: catalog.doc(id).unwrap(), item_id: id, weight: 1.0 }).into();
+        let seeds: Vec<Seed> = ids
+            .map(|id| Seed {
+                doc: catalog.doc(id).unwrap(),
+                item_id: id,
+                weight: 1.0,
+            })
+            .into();
         super::candidates::UserProfile::build(&catalog, &seeds)
     };
     let profile = history([1, 2, 3]);
     let score = |id: i64| profile.struct_score(&catalog, catalog.doc(id).unwrap(), now);
 
     // the avatar every seed fits counts fully, although each seed lists four
-    assert!(score(10) - score(13) > 0.3, "fit {} misfit {}", score(10), score(13));
+    assert!(
+        score(10) - score(13) > 0.3,
+        "fit {} misfit {}",
+        score(10),
+        score(13)
+    );
     // a sibling subcategory is half a match, another parent category none
-    assert!(score(10) > score(11) && score(11) > score(12), "{} {} {}", score(10), score(11), score(12));
+    assert!(
+        score(10) > score(11) && score(11) > score(12),
+        "{} {} {}",
+        score(10),
+        score(11),
+        score(12)
+    );
     // the main subcategory of a broader history (a hat instead of a third dress) still matches fully
     let broad = history([1, 2, 4]).struct_score(&catalog, catalog.doc(10).unwrap(), now);
-    assert!((broad - score(10)).abs() < 1e-6, "broad {broad} narrow {}", score(10));
+    assert!(
+        (broad - score(10)).abs() < 1e-6,
+        "broad {broad} narrow {}",
+        score(10)
+    );
     // twenty extra tags do not match by volume
     assert!(score(10) > score(14), "{} {}", score(10), score(14));
     // a tag that restates the avatar adds nothing
     assert!(score(10) > score(15), "{} {}", score(10), score(15));
     // an item without an avatar fits any avatar: half a match for a history of avatar items
-    assert!(score(10) - score(16) > 0.1 && score(16) - score(13) > 0.1, "fit {} universal {} misfit {}", score(10), score(16), score(13));
+    assert!(
+        score(10) - score(16) > 0.1 && score(16) - score(13) > 0.1,
+        "fit {} universal {} misfit {}",
+        score(10),
+        score(16),
+        score(13)
+    );
 }

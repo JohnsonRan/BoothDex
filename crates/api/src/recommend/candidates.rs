@@ -60,7 +60,11 @@ impl UserProfile {
                 }
             }
 
-            let (parents, leaves): (Vec<u32>, Vec<u32>) = catalog.profile.cats_of(s.doc).iter().partition(|&&c| catalog.profile.is_parent_cat(c));
+            let (parents, leaves): (Vec<u32>, Vec<u32>) = catalog
+                .profile
+                .cats_of(s.doc)
+                .iter()
+                .partition(|&&c| catalog.profile.is_parent_cat(c));
             for (cats, raw) in [(&leaves, &mut raw_leaf), (&parents, &mut raw_parent)] {
                 for &c in cats {
                     *raw.entry(c).or_default() += s.weight / cats.len() as f32;
@@ -76,10 +80,17 @@ impl UserProfile {
         }
 
         let avatar_focus = (avatar_seed_w / total_w).clamp(0.0, 1.0);
-        let shop_aff = raw_shop.into_iter().map(|(k, w)| (k, (w / total_w).sqrt().clamp(0.0, 1.0))).collect();
+        let shop_aff = raw_shop
+            .into_iter()
+            .map(|(k, w)| (k, (w / total_w).sqrt().clamp(0.0, 1.0)))
+            .collect();
 
-        let smart_tag_aff = idf_normalize(raw_smart, listed, |id| catalog.smart_tags.len(catalog.profile.smart_tag_name(id)) as f32);
-        let booth_tag_aff = idf_normalize(raw_booth, listed, |id| catalog.booth_tags.len(catalog.profile.booth_tag_name(id)) as f32);
+        let smart_tag_aff = idf_normalize(raw_smart, listed, |id| {
+            catalog.smart_tags.len(catalog.profile.smart_tag_name(id)) as f32
+        });
+        let booth_tag_aff = idf_normalize(raw_booth, listed, |id| {
+            catalog.booth_tags.len(catalog.profile.booth_tag_name(id)) as f32
+        });
 
         Self {
             avatar_aff: scale_to_max(raw_avatar),
@@ -99,42 +110,73 @@ impl UserProfile {
             // history without them; categories and the exploration share decide how often it shows
             1.0 - 0.5 * self.avatar_focus
         } else {
-            avs.iter().filter_map(|a| self.avatar_aff.get(a)).copied().fold(0.0f32, f32::max)
+            avs.iter()
+                .filter_map(|a| self.avatar_aff.get(a))
+                .copied()
+                .fold(0.0f32, f32::max)
         };
 
         let smart = catalog.profile.smart_tags_of(doc);
         let booth = catalog.profile.booth_tags_of(doc);
-        let matched: f32 = smart.iter().filter_map(|t| self.smart_tag_aff.get(t)).chain(booth.iter().filter_map(|t| self.booth_tag_aff.get(t))).sum();
-        let tag_score = (matched / ((smart.len() + booth.len()).max(TAG_NORM_FLOOR) as f32).sqrt()).min(1.0);
+        let matched: f32 = smart
+            .iter()
+            .filter_map(|t| self.smart_tag_aff.get(t))
+            .chain(booth.iter().filter_map(|t| self.booth_tag_aff.get(t)))
+            .sum();
+        let tag_score =
+            (matched / ((smart.len() + booth.len()).max(TAG_NORM_FLOOR) as f32).sqrt()).min(1.0);
 
         let cat_score = catalog
             .profile
             .cats_of(doc)
             .iter()
-            .map(|c| self.leaf_cat_aff.get(c).copied().unwrap_or(0.0).max(PARENT_CAT_SHARE * self.parent_cat_aff.get(c).copied().unwrap_or(0.0)))
+            .map(|c| {
+                self.leaf_cat_aff
+                    .get(c)
+                    .copied()
+                    .unwrap_or(0.0)
+                    .max(PARENT_CAT_SHARE * self.parent_cat_aff.get(c).copied().unwrap_or(0.0))
+            })
             .fold(0.0f32, f32::max);
-        let shop_score = self.shop_aff.get(&catalog.shop_of(doc)).copied().unwrap_or(0.0);
+        let shop_score = self
+            .shop_aff
+            .get(&catalog.shop_of(doc))
+            .copied()
+            .unwrap_or(0.0);
 
         let likes_norm = ((1.0 + catalog.likes(doc).max(0) as f32).ln() / 9.0).clamp(0.0, 1.0);
         let age_days = ((now - catalog.published(doc)).max(0) as f32) / 86_400.0;
         let recency = 0.5_f32.powf(age_days / 180.0);
         let quality_score = 0.5 * likes_norm + 0.5 * recency;
 
-        0.35 * avatar_score + 0.30 * tag_score + 0.15 * cat_score + 0.12 * shop_score + 0.08 * quality_score
+        0.35 * avatar_score
+            + 0.30 * tag_score
+            + 0.15 * cat_score
+            + 0.12 * shop_score
+            + 0.08 * quality_score
     }
 
     /// Whether `doc` lies outside the subcategories the history knows (an item without a category does too).
     pub(super) fn explores(&self, catalog: &Catalog, doc: u32) -> bool {
-        !catalog.profile.cats_of(doc).iter().any(|c| self.leaf_cat_aff.get(c).is_some_and(|&a| a >= KNOWN_LEAF_SHARE))
+        !catalog.profile.cats_of(doc).iter().any(|c| {
+            self.leaf_cat_aff
+                .get(c)
+                .is_some_and(|&a| a >= KNOWN_LEAF_SHARE)
+        })
     }
 }
 
-fn idf_normalize(raw: FxHashMap<u32, f32>, listed: f32, df_of: impl Fn(u32) -> f32) -> FxHashMap<u32, f32> {
+fn idf_normalize(
+    raw: FxHashMap<u32, f32>,
+    listed: f32,
+    df_of: impl Fn(u32) -> f32,
+) -> FxHashMap<u32, f32> {
     scale_to_max(
         raw.into_iter()
             .filter_map(|(id, w)| {
                 let df = df_of(id);
-                (df > 0.0 && df <= BROAD_TAG_SHARE * listed).then(|| (id, w * (1.0 + listed / (10.0 + df)).ln()))
+                (df > 0.0 && df <= BROAD_TAG_SHARE * listed)
+                    .then(|| (id, w * (1.0 + listed / (10.0 + df)).ln()))
             })
             .collect(),
     )
@@ -167,7 +209,20 @@ pub(super) fn cluster_top_avatars(catalog: &Catalog, cluster_docs: &[(u32, f32)]
     if avatar_seed_w <= 0.0 {
         return Vec::new();
     }
-    let mut kept: Vec<(u32, f32)> = counts.into_iter().filter(|&(_, w)| w / avatar_seed_w >= MIN_AVATAR_SHARE).collect();
-    kept.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then_with(|| catalog.profile.avatar_name(a.0).cmp(catalog.profile.avatar_name(b.0))));
-    kept.into_iter().take(MAX_CLUSTER_AVATARS).map(|(a, _)| catalog.profile.avatar_name(a).to_owned()).collect()
+    let mut kept: Vec<(u32, f32)> = counts
+        .into_iter()
+        .filter(|&(_, w)| w / avatar_seed_w >= MIN_AVATAR_SHARE)
+        .collect();
+    kept.sort_unstable_by(|a, b| {
+        b.1.total_cmp(&a.1).then_with(|| {
+            catalog
+                .profile
+                .avatar_name(a.0)
+                .cmp(catalog.profile.avatar_name(b.0))
+        })
+    });
+    kept.into_iter()
+        .take(MAX_CLUSTER_AVATARS)
+        .map(|(a, _)| catalog.profile.avatar_name(a).to_owned())
+        .collect()
 }

@@ -38,7 +38,14 @@ pub(super) fn rank(
     }
     let profile = UserProfile::build(catalog, seeds);
     let recalled = profile.recall(catalog, allowed, now);
-    rank_with_profile(catalog, &profile, &recalled, cluster_shares, vector_hits, now)
+    rank_with_profile(
+        catalog,
+        &profile,
+        &recalled,
+        cluster_shares,
+        vector_hits,
+        now,
+    )
 }
 
 /// Fuses pre-recalled structured candidates with pgvector hits under `profile`.
@@ -79,7 +86,8 @@ pub(super) fn rank_with_profile(
         }
     }
 
-    let mut pool_docs: FxHashMap<u32, Option<(f32, usize)>> = best_vec.iter().map(|(&d, &v)| (d, Some(v))).collect();
+    let mut pool_docs: FxHashMap<u32, Option<(f32, usize)>> =
+        best_vec.iter().map(|(&d, &v)| (d, Some(v))).collect();
     for &d in recalled {
         pool_docs.entry(d).or_insert(None);
     }
@@ -94,7 +102,13 @@ pub(super) fn rank_with_profile(
                 (true, None) => (0.45 * struct_score, None),
                 (false, _) => (struct_score, None),
             };
-            Candidate { doc, shop: catalog.shop_of(doc), cluster, explore: profile.explores(catalog, doc), base_score }
+            Candidate {
+                doc,
+                shop: catalog.shop_of(doc),
+                cluster,
+                explore: profile.explores(catalog, doc),
+                base_score,
+            }
         })
         .collect();
     candidates.sort_unstable_by(|a, b| {
@@ -115,7 +129,11 @@ pub(super) fn rank_with_profile(
     let selected = rerank_diverse(&candidates, &targets);
     let total = selected.len();
     let docs: RoaringBitmap = selected.iter().copied().collect();
-    let scores = selected.into_iter().enumerate().map(|(i, doc)| (doc, (total - i) as f32)).collect();
+    let scores = selected
+        .into_iter()
+        .enumerate()
+        .map(|(i, doc)| (doc, (total - i) as f32))
+        .collect();
     Recommendations { docs, scores }
 }
 
@@ -129,7 +147,11 @@ fn rerank_diverse(candidates: &[Candidate], targets: &[f32]) -> Vec<u32> {
 
     let greedy_limit = candidates.len().min(100).min(MAX_POOL);
     for rank_idx in 0..greedy_limit {
-        let cap = if rank_idx < 30 { SHOP_CAP_TOP30 } else { SHOP_CAP_TOP100 };
+        let cap = if rank_idx < 30 {
+            SHOP_CAP_TOP30
+        } else {
+            SHOP_CAP_TOP100
+        };
         let mut best: Option<(usize, f32)> = None;
         let mut scanned = [0usize; 2];
         for (i, c) in candidates.iter().enumerate() {
@@ -153,7 +175,11 @@ fn rerank_diverse(candidates: &[Candidate], targets: &[f32]) -> Vec<u32> {
                 let excess = (cluster_counts[k] as f32 - expected).max(0.0);
                 adj /= 1.0 + 0.5 * excess;
             }
-            let share = if c.explore { EXPLORE_SHARE } else { 1.0 - EXPLORE_SHARE };
+            let share = if c.explore {
+                EXPLORE_SHARE
+            } else {
+                1.0 - EXPLORE_SHARE
+            };
             let excess = (side_counts[side] as f32 - share * (rank_idx + 1) as f32).max(0.0);
             adj /= 1.0 + 0.5 * excess;
             if best.is_none_or(|(_, best_adj)| adj > best_adj) {

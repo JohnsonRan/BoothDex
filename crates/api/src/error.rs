@@ -98,17 +98,29 @@ impl Refusal {
         match self {
             Self::SignInRequired => (S::UNAUTHORIZED, "Sign in required"),
             Self::AdminsOnly => (S::FORBIDDEN, "Admins only"),
-            Self::CrossSiteRequest => (S::FORBIDDEN, "Requests from another site can't change anything."),
+            Self::CrossSiteRequest => (
+                S::FORBIDDEN,
+                "Requests from another site can't change anything.",
+            ),
             Self::BadCredentials => (S::UNAUTHORIZED, "Incorrect username or password."),
             Self::TooManyAttempts => (S::TOO_MANY_REQUESTS, "Too many attempts. Try again later."),
             Self::AccountDisabled => (S::FORBIDDEN, "This account is disabled."),
             Self::RegistrationClosed => (S::FORBIDDEN, "Registration is closed."),
             Self::DisplayNameRequired => (S::BAD_REQUEST, "Display name is required."),
-            Self::BadUsername => (S::BAD_REQUEST, "Username must be 3-24 letters, digits or underscores."),
+            Self::BadUsername => (
+                S::BAD_REQUEST,
+                "Username must be 3-24 letters, digits or underscores.",
+            ),
             Self::BadEmail => (S::BAD_REQUEST, "Invalid email."),
-            Self::PasswordTooShort => (S::BAD_REQUEST, "Your password must be at least 10 characters."),
+            Self::PasswordTooShort => (
+                S::BAD_REQUEST,
+                "Your password must be at least 10 characters.",
+            ),
             Self::NameTaken => (S::CONFLICT, "Username or email is already taken."),
-            Self::PasswordUnchanged => (S::BAD_REQUEST, "Your new password must be different from your current password."),
+            Self::PasswordUnchanged => (
+                S::BAD_REQUEST,
+                "Your new password must be different from your current password.",
+            ),
             Self::WrongCurrentPassword => (S::FORBIDDEN, "Current password is incorrect."),
             Self::WrongPassword => (S::FORBIDDEN, "Password is incorrect."),
             Self::AdminCannotDelete => (S::CONFLICT, "Admins can't delete their account."),
@@ -121,37 +133,71 @@ impl Refusal {
             Self::UnknownSavedSearch => (S::NOT_FOUND, "Unknown saved search."),
             Self::NoSuchUser => (S::NOT_FOUND, "No such user"),
             Self::AdminCannotBeDisabled => (S::CONFLICT, "Admins can't be disabled."),
-            Self::AdminCannotBeReset => (S::FORBIDDEN, "Only the first admin in ADMIN_USERNAMES can reset another admin's password."),
+            Self::AdminCannotBeReset => (
+                S::FORBIDDEN,
+                "Only the first admin in ADMIN_USERNAMES can reset another admin's password.",
+            ),
             Self::OwnPasswordInSettings => (S::FORBIDDEN, "Change your own password in Settings."),
             Self::NoSuchJob => (S::NOT_FOUND, "No such job"),
             Self::BadJob => (S::BAD_REQUEST, "Unknown kind or invalid params"),
-            Self::JobAlreadyActive => (S::CONFLICT, "A job of this kind is already queued or running"),
+            Self::JobAlreadyActive => (
+                S::CONFLICT,
+                "A job of this kind is already queued or running",
+            ),
             Self::JobNotActive => (S::CONFLICT, "Job is not queued or running"),
             Self::NoSuchSchedule => (S::NOT_FOUND, "No such schedule"),
-            Self::BadSchedule => (S::BAD_REQUEST, "Interval must be 5–10080 minutes; params must be an object"),
+            Self::BadSchedule => (
+                S::BAD_REQUEST,
+                "Interval must be 5–10080 minutes; params must be an object",
+            ),
             Self::BadAiSettings => (
                 S::BAD_REQUEST,
                 "Base URL must be http(s):// on a public address, without ?, # or credentials; model ≤ 100 chars; key ≤ 500 chars; reasoning effort: none, minimal, low, medium, high or xhigh",
             ),
-            Self::AiKeyRequired => (S::BAD_REQUEST, "Enter the API key again to change the base URL"),
-            Self::AiBaseUrlLocked => (S::CONFLICT, "The server environment sets AI_API_KEY; set AI_BASE_URL there to change the base URL"),
+            Self::AiKeyRequired => (
+                S::BAD_REQUEST,
+                "Enter the API key again to change the base URL",
+            ),
+            Self::AiBaseUrlLocked => (
+                S::CONFLICT,
+                "The server environment sets AI_API_KEY; set AI_BASE_URL there to change the base URL",
+            ),
             Self::AiNotConfigured => (S::BAD_REQUEST, "Set the base URL and API key first"),
             Self::ProviderFailed => (S::BAD_GATEWAY, "The AI provider failed."),
             Self::VerificationUnavailable => (S::SERVICE_UNAVAILABLE, "This form isn't open yet."),
             Self::VerificationFailed => (S::FORBIDDEN, "Verification failed. Try again."),
             Self::VerificationOffered => (S::TOO_MANY_REQUESTS, crate::limit::TOO_MANY),
-            Self::VerificationRequired => (S::FORBIDDEN, "Pass the verification with these keys first."),
-            Self::BadTurnstileSettings => (S::BAD_REQUEST, "Keys must be 1-200 printable ASCII characters."),
-            Self::BadGuestbookEntry => (S::BAD_REQUEST, "Nickname must be 1-24 characters and message 1-500 characters in at most 10 lines."),
+            Self::VerificationRequired => {
+                (S::FORBIDDEN, "Pass the verification with these keys first.")
+            }
+            Self::BadTurnstileSettings => (
+                S::BAD_REQUEST,
+                "Keys must be 1-200 printable ASCII characters.",
+            ),
+            Self::BadGuestbookEntry => (
+                S::BAD_REQUEST,
+                "Nickname must be 1-24 characters and message 1-500 characters in at most 10 lines.",
+            ),
             Self::NoSuchEntry => (S::NOT_FOUND, "No such message"),
-            Self::PasskeysUnavailable => (S::SERVICE_UNAVAILABLE, "Passkeys aren't available at this site address."),
-            Self::UnsupportedPasskeyAlgorithm => (S::BAD_REQUEST, "This passkey uses an algorithm BoothDex doesn't accept. Use a passkey with ML-DSA, ES384 or RS256."),
-            Self::PasskeyReauthRequired => (S::FORBIDDEN, "Confirm with one of your passkeys first."),
+            Self::PasskeysUnavailable => (
+                S::SERVICE_UNAVAILABLE,
+                "Passkeys aren't available at this site address.",
+            ),
+            Self::UnsupportedPasskeyAlgorithm => (
+                S::BAD_REQUEST,
+                "This passkey uses an algorithm BoothDex doesn't accept. Use a passkey with ML-DSA, ES384 or RS256.",
+            ),
+            Self::PasskeyReauthRequired => {
+                (S::FORBIDDEN, "Confirm with one of your passkeys first.")
+            }
             Self::ReauthRequired => (S::FORBIDDEN, "Confirm it's you first."),
             Self::PasskeyLimitReached => (S::CONFLICT, "Passkey limit reached."),
             Self::PasskeyExists => (S::CONFLICT, "This passkey is already registered."),
             Self::UnknownPasskey => (S::NOT_FOUND, "Unknown passkey."),
-            Self::BadPasskeyName => (S::BAD_REQUEST, "Name must be 1-64 characters and must not look like a password, key or card number."),
+            Self::BadPasskeyName => (
+                S::BAD_REQUEST,
+                "Name must be 1-64 characters and must not look like a password, key or card number.",
+            ),
             Self::NoPasskeys => (S::BAD_REQUEST, "This account has no passkeys."),
         }
     }
@@ -183,17 +229,29 @@ impl IntoResponse for ApiError {
         let (mut response, problem) = match self {
             Self::Refused(refusal, message) => {
                 let body = Json(json!({ "ok": false, "code": refusal, "error": message }));
-                ((refusal.parts().0, body).into_response(), Problem::refused(refusal, message))
+                (
+                    (refusal.parts().0, body).into_response(),
+                    Problem::refused(refusal, message),
+                )
             }
             Self::Limited(limited) => return limited.into_response(),
             Self::Locked(refusal, retry_after) => {
                 let mut response = Self::from(refusal).into_response();
-                response.headers_mut().insert(axum::http::header::RETRY_AFTER, retry_after.into());
+                response
+                    .headers_mut()
+                    .insert(axum::http::header::RETRY_AFTER, retry_after.into());
                 return response;
             }
             Self::Internal(cause) => {
                 eprintln!("error: {cause:#}");
-                ((StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "ok": false, "error": "internal error" }))).into_response(), Problem::internal())
+                (
+                    (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(json!({ "ok": false, "error": "internal error" })),
+                    )
+                        .into_response(),
+                    Problem::internal(),
+                )
             }
         };
         response.extensions_mut().insert(problem);

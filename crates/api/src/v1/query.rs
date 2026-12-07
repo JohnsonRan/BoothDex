@@ -63,7 +63,9 @@ impl Query {
         for (name, value) in form_urlencoded::parse(query.as_bytes()) {
             let value: String = value.trim().chars().take(MAX_VALUE_CHARS).collect();
             match names.iter_mut().find(|(n, _)| *n == name) {
-                Some((_, values)) if !value.is_empty() && kept(values).len() < cap(&name) => values.push(value),
+                Some((_, values)) if !value.is_empty() && kept(values).len() < cap(&name) => {
+                    values.push(value)
+                }
                 Some(_) => {}
                 None => names.push((name.into_owned(), vec![value])),
             }
@@ -75,7 +77,10 @@ impl Query {
     fn values(&self, name: &str) -> &[String] {
         #[cfg(test)]
         let _ = READ.try_with(|read| read.borrow_mut().insert(name.to_owned()));
-        self.0.iter().find(|(n, _)| n == name).map_or(&[], |(_, values)| values.as_slice())
+        self.0
+            .iter()
+            .find(|(n, _)| n == name)
+            .map_or(&[], |(_, values)| values.as_slice())
     }
 
     pub(crate) fn list(&self, name: &str) -> &[String] {
@@ -84,7 +89,10 @@ impl Query {
 
     /// The first value; `None` when it is empty.
     pub(crate) fn get(&self, name: &str) -> Option<&str> {
-        self.values(name).first().map(String::as_str).filter(|v| !v.is_empty())
+        self.values(name)
+            .first()
+            .map(String::as_str)
+            .filter(|v| !v.is_empty())
     }
 
     pub(crate) fn num<T: std::str::FromStr>(&self, name: &str) -> Option<T> {
@@ -103,25 +111,42 @@ impl Query {
     /// `page` (from 1) and `per_page` (1 to 100, default 20).
     pub(crate) fn paging(&self) -> (usize, usize) {
         let page = self.num("page").filter(|&n| n >= 1).unwrap_or(1);
-        (page, self.num("per_page").filter(|n| (1..=100).contains(n)).unwrap_or(PER_PAGE))
+        (
+            page,
+            self.num("per_page")
+                .filter(|n| (1..=100).contains(n))
+                .unwrap_or(PER_PAGE),
+        )
     }
 
     /// `id`: the numbers among the first 100 values.
     pub(crate) fn ids(&self) -> Vec<i64> {
-        self.list("id").iter().filter_map(|v| v.parse().ok()).collect()
+        self.list("id")
+            .iter()
+            .filter_map(|v| v.parse().ok())
+            .collect()
     }
 
     /// The search of `GET /items`, in its order and on its page.
     pub(crate) fn search(&self) -> SearchRequest {
         let (page, page_size) = self.paging();
-        SearchRequest { sort: self.sort().unwrap_or(Sort::Relevant), asc: self.get("order") == Some("asc"), page, page_size, ..self.filters() }
+        SearchRequest {
+            sort: self.sort().unwrap_or(Sort::Relevant),
+            asc: self.get("order") == Some("asc"),
+            page,
+            page_size,
+            ..self.filters()
+        }
     }
 
     /// The search of `GET /items` without its order and page, which facets, feeds and related searches do not read: the
     /// items, or the avatar bodies with `kind=avatar`. A personal view sets its own.
     pub(crate) fn filters(&self) -> SearchRequest {
         let list = |name: &str| self.list(name).to_vec();
-        let date = |name: &str| self.get(name).and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok());
+        let date = |name: &str| {
+            self.get(name)
+                .and_then(|s| NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
+        };
         let support = match self.get("avatar_support") {
             Some("unsupported") => Support::Unsupported,
             Some("all") => Support::All,
@@ -130,8 +155,15 @@ impl Query {
         SearchRequest {
             q: self.get("q").map(str::to_owned),
             bodies: None,
-            view: if self.get("kind") == Some("avatar") { View::Avatars(support) } else { View::Items },
-            gender: self.get("gender").filter(|g| ["female", "male"].contains(g)).map(str::to_owned),
+            view: if self.get("kind") == Some("avatar") {
+                View::Avatars(support)
+            } else {
+                View::Items
+            },
+            gender: self
+                .get("gender")
+                .filter(|g| ["female", "male"].contains(g))
+                .map(str::to_owned),
             adult: self.adult(),
             avatars: list("avatar"),
             authors: list("shop"),
@@ -142,7 +174,12 @@ impl Query {
             scp: self.flag("primary_category", false),
             extags: list("exclude_tag"),
             exbtags: list("exclude_booth_tag"),
-            features: self.list("feature").iter().filter(|f| FEATURES.contains(&f.as_str())).cloned().collect(),
+            features: self
+                .list("feature")
+                .iter()
+                .filter(|f| FEATURES.contains(&f.as_str()))
+                .cloned()
+                .collect(),
             free: self.flag("free", false),
             pmin: self.num("price_min").unwrap_or(0).max(0),
             pmax: self.num("price_max").unwrap_or(0).max(0),
@@ -190,12 +227,21 @@ impl Query {
     /// is dropped, and its group stays in place so the counts keep the order.
     pub(crate) fn without_groups(&self) -> Vec<Vec<&'static str>> {
         let known = |name: &str| FILTERS.iter().find(|f| **f == name.trim()).copied();
-        self.list("without").iter().map(|group| group.split(',').filter_map(known).collect()).collect()
+        self.list("without")
+            .iter()
+            .map(|group| group.split(',').filter_map(known).collect())
+            .collect()
     }
 
     /// This query with the parameters in `names` left out.
     pub(crate) fn without(&self, names: &[&str]) -> Self {
-        Self(self.0.iter().filter(|(n, _)| !names.contains(&n.as_str())).cloned().collect())
+        Self(
+            self.0
+                .iter()
+                .filter(|(n, _)| !names.contains(&n.as_str()))
+                .cloned()
+                .collect(),
+        )
     }
 }
 

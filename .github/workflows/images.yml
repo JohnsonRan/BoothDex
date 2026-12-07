@@ -105,12 +105,9 @@ jobs:
           overwrite: true
 
   publish:
-    name: Publish ${{ matrix.image }}
+    name: Publish images
     needs: build
-    strategy:
-      matrix:
-        image: [api, worker, imgproxy, web]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: docker/setup-buildx-action@v4
@@ -123,27 +120,37 @@ jobs:
         with:
           pattern: digests-*
           merge-multiple: true
+      - id: repo
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: echo "prefix=ghcr.io/${OWNER,,}/boothdex" >> "$GITHUB_OUTPUT"
       - id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository_owner }}/boothdex-${{ matrix.image }}
+          images: ${{ steps.repo.outputs.prefix }}
           tags: *image-tags
-      - name: Publish dual-platform index
+      - name: Publish dual-platform indexes
         env:
-          IMAGE: ${{ matrix.image }}
+          PREFIX: ${{ steps.repo.outputs.prefix }}
           TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          group=default
-          if [[ $IMAGE == web ]]; then group=web; fi
-          mapfile -t tags <<< "$TAGS"
-          repository=${tags[0]%:*}
-          for arch in amd64 arm64; do
-            digest=$(jq -er --arg image "$IMAGE" '.[$image] | strings | select(test("^sha256:[0-9a-f]{64}$"))' "digests-$group-$arch.json")
-            sources+=("$repository@$digest")
-          done
+          mapfile -t base_tags <<< "$TAGS"
+          for image in api worker imgproxy web; do
+            group=default
+            if [[ $image == web ]]; then group=web; fi
+            repository="${PREFIX}-${image}"
+            sources=()
+            for arch in amd64 arm64; do
+              digest=$(jq -er --arg image "$image" '.[$image] | strings | select(test("^sha256:[0-9a-f]{64}$"))' "digests-$group-$arch.json")
+              sources+=("$repository@$digest")
+            done
 
-          docker buildx imagetools create --dry-run "${sources[@]}" | jq -e '
-            [.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64", "arm64"]
-          '
-          for tag in "${tags[@]}"; do tag_args+=(--tag "$tag"); done
-          docker buildx imagetools create "${tag_args[@]}" "${sources[@]}"
+            docker buildx imagetools create --dry-run "${sources[@]}" | jq -e '
+              [.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64", "arm64"]
+            '
+            tag_args=()
+            for entry in "${base_tags[@]}"; do
+              tag_args+=(--tag "${repository}:${entry##*:}")
+            done
+            docker buildx imagetools create "${tag_args[@]}" "${sources[@]}"
+          done

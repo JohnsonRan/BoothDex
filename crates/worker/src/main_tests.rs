@@ -36,9 +36,23 @@ async fn start_fails_jobs_left_running_and_queues_a_relink(pool: sqlx::PgPool) {
     .await
     .unwrap();
     start(&pool).await.unwrap();
-    let jobs: Vec<(String, String, serde_json::Value)> = sqlx::query_as("select kind, status, params from jobs order by id").fetch_all(&pool).await.unwrap();
-    let expected = [("refresh", "failed", serde_json::json!({})), ("enrich", "queued", serde_json::json!({ "relink_only": true }))];
-    assert_eq!(jobs, expected.map(|(k, s, p)| (k.to_owned(), s.to_owned(), p)));
+    let jobs: Vec<(String, String, serde_json::Value)> =
+        sqlx::query_as("select kind, status, params from jobs order by id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    let expected = [
+        ("refresh", "failed", serde_json::json!({})),
+        (
+            "enrich",
+            "queued",
+            serde_json::json!({ "relink_only": true }),
+        ),
+    ];
+    assert_eq!(
+        jobs,
+        expected.map(|(k, s, p)| (k.to_owned(), s.to_owned(), p))
+    );
 }
 
 #[sqlx::test(migrations = "../core/migrations")]
@@ -60,8 +74,14 @@ async fn cleanup_drops_only_expired_sessions_and_old_jobs(pool: sqlx::PgPool) {
     .await
     .unwrap();
     assert_eq!(cleanup(&pool).await.unwrap(), (1, 1));
-    let sessions: Vec<Vec<u8>> = sqlx::query_scalar("select token_hash from sessions").fetch_all(&pool).await.unwrap();
+    let sessions: Vec<Vec<u8>> = sqlx::query_scalar("select token_hash from sessions")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
     assert_eq!(sessions, [vec![2u8]]);
-    let jobs: Vec<i64> = sqlx::query_scalar("select id from jobs order by id").fetch_all(&pool).await.unwrap();
+    let jobs: Vec<i64> = sqlx::query_scalar("select id from jobs order by id")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
     assert_eq!(jobs, [2, 3]);
 }

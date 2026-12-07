@@ -69,20 +69,31 @@ pub(crate) struct Row {
 
 impl Row {
     pub(crate) fn new(id: i64, algorithm: i32, passkey: Value) -> Self {
-        Self { id, algorithm, passkey: StoredPasskey::read(passkey) }
+        Self {
+            id,
+            algorithm,
+            passkey: StoredPasskey::read(passkey),
+        }
     }
 }
 
 /// Stores what a verified assertion changed: the counter, the backup state and when the passkey was last used.
-pub(crate) async fn record_use(conn: &mut sqlx::PgConnection, id: i64, mut passkey: StoredPasskey, verified: &super::assertion::Verified) -> Result<(), sqlx::Error> {
+pub(crate) async fn record_use(
+    conn: &mut sqlx::PgConnection,
+    id: i64,
+    mut passkey: StoredPasskey,
+    verified: &super::assertion::Verified,
+) -> Result<(), sqlx::Error> {
     passkey.counter = verified.counter;
     passkey.backup_state = verified.backup_state;
-    sqlx::query("update user_passkeys set passkey = $2, backed_up = $3, last_used_at = now() where id = $1")
-        .bind(id)
-        .bind(passkey.json())
-        .bind(passkey.backup_state)
-        .execute(conn)
-        .await?;
+    sqlx::query(
+        "update user_passkeys set passkey = $2, backed_up = $3, last_used_at = now() where id = $1",
+    )
+    .bind(id)
+    .bind(passkey.json())
+    .bind(passkey.backup_state)
+    .execute(conn)
+    .await?;
     Ok(())
 }
 
@@ -98,7 +109,10 @@ mod tests {
             assert_eq!(b64url(bad), None, "{bad}");
         }
         assert_eq!(credential_id(""), None);
-        assert_eq!(credential_id(&to_b64url(&[7; MAX_CREDENTIAL_ID])).map(|id| id.len()), Some(MAX_CREDENTIAL_ID));
+        assert_eq!(
+            credential_id(&to_b64url(&[7; MAX_CREDENTIAL_ID])).map(|id| id.len()),
+            Some(MAX_CREDENTIAL_ID)
+        );
         assert_eq!(credential_id(&to_b64url(&[7; MAX_CREDENTIAL_ID + 1])), None);
     }
 
