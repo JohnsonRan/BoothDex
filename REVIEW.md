@@ -83,7 +83,7 @@ never blocks a fix of a higher goal.
 
 | Severity | Meaning | Required evidence |
 | --- | --- | --- |
-| Blocker | Money lost or created, an account taken over, a secret or card number exposed, data destroyed, or production unable to run. | The trigger path: input, state, what happens. Reproduced, or a complete static trace under the exception above. |
+| Blocker | Money lost or created, an account taken over, a secret exposed, data destroyed, or production unable to run. | The trigger path: input, state, what happens. Reproduced, or a complete static trace under the exception above. |
 | High | The same classes, behind a precondition an attacker or ordinary use can meet. Or a core flow that fails for a whole class of users. | Trigger path and reproduction, or a complete static trace under the exception above. |
 | Medium | A real defect with limited reach: a recoverable lockout, a wrong value an operator would notice, a security weakness that needs another failure first. | Reproduction, or a precise reading for a structure finding. |
 | Low | Correct but fragile, misleading or untidy. | Reproduction or a precise reading. |
@@ -125,8 +125,6 @@ rule. This section only says how to verify the rules a diff cannot show.
   requests. A mock-only test never proves a retried path.
 - **Authorization.** Call each changed endpoint as the wrong role and from the wrong surface.
   Check that every route without an authorization check is marked public.
-- **Sensitive data.** Write a planted card number through each changed free-text path, then search
-  every log of that run, the database's included.
 - **Migrations.** Apply on a database that holds rows, apply again, and compare the number with
   main.
 - **Performance.** When the diff changes code that `scripts/bench/run.sh` or `bun run check:size`

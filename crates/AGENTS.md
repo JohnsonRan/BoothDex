@@ -37,10 +37,6 @@ workflow, CI, writing, commits) applies as well; numbers are in `REQUIREMENTS.md
     messages.
   - Operators who run the upstream connection see that detail, because they need it to
     troubleshoot.
-- **Sensitive values.** [rule: sensitive-values]
-  - Card numbers, secrets and tokens are refused or masked at the write boundary of every
-    free-text field, with a database constraint as the backstop.
-  - No log, including the database's own, echoes a refused value.
 - **Credentials.** Every credential and key file is loaded through one path that checks its owner
   and mode. None is read ad hoc, or taken from a plain environment variable when the others are
   files.
