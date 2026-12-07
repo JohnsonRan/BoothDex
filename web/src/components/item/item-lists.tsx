@@ -5,11 +5,13 @@
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
+import { Icon } from "@astryxdesign/core/Icon";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
-import { useState } from "react";
+import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
+import { useId, useState } from "react";
 import { useFilterUrl } from "@/components/catalog/filter/filter-url";
 import { useUi } from "@/components/providers";
 import type { ItemResponse, LinkedAvatar } from "@/lib/api-types";
@@ -107,61 +109,100 @@ export function Variations({
 
 /**
  * The avatar chips' order: the picked avatars the item fits first (as picked), then the owned ones (as registered),
- * then the rest, so what matters is not folded away; `active` holds the first two groups.
+ * then the rest, so what matters is not folded away; `picked` and `owned` hold the matching slugs in each group.
  */
 export function orderFitAvatars(
   linked: LinkedAvatar[],
   pickedSlugs: string[],
   owned: AvatarRecord[],
-): { avatars: LinkedAvatar[]; active: Set<string> } {
+): { avatars: LinkedAvatar[]; picked: Set<string>; owned: Set<string> } {
   const bySlug = new Map(linked.map((a) => [a.slug, a]));
-  const slugs = [
-    ...new Set([...pickedSlugs, ...owned.map((a) => a.slug)]),
-  ].filter((s) => bySlug.has(s));
+  const picked = new Set(pickedSlugs.filter((s) => bySlug.has(s)));
+  const ownedSet = new Set(
+    owned.map((a) => a.slug).filter((s) => bySlug.has(s)),
+  );
+  const slugs = [...new Set([...picked, ...ownedSet])];
   const active = new Set(slugs);
   return {
     avatars: [
       ...slugs.map((s) => bySlug.get(s) as LinkedAvatar),
       ...linked.filter((a) => !active.has(a.slug)),
     ],
-    active,
+    picked,
+    owned: ownedSet,
   };
 }
 
-/** Avatar chips: picking one filters by it and closes the dialog; the ones filtered by or owned are green. */
-export function FitsAvatars({ item }: { item: ItemResponse }) {
+/** Avatar chips: picking one filters by it and closes the dialog; the ones filtered by or owned are green with an icon and description. */
+export function FitsAvatars({
+  item,
+  owned: ownedProp,
+}: {
+  item: ItemResponse;
+  owned?: AvatarRecord[];
+}) {
   const { t, ui } = useUi();
   const { filters, apply } = useFilterUrl();
   const { close } = useItemOpener();
-  const owned = useOwnedAvatars();
+  const hookOwned = useOwnedAvatars();
+  const owned = ownedProp ?? hookOwned;
   const [all, setAll] = useState(false);
+  const id = useId();
+  const ownedId = `${id}-owned`;
+  const pickedId = `${id}-picked`;
   const total = item.linked_avatars.length;
-  const { avatars, active } = orderFitAvatars(
-    item.linked_avatars,
-    avatarSlugs(filters.avatar),
-    owned,
-  );
+  const {
+    avatars,
+    picked,
+    owned: ownedSet,
+  } = orderFitAvatars(item.linked_avatars, avatarSlugs(filters.avatar), owned);
   const shown = all ? avatars : avatars.slice(0, AVATARS_SHOWN);
   return (
     <HStack gap={1} wrap="wrap" vAlign="center">
-      {shown.map((a) => (
-        <Token
-          key={a.slug}
-          label={avatarName(a, ui)}
-          color={active.has(a.slug) ? "green" : "default"}
-          icon={
-            a.image_url ? (
-              <Avatar
-                src={imageSrc(a.image_url)}
-                name={avatarName(a, ui)}
-                size="xsm"
-                tooltip={false}
-              />
-            ) : undefined
-          }
-          onClick={() => close(() => apply({ avatar: a.slug }))}
-        />
-      ))}
+      {ownedSet.size > 0 && (
+        <VisuallyHidden id={ownedId}>{t("detail.ownedAvatar")}</VisuallyHidden>
+      )}
+      {picked.size > 0 && (
+        <VisuallyHidden id={pickedId}>
+          {t("detail.activeAvatar")}
+        </VisuallyHidden>
+      )}
+      {shown.map((a) => {
+        const isOwned = ownedSet.has(a.slug);
+        const isPicked = picked.has(a.slug);
+        const isActive = isOwned || isPicked;
+        return (
+          <Token
+            key={a.slug}
+            label={avatarName(a, ui)}
+            color={isActive ? "green" : "default"}
+            icon={
+              a.image_url ? (
+                <Avatar
+                  src={imageSrc(a.image_url)}
+                  name={avatarName(a, ui)}
+                  size="xsm"
+                  tooltip={false}
+                />
+              ) : undefined
+            }
+            endContent={
+              isActive ? (
+                <Icon
+                  icon={isOwned ? "site:ownedAvatars" : "check"}
+                  size="xsm"
+                />
+              ) : undefined
+            }
+            aria-describedby={
+              [isOwned && ownedId, isPicked && pickedId]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
+            onClick={() => close(() => apply({ avatar: a.slug }))}
+          />
+        );
+      })}
       {total > AVATARS_SHOWN && (
         <Button
           label={all ? t("detail.less") : t("detail.allAvatars", { n: total })}

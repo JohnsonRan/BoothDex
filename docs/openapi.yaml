@@ -2134,7 +2134,8 @@ components:
         recommendation:
           description: |
             Recommendations only: how the candidates were built. `hybrid` fuses item vectors with profile signals,
-            `signals` uses profile signals alone, `empty` means the account has no history, favourites or owned avatars yet.
+            `signals` uses profile signals alone, `empty` means the account has no usable recommendation signals yet
+            (no favourites or browsing history, and no owned avatar with eligible items under the requested content rating).
           type: string
           enum: [hybrid, signals, empty]
         recommendation_version:

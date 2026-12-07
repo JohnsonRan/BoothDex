@@ -186,6 +186,8 @@ export const ja: Dict = {
   "detail.unavailable": "購入不可",
   "detail.allAvatars": "すべて表示（{n}）",
   "detail.avatars": "対応アバター · {n}",
+  "detail.ownedAvatar": "所持",
+  "detail.activeAvatar": "現在の絞り込み",
   "detail.bio": "説明",
   "detail.more": "もっと見る",
   "detail.less": "閉じる",

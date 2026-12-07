@@ -89,7 +89,7 @@ An `ItemPage` reports how the search read its query.
 | `typo_tolerant` | The query's words matched nothing as typed and the typo retry found the results, or a misspelt word was read as an avatar |
 | `name_typo` | A misspelt word was read as an avatar; that avatar's `recognized` entry has `typo` true |
 | `expanded_with` | The BOOTH tags that translate the query and were searched too, when items only they found are among the results |
-| `recommendation` | Recommendations only: `hybrid` (item vectors fused with profile signals), `signals` (profile signals alone) or `empty` (no history, favourites or owned avatars yet) |
+| `recommendation` | Recommendations only: `hybrid` (item vectors fused with profile signals), `signals` (profile signals alone) or `empty` (no favourites or browsing history, and no owned avatar with eligible items under the requested content rating) |
 | `recommendation_version` | Recommendations only, when not empty: advances when the candidate pool is rebuilt, so a client paging through it starts again |
 
 `GET /search/suggestions` searches the translating tags too. `GET /items/feed` leaves them out and does not match by meaning, so a feed's items do not move with them; its words still match the tag dictionary's words.

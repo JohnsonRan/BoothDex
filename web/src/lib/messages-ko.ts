@@ -185,6 +185,8 @@ export const ko: Dict = {
   "detail.unavailable": "구매 불가",
   "detail.allAvatars": "모두 보기 ({n})",
   "detail.avatars": "대응 아바타 · {n}",
+  "detail.ownedAvatar": "보유 중",
+  "detail.activeAvatar": "현재 필터",
   "detail.bio": "설명",
   "detail.more": "더 보기",
   "detail.less": "접기",

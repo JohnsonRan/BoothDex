@@ -185,6 +185,8 @@ export const en: Dict = {
   "detail.unavailable": "Unavailable",
   "detail.allAvatars": "Show all {n}",
   "detail.avatars": "Fits avatars · {n}",
+  "detail.ownedAvatar": "Owned",
+  "detail.activeAvatar": "Current filter",
   "detail.bio": "Description",
   "detail.more": "Show more",
   "detail.less": "Show less",

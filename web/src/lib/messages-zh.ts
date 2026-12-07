@@ -179,6 +179,8 @@ export const zh = {
   "detail.unavailable": "暂不可购买",
   "detail.allAvatars": "显示全部 {n} 个",
   "detail.avatars": "适配的虚拟形象 · {n}",
+  "detail.ownedAvatar": "已拥有",
+  "detail.activeAvatar": "当前筛选",
   "detail.bio": "简介",
   "detail.more": "展开全文",
   "detail.less": "收起",
