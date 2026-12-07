@@ -14,11 +14,14 @@ import {
   SideNavSection,
 } from "@astryxdesign/core/SideNav";
 import { usePathname } from "next/navigation";
+import { useLayoutEffect, useState } from "react";
+import { ReauthDialog } from "@/components/account/reauth-dialog";
 import {
   ColorModeToggle,
   LanguageMenu,
 } from "@/components/frame/header-controls";
 import { Logo } from "@/components/frame/logo";
+import { adminReauth } from "@/lib/api";
 import { type AdminKey, useAdminT } from "./messages";
 import "./icons";
 
@@ -55,6 +58,25 @@ const isCurrent = (path: string, href: string) =>
     ? path === href
     : path === href || path.startsWith(`${href}/`);
 
+function AdminReauthHost() {
+  const [onDone, setOnDone] = useState<((ok: boolean) => void) | null>(null);
+  useLayoutEffect(() => {
+    let pending: Promise<boolean> | undefined;
+    adminReauth.open = () =>
+      (pending ??= new Promise<boolean>((resolve) => {
+        setOnDone(() => (ok: boolean) => {
+          pending = undefined;
+          setOnDone(null);
+          resolve(ok);
+        });
+      }));
+    return () => {
+      adminReauth.open = () => Promise.resolve(false);
+    };
+  }, []);
+  return onDone ? <ReauthDialog onDone={onDone} /> : null;
+}
+
 export function AdminShell({
   mobile,
   children,
@@ -65,50 +87,53 @@ export function AdminShell({
   const t = useAdminT();
   const path = usePathname();
   return (
-    <AppShell
-      contentPadding={0}
-      mobileNav={{ defaultIsMobile: mobile }}
-      sideNav={
-        <SideNav
-          collapsible
-          resizable={{ defaultWidth: 260, minWidth: 220, maxWidth: 360 }}
-          header={
-            <SideNavHeading
-              heading={t("title")}
-              // the mark itself, as in the site's top bar; NavIcon would paint an accent disc behind it
-              icon={<Logo />}
-              headingHref="/admin"
-            />
-          }
-          footer={
-            <SideNavSection title={t("nav.site")} isHeaderHidden>
-              <SideNavItem label={t("nav.site")} icon="admin:site" href="/" />
-            </SideNavSection>
-          }
-          footerIcons={
-            <>
-              <LanguageMenu />
-              <ColorModeToggle />
-            </>
-          }
-        >
-          {GROUPS.map((g) => (
-            <SideNavSection key={g.title} title={t(g.title)}>
-              {g.links.map((l) => (
-                <SideNavItem
-                  key={l.href}
-                  label={t(l.label)}
-                  icon={l.icon}
-                  href={l.href}
-                  isSelected={isCurrent(path, l.href)}
-                />
-              ))}
-            </SideNavSection>
-          ))}
-        </SideNav>
-      }
-    >
-      {children}
-    </AppShell>
+    <>
+      <AppShell
+        contentPadding={0}
+        mobileNav={{ defaultIsMobile: mobile }}
+        sideNav={
+          <SideNav
+            collapsible
+            resizable={{ defaultWidth: 260, minWidth: 220, maxWidth: 360 }}
+            header={
+              <SideNavHeading
+                heading={t("title")}
+                // the mark itself, as in the site's top bar; NavIcon would paint an accent disc behind it
+                icon={<Logo />}
+                headingHref="/admin"
+              />
+            }
+            footer={
+              <SideNavSection title={t("nav.site")} isHeaderHidden>
+                <SideNavItem label={t("nav.site")} icon="admin:site" href="/" />
+              </SideNavSection>
+            }
+            footerIcons={
+              <>
+                <LanguageMenu />
+                <ColorModeToggle />
+              </>
+            }
+          >
+            {GROUPS.map((g) => (
+              <SideNavSection key={g.title} title={t(g.title)}>
+                {g.links.map((l) => (
+                  <SideNavItem
+                    key={l.href}
+                    label={t(l.label)}
+                    icon={l.icon}
+                    href={l.href}
+                    isSelected={isCurrent(path, l.href)}
+                  />
+                ))}
+              </SideNavSection>
+            ))}
+          </SideNav>
+        }
+      >
+        {children}
+      </AppShell>
+      <AdminReauthHost />
+    </>
   );
 }

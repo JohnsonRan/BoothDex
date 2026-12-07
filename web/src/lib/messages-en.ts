@@ -347,4 +347,53 @@ export const en: Dict = {
   "legal.updated": "Last updated {date}",
   "legal.consent":
     "By creating an account, you agree to the {terms} and the {privacy}.",
+  "passkey.signIn": "Sign in with passkey",
+  "passkey.title": "Passkeys",
+  "passkey.desc":
+    "Sign in without a password using a password manager or security key. This site prefers post-quantum ML-DSA and refuses P-256 and Ed25519 keys.",
+  "passkey.add": "Add passkey",
+  "passkey.empty": "No passkeys yet.",
+  "passkey.loadFailed": "Couldn't load your passkeys",
+  "passkey.synced": "Synced",
+  "passkey.created": "Added",
+  "passkey.lastUsed": "Last used",
+  "passkey.neverUsed": "Never used",
+  "passkey.name": "Passkey name",
+  "passkey.namePlaceholder": "e.g. 1Password MacBook, YubiKey",
+  "passkey.nameLong": "At most 64 characters",
+  "passkey.addTitle": "Add passkey",
+  "passkey.addDescPassword":
+    "Enter a name and your current password, then confirm on your device or password manager.",
+  "passkey.addDescFresh":
+    "Enter a name, then confirm on your device or password manager.",
+  "passkey.added": "Passkey added",
+  "passkey.renameTitle": "Rename passkey",
+  "passkey.rename": "Rename",
+  "passkey.renamed": "Passkey renamed",
+  "passkey.deleteTitle": "Delete passkey",
+  "passkey.deleteDesc":
+    'After deleting "{name}", it can no longer sign in to this account.',
+  "passkey.deleted": "Passkey deleted",
+  "passkey.unavailable": "Passkeys are not enabled for this site address",
+  "passkey.unsupportedAlg":
+    "This authenticator only supports algorithms disabled here (P-256 / Ed25519). Use one that supports ML-DSA, P-384 or RS256.",
+  "passkey.exists": "That passkey is already registered for this account",
+  "passkey.limit": "Each account can store at most 20 passkeys",
+  "passkey.unknown": "Passkey not found",
+  "passkey.badName":
+    "Enter a short device label without secrets or card numbers",
+  "passkey.none": "No passkeys registered for this account",
+  "passkey.failed": "Passkey verification failed. Try again",
+  "reauth.title": "Verify your identity",
+  "reauth.desc":
+    "This sensitive action requires a fresh verification, valid for 10 minutes.",
+  "reauth.verifyPasskey": "Verify with passkey",
+  "reauth.verifyPassword": "Verify password",
+  "reauth.required": "Fresh identity verification is required",
+  "reauth.passkeyRequired":
+    "Accounts with passkeys must verify using a passkey",
+  "reauth.unavailableTitle": "Passkeys unavailable on this origin",
+  "reauth.unavailableDesc":
+    "This account has passkeys enrolled, so password verification is disabled. Restore the original HTTPS SITE_URL, or follow the deployment guide to reset the password and revoke old passkeys.",
+  "reauth.done": "Identity verified",
 };

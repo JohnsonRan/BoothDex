@@ -10,6 +10,7 @@ import {
   Coins,
   Eye,
   FileText,
+  Fingerprint,
   Hash,
   KeyRound,
   LayoutDashboard,
@@ -37,6 +38,7 @@ registerIcons({
   "site:system": <Monitor {...glyph} />,
   "site:devices": <MonitorSmartphone {...glyph} />,
   "site:password": <KeyRound {...glyph} />,
+  "site:passkey": <Fingerprint {...glyph} />,
   "site:itemText": <Type {...glyph} />,
   // the filters' place (settings/panels.tsx)
   "site:filterRow": <PanelTop {...glyph} />,

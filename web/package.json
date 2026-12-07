@@ -24,7 +24,8 @@
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "recharts": "3.10.1"
+    "recharts": "3.10.1",
+    "webauthn-polyfills": "^0.1.7"
   },
   "devDependencies": {
     "@astryxdesign/cli": "0.7.16",

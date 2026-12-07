@@ -7,6 +7,7 @@
 // admins by it.
 
 import { Button } from "@astryxdesign/core/Button";
+import { VStack } from "@astryxdesign/core/Stack";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { useRef, useState } from "react";
 import { useAccount } from "@/components/account/session";
@@ -16,6 +17,7 @@ import { useToast } from "@/components/toasts";
 import { api, errorKey } from "@/lib/api";
 import { API_ERRORS, type MessageKey } from "@/lib/messages";
 import { FormDialog } from "./form-dialog";
+import { PasskeysSection } from "./passkeys";
 import { SettingsCard, SettingsRow } from "./rows";
 
 export function ProfilePanel() {
@@ -24,7 +26,7 @@ export function ProfilePanel() {
   const [open, setOpen] = useState<"name" | "password">();
   const close = () => setOpen(undefined);
   return (
-    <>
+    <VStack gap={4} hAlign="stretch">
       <SettingsCard>
         <SettingsRow
           title={t("account.displayName")}
@@ -53,9 +55,10 @@ export function ProfilePanel() {
           }
         />
       </SettingsCard>
+      <PasskeysSection />
       {open === "name" && <NameDialog onClose={close} />}
       {open === "password" && <PasswordDialog onClose={close} />}
-    </>
+    </VStack>
   );
 }
 

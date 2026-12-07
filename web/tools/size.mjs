@@ -52,7 +52,12 @@ const page = new URL(process.argv[2] ?? "http://127.0.0.1:3100/");
 // they come near view, in place of the pull for the page above: JS 530,057 B over 3 reads on local next start with
 // the API (against 529,838 B on master), after the new code was trimmed and the rebase's filter moved to its lazy
 // chunk: JS to the next 500 B, 530,500 (owner, 2026-12-03: "优化不了就提上限").
-const BUDGET = { html: 53_500, js: 530_500, css: 52_000 };
+// Passkey WebAuthn auth and admin step-up (H4): 44 passkey/reauth dictionary strings in the browser dictionary,
+// 9 API error code mappings in messages.ts (+126 B), and the /api/admin reauth hook in api.ts (+61 B; zero passkey
+// or polyfill code in first load): HTML 55,537 B (against 54,645 B on master a485d13, +892 B), JS 534,032 B (against
+// 533,147 B on master, +885 B; size-diff.mjs first-load modules +184 B), CSS 51,846 B (+0 B) over 3 reads on the same
+// 300-item database: HTML to 56,000 and JS to 534,500 (owner, 2026-12-07: "A").
+const BUDGET = { html: 56_000, js: 534_500, css: 52_000 };
 
 const gz = (buf) => gzipSync(buf, { level: 9 }).length;
 const get = async (url) => {

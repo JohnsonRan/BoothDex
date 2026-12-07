@@ -52,6 +52,12 @@ export const passCheck = {
   open: (_siteKey: string) => Promise.resolve(false),
 };
 
+/** Step-up re-authentication for `/api/admin/*` writes, set by components/admin/admin-shell.tsx: true once the session
+ *  rotated with fresh step-up, false when the admin closed it (and before the console is mounted). */
+export const adminReauth = {
+  open: () => Promise.resolve(false),
+};
+
 /** A server read refused by the stricter limit (lib/server-data.ts): the page offers the check (catalog/refresh.tsx). */
 export type PassOffer = { siteKey: string };
 
@@ -88,6 +94,15 @@ async function send<T>(
       offer &&
       body?.code === "verification_offered" &&
       (await passCheck.open(body.site_key))
+    )
+      return send<T>(path, init, false);
+    // admin step-up (security review H4): scoped strictly to /api/admin/* and exact code `reauth_required`, retried once
+    if (
+      offer &&
+      path.startsWith("/api/admin/") &&
+      res.status === 403 &&
+      body?.code === "reauth_required" &&
+      (await adminReauth.open())
     )
       return send<T>(path, init, false);
     // version 1 answers a problem (detail, else title); the admin routes their own `error`

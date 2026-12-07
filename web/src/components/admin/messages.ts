@@ -50,6 +50,9 @@ const ADMIN_ERRORS: ApiErrors<AdminKey> = {
     verification_unavailable: "error.turnstileUnset",
     no_such_entry: "error.noEntry",
     bad_job: "error.badJob",
+    reauth_required: "error.reauthRequired",
+    passkey_reauth_required: "error.passkeyReauth",
+    passkeys_unavailable: "error.passkeysUnavailable",
   },
   statuses: {
     401: "gate.signInTitle",

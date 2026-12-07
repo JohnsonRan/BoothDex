@@ -346,4 +346,53 @@ export const ko: Dict = {
   "legal.updated": "최종 업데이트: {date}",
   "legal.consent":
     "계정을 만들면 {terms} 및 {privacy}에 동의하는 것으로 간주됩니다.",
+  "passkey.signIn": "패스키로 로그인",
+  "passkey.title": "패스키",
+  "passkey.desc":
+    "비밀번호 관리자나 보안 키로 비밀번호 없이 로그인합니다. 양자 내성 ML-DSA를 우선 사용하며 P-256과 Ed25519 키는 거부합니다.",
+  "passkey.add": "패스키 추가",
+  "passkey.empty": "등록된 패스키가 없습니다.",
+  "passkey.loadFailed": "패스키를 불러오지 못했습니다",
+  "passkey.synced": "동기화됨",
+  "passkey.created": "추가됨",
+  "passkey.lastUsed": "최근 사용",
+  "passkey.neverUsed": "사용 기록 없음",
+  "passkey.name": "패스키 이름",
+  "passkey.namePlaceholder": "예: 1Password MacBook, YubiKey",
+  "passkey.nameLong": "64자 이내로 입력하세요",
+  "passkey.addTitle": "패스키 추가",
+  "passkey.addDescPassword":
+    "이름과 현재 비밀번호를 입력한 뒤 기기나 비밀번호 관리자에서 확인하세요.",
+  "passkey.addDescFresh":
+    "이름을 입력한 뒤 기기나 비밀번호 관리자에서 확인하세요.",
+  "passkey.added": "패스키를 추가했습니다",
+  "passkey.renameTitle": "패스키 이름 변경",
+  "passkey.rename": "이름 변경",
+  "passkey.renamed": "패스키 이름을 변경했습니다",
+  "passkey.deleteTitle": "패스키 삭제",
+  "passkey.deleteDesc":
+    '"{name}"을(를) 삭제하면 이 계정 로그인에 더 이상 사용할 수 없습니다.',
+  "passkey.deleted": "패스키를 삭제했습니다",
+  "passkey.unavailable": "이 사이트 주소에서는 패스키를 사용할 수 없습니다",
+  "passkey.unsupportedAlg":
+    "이 인증기는 여기에서 비활성화된 알고리즘(P-256/Ed25519)만 지원합니다. ML-DSA, P-384 또는 RS256 지원 인증기를 사용하세요.",
+  "passkey.exists": "이 패스키는 이미 이 계정에 등록되어 있습니다",
+  "passkey.limit": "계정당 패스키는 최대 20개까지 저장할 수 있습니다",
+  "passkey.unknown": "패스키를 찾을 수 없습니다",
+  "passkey.badName":
+    "비밀 정보나 카드 번호가 포함되지 않은 짧은 기기 이름을 입력하세요",
+  "passkey.none": "이 계정에 등록된 패스키가 없습니다",
+  "passkey.failed": "패스키 확인에 실패했습니다. 다시 시도하세요",
+  "reauth.title": "본인 확인",
+  "reauth.desc":
+    "이 민감한 작업을 진행하려면 다시 확인해야 합니다. 확인은 10분 동안 유효합니다.",
+  "reauth.verifyPasskey": "패스키로 확인",
+  "reauth.verifyPassword": "비밀번호 확인",
+  "reauth.required": "본인 재확인이 필요합니다",
+  "reauth.passkeyRequired":
+    "패스키가 등록된 계정은 패스키로 다시 확인해야 합니다",
+  "reauth.unavailableTitle": "이 주소에서 패스키를 확인할 수 없습니다",
+  "reauth.unavailableDesc":
+    "패스키가 등록된 계정은 비밀번호 확인을 사용할 수 없습니다. 원래 HTTPS SITE_URL을 복원하거나 배포 가이드에 따라 비밀번호 재설정으로 기존 패스키를 해지하세요.",
+  "reauth.done": "본인을 확인했습니다",
 };

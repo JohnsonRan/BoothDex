@@ -210,7 +210,8 @@ export const adminZh = {
   "key.action": "替换并保存",
   "reset.submit": "重置密码",
   "reset.confirmTitle": "重置 {name} 的密码?",
-  "reset.confirmDesc": "该用户会在所有设备上退出登录，旧密码立即失效。",
+  "reset.confirmDesc":
+    "该用户会在所有设备上退出登录，旧密码和已绑定的通行密钥立即失效。",
   "reset.result": "{name} 的新密码",
   "reset.revoked": "已退出 {n} 个登录会话",
   "reset.copy": "复制",
@@ -307,4 +308,7 @@ export const adminZh = {
   "givenUp.retriedOne": "下一次 AI 处理会重试这个商品",
   "givenUp.stale": "没有需要重试的商品，列表已刷新",
   "givenUp.empty": "没有被 AI 放弃的商品",
+  "error.reauthRequired": "需要重新验证身份后才能继续此操作",
+  "error.passkeyReauth": "已绑定通行密钥的账号必须使用通行密钥重新验证",
+  "error.passkeysUnavailable": "当前站点地址未启用通行密钥",
 };
