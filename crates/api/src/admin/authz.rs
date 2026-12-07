@@ -10,15 +10,42 @@ pub(crate) const BODY: &str = r#"{"kind": "x", "open": false, "username": "x", "
 /// Method and path of every route in `routes()`, with each path parameter set to 1. Panics on a route it cannot
 /// read, so a route written in another shape fails the test instead of going unchecked.
 pub(crate) fn admin_routes() -> Vec<(String, String)> {
-    let source = include_str!("../admin.rs");
-    let lines = source.lines().skip_while(|l| !l.starts_with("pub fn routes()")).take_while(|l| *l != "}");
+    parse_admin_routes(include_str!("../admin.rs"))
+}
+
+fn parse_admin_routes(source: &str) -> Vec<(String, String)> {
+    let body: String = source
+        .lines()
+        .skip_while(|l| !l.starts_with("pub fn routes()"))
+        .skip(1)
+        .take_while(|l| *l != "}")
+        .map(str::trim)
+        .filter(|l| !l.starts_with("//"))
+        .collect::<Vec<_>>()
+        .join(" ");
     let mut found = Vec::new();
-    for line in lines.map(str::trim) {
-        if ![".route(", ".nest(", ".merge("].iter().any(|call| line.contains(call)) {
-            continue;
+    let mut rest = body.as_str();
+    while let Some((idx, call)) = [".route(", ".nest(", ".merge("]
+        .iter()
+        .filter_map(|&call| rest.find(call).map(|i| (i, call)))
+        .min_by_key(|(i, _)| *i)
+    {
+        rest = &rest[idx..];
+        if call != ".route(" {
+            unreadable(rest);
         }
-        let Some(rest) = line.strip_prefix(".route(\"") else { unreadable(line) };
-        let (path, handlers) = rest.split_once('"').unwrap();
+        let args_start = call.len();
+        let Some(args_end) = closing_paren(rest, args_start) else {
+            unreadable(rest);
+        };
+        let call_text = &rest[..=args_end];
+        let args = rest[args_start..args_end].trim();
+        let Some(after_quote) = args.strip_prefix('"') else {
+            unreadable(call_text);
+        };
+        let Some((path, handlers)) = after_quote.split_once('"') else {
+            unreadable(call_text);
+        };
         let before = found.len();
         let mut path = path.to_owned();
         while let Some(open) = path.find('{') {
@@ -28,20 +55,98 @@ pub(crate) fn admin_routes() -> Vec<(String, String)> {
         // in `get(a).patch(b)` and `axum::routing::delete(c)`, the word before each "(" is a method or a handler
         let words: Vec<&str> = handlers.split('(').collect();
         for word in &words[..words.len() - 1] {
-            let word = word.rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_').next().unwrap();
+            let word = word
+                .rsplit(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .next()
+                .unwrap();
             if ["get", "post", "put", "patch", "delete"].contains(&word) {
                 found.push((word.to_uppercase(), path.clone()));
             }
         }
         if found.len() == before {
-            unreadable(line);
+            unreadable(call_text);
         }
+        rest = &rest[args_end + 1..];
     }
     found
 }
 
-fn unreadable(line: &str) -> ! {
-    panic!("cannot read this route; write it on one line as .route(\"path\", get(handler)): {line}");
+fn closing_paren(text: &str, args_start: usize) -> Option<usize> {
+    let mut depth = 1usize;
+    let mut in_str = false;
+    let mut escaped = false;
+    for (off, ch) in text[args_start..].char_indices() {
+        if in_str {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+        } else {
+            match ch {
+                '"' => in_str = true,
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return Some(args_start + off);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
+fn unreadable(call: &str) -> ! {
+    panic!("cannot read this route; write it as .route(\"path\", get(handler)): {call}");
+}
+
+#[test]
+fn parse_admin_routes_reads_multiline_calls() {
+    let source = r#"
+pub fn routes() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/api/admin/users", get(users::list))
+        .route(
+            "/api/admin/guestbook/{id}",
+            axum::routing::patch(guestbook::patch).delete(guestbook::delete),
+        )
+}
+"#;
+    assert_eq!(
+        parse_admin_routes(source),
+        vec![
+            ("GET".into(), "/api/admin/users".into()),
+            ("PATCH".into(), "/api/admin/guestbook/1".into()),
+            ("DELETE".into(), "/api/admin/guestbook/1".into()),
+        ]
+    );
+}
+
+#[test]
+#[should_panic(expected = "cannot read this route")]
+fn parse_admin_routes_rejects_nest() {
+    let source = r#"
+pub fn routes() -> Router<Arc<AppState>> {
+    Router::new().nest("/api/admin/x", sub())
+}
+"#;
+    parse_admin_routes(source);
+}
+
+#[test]
+#[should_panic(expected = "cannot read this route")]
+fn parse_admin_routes_rejects_non_literal_path() {
+    let source = r#"
+pub fn routes() -> Router<Arc<AppState>> {
+    Router::new().route(PATH, get(handler))
+}
+"#;
+    parse_admin_routes(source);
 }
 
 #[sqlx::test(migrations = "../core/migrations")]
