@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { translator } from "@/lib/dictionaries";
-import { avatarChoices, visibleRailHeader } from "./filter-rail";
+import { avatarChoices } from "./avatar-choices";
+import { visibleRailHeader } from "./filter-rail";
 
 test("visibleRailHeader shrinks from the full header height to zero as the page scrolls past it", () => {
   expect(visibleRailHeader(56, 0)).toBe(56);

@@ -42,17 +42,11 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useUi } from "@/components/providers";
-import {
-  type Avatar,
-  avatarSlugs,
-  FEATURES,
-  type Feature,
-  type Filters,
-  RANGES,
-} from "@/lib/catalog";
-import { ownedFilter, picksOwned, useOwnedAvatars } from "@/lib/owned-avatars";
+import { FEATURES, type Feature, type Filters, RANGES } from "@/lib/catalog";
+import { useOwnedAvatars } from "@/lib/owned-avatars";
 import { RAIL_REM, railCookie, railToSave } from "@/lib/rail-width";
-import { LOCALES, SUPPORT_URL, type Translate } from "@/lib/settings-core";
+import { LOCALES, SUPPORT_URL } from "@/lib/settings-core";
+import { avatarChoices } from "./avatar-choices";
 import {
   CLAUSE_CLEAR,
   type ClauseNames,
@@ -83,33 +77,6 @@ export function visibleRailHeader(
   scrollY: number,
 ): number {
   return Math.max(0, headerHeight - Math.max(0, scrollY));
-}
-
-/**
- * The avatar Selector's options and value. It holds one value, so the owned avatars (the strip's "mine") are one
- * option, and another list of several, as a link may carry, is one more: neither reads as unset. One owned avatar is
- * its own option already: a second with its value would leave the Selector unable to tell which is chosen.
- */
-export function avatarChoices(
-  avatar: string,
-  owned: Avatar[],
-  avatars: [string, string][],
-  t: Translate,
-) {
-  const mine = owned.length > 1 ? ownedFilter(owned) : "";
-  const count = avatarSlugs(avatar).length;
-  const several = count > 1 && !picksOwned(avatar, owned);
-  return {
-    options: [
-      ...(mine ? [{ value: mine, label: t("strip.mine") }] : []),
-      ...(several
-        ? [{ value: avatar, label: t("filter.avatarCount", { count }) }]
-        : []),
-      ...(mine || several ? [{ type: "divider" as const }] : []),
-      ...avatars.map(([value, label]) => ({ value, label })),
-    ],
-    value: mine && picksOwned(avatar, owned) ? mine : avatar,
-  };
 }
 
 // `count`: the search's count for the choice, null until it answers; a choice it does not count leaves it out

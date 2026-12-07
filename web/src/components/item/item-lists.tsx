@@ -12,8 +12,14 @@ import { Token } from "@astryxdesign/core/Token";
 import { useState } from "react";
 import { useFilterUrl } from "@/components/catalog/filter/filter-url";
 import { useUi } from "@/components/providers";
-import type { ItemResponse } from "@/lib/api-types";
-import { avatarName, imageSrc } from "@/lib/catalog";
+import type { ItemResponse, LinkedAvatar } from "@/lib/api-types";
+import {
+  type Avatar as AvatarRecord,
+  avatarName,
+  avatarSlugs,
+  imageSrc,
+} from "@/lib/catalog";
+import { useOwnedAvatars } from "@/lib/owned-avatars";
 import type { ContentLang } from "@/lib/settings-core";
 import { variationName, variationState } from "./item-data";
 import { useItemOpener } from "./item-host";
@@ -99,23 +105,50 @@ export function Variations({
   );
 }
 
-/** Avatar chips: picking one filters by it and closes the dialog; the current one is green. */
+/**
+ * The avatar chips' order: the picked avatars the item fits first (as picked), then the owned ones (as registered),
+ * then the rest, so what matters is not folded away; `active` holds the first two groups.
+ */
+export function orderFitAvatars(
+  linked: LinkedAvatar[],
+  pickedSlugs: string[],
+  owned: AvatarRecord[],
+): { avatars: LinkedAvatar[]; active: Set<string> } {
+  const bySlug = new Map(linked.map((a) => [a.slug, a]));
+  const slugs = [
+    ...new Set([...pickedSlugs, ...owned.map((a) => a.slug)]),
+  ].filter((s) => bySlug.has(s));
+  const active = new Set(slugs);
+  return {
+    avatars: [
+      ...slugs.map((s) => bySlug.get(s) as LinkedAvatar),
+      ...linked.filter((a) => !active.has(a.slug)),
+    ],
+    active,
+  };
+}
+
+/** Avatar chips: picking one filters by it and closes the dialog; the ones filtered by or owned are green. */
 export function FitsAvatars({ item }: { item: ItemResponse }) {
   const { t, ui } = useUi();
   const { filters, apply } = useFilterUrl();
   const { close } = useItemOpener();
+  const owned = useOwnedAvatars();
   const [all, setAll] = useState(false);
   const total = item.linked_avatars.length;
-  const shown = all
-    ? item.linked_avatars
-    : item.linked_avatars.slice(0, AVATARS_SHOWN);
+  const { avatars, active } = orderFitAvatars(
+    item.linked_avatars,
+    avatarSlugs(filters.avatar),
+    owned,
+  );
+  const shown = all ? avatars : avatars.slice(0, AVATARS_SHOWN);
   return (
     <HStack gap={1} wrap="wrap" vAlign="center">
       {shown.map((a) => (
         <Token
           key={a.slug}
           label={avatarName(a, ui)}
-          color={a.slug === filters.avatar ? "green" : "default"}
+          color={active.has(a.slug) ? "green" : "default"}
           icon={
             a.image_url ? (
               <Avatar
