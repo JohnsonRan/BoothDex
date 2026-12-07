@@ -4,11 +4,12 @@ use rustc_hash::FxHashMap;
 
 use crate::catalog::Catalog;
 
+mod avatars;
 mod recall;
 
+pub(super) use avatars::cluster_top_avatars;
+
 const BROAD_TAG_SHARE: f32 = 0.15;
-const MAX_CLUSTER_AVATARS: usize = 3;
-const MIN_AVATAR_SHARE: f32 = 0.15;
 /// The tag score divides the matched affinity by the root of an item's tag count, at least this many, so a long tag
 /// list does not match by volume and a single shared tag does not score fully.
 const TAG_NORM_FLOOR: usize = 4;
@@ -25,7 +26,12 @@ pub(super) struct Seed {
     pub(super) weight: f32,
 }
 
+#[derive(Default)]
 pub(super) struct UserProfile {
+    /// catalogue ids of the account's owned avatars, in registration order
+    owned_avatars: Vec<u32>,
+    /// false: no seeds, so the owned avatars are the whole profile (`recall`)
+    has_history: bool,
     avatar_aff: FxHashMap<u32, f32>,
     avatar_focus: f32,
     shop_aff: FxHashMap<u32, f32>,
@@ -36,7 +42,17 @@ pub(super) struct UserProfile {
 }
 
 impl UserProfile {
-    pub(super) fn build(catalog: &Catalog, seeds: &[Seed]) -> Self {
+    pub(super) fn build(catalog: &Catalog, seeds: &[Seed], owned_slugs: &[String]) -> Self {
+        let owned_avatars = avatars::owned_ids(catalog, owned_slugs);
+        if seeds.is_empty() {
+            return Self {
+                avatar_aff: owned_avatars.iter().map(|&id| (id, 1.0)).collect(),
+                avatar_focus: 1.0,
+                owned_avatars,
+                ..Self::default()
+            };
+        }
+
         let total_w = seeds.iter().map(|s| s.weight).sum::<f32>().max(1e-6);
         let listed = catalog.listed().max(1) as f32;
 
@@ -93,7 +109,9 @@ impl UserProfile {
         });
 
         Self {
-            avatar_aff: scale_to_max(raw_avatar),
+            avatar_aff: avatars::avatar_affinity(raw_avatar, &owned_avatars),
+            owned_avatars,
+            has_history: true,
             avatar_focus,
             shop_aff,
             leaf_cat_aff: scale_to_max(raw_leaf),
@@ -190,39 +208,4 @@ fn scale_to_max(raw: FxHashMap<u32, f32>) -> FxHashMap<u32, f32> {
         return FxHashMap::default();
     }
     raw.into_iter().map(|(k, w)| (k, w / max)).collect()
-}
-
-/// Top avatar slugs representing at least `MIN_AVATAR_SHARE` of a cluster's avatar-carrying seed weight.
-pub(super) fn cluster_top_avatars(catalog: &Catalog, cluster_docs: &[(u32, f32)]) -> Vec<String> {
-    let mut avatar_seed_w = 0.0f32;
-    let mut counts: FxHashMap<u32, f32> = FxHashMap::default();
-    for &(doc, w) in cluster_docs {
-        let avs = catalog.profile.avatars_of(doc);
-        if !avs.is_empty() {
-            avatar_seed_w += w;
-            let add = w / (avs.len() as f32).sqrt();
-            for &a in avs {
-                *counts.entry(a).or_default() += add;
-            }
-        }
-    }
-    if avatar_seed_w <= 0.0 {
-        return Vec::new();
-    }
-    let mut kept: Vec<(u32, f32)> = counts
-        .into_iter()
-        .filter(|&(_, w)| w / avatar_seed_w >= MIN_AVATAR_SHARE)
-        .collect();
-    kept.sort_unstable_by(|a, b| {
-        b.1.total_cmp(&a.1).then_with(|| {
-            catalog
-                .profile
-                .avatar_name(a.0)
-                .cmp(catalog.profile.avatar_name(b.0))
-        })
-    });
-    kept.into_iter()
-        .take(MAX_CLUSTER_AVATARS)
-        .map(|(a, _)| catalog.profile.avatar_name(a).to_owned())
-        .collect()
 }

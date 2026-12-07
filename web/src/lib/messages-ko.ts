@@ -155,7 +155,7 @@ export const ko: Dict = {
   "forYou.signInTitle": "로그인하여 추천 상품 보기",
   "forYou.empty": "아직 추천할 기준이 부족합니다",
   "forYou.emptyDesc":
-    "마음에 드는 상품을 몇 개 둘러보거나 즐겨찾기하면 비슷한 스타일의 상품을 추천해 드립니다.",
+    "마음에 드는 상품을 둘러보거나 즐겨찾기하고, 보유한 아바타를 등록하면 어울리는 상품을 추천해 드립니다.",
   "price.free": "무료",
   "price.listed": "표시 가격 {price}",
   "detail.label": "상품 상세",

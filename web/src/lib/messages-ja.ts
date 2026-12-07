@@ -155,7 +155,7 @@ export const ja: Dict = {
   "forYou.signInTitle": "ログインしておすすめを表示",
   "forYou.empty": "おすすめの準備がまだできていません",
   "forYou.emptyDesc":
-    "気になる商品をいくつか閲覧またはお気に入り登録すると、好みに合った商品をおすすめします。",
+    "気になる商品を閲覧・お気に入り登録するか、マイアバターを登録すると、好みに合った商品をおすすめします。",
   "price.free": "無料",
   "price.listed": "表示価格 {price}",
   "detail.label": "商品詳細",

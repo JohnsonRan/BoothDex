@@ -149,7 +149,7 @@ export const zh = {
   "forYou.signInTitle": "登录后查看猜你想看",
   "forYou.empty": "还没有足够的推荐依据",
   "forYou.emptyDesc":
-    "先浏览或收藏几件喜欢的商品，这里就会为你推荐相似风格的内容。",
+    "先浏览、收藏几件喜欢的商品，或登记你拥有的虚拟形象，这里就会为你推荐合适的内容。",
   "price.free": "免费",
   "price.listed": "标价 {price}",
   "detail.label": "商品详情",

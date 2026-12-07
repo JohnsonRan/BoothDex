@@ -1,10 +1,11 @@
 use boothdex_core::embed::{DIMS, HalfVector};
+use roaring::RoaringBitmap;
 
 use super::candidates::Seed;
 use super::cluster::{EmbeddedSeed, build_clusters, normalize};
 use super::score::rank;
-use super::*;
-use crate::catalog::{Catalog, DocInput, Scope};
+use super::seeds::{build_seeds, seed_weight};
+use crate::catalog::{Catalog, DocInput, Recommendations, Scope};
 use crate::search_request::Adult;
 
 pub(super) fn doc(id: i64, shop: &str) -> DocInput {
@@ -171,7 +172,7 @@ fn structured_fallback_ranks_matches_excludes_seen_and_respects_adult_and_bodies
     }];
 
     let safe_allowed = catalog.allowed_adult(Adult::Safe, false) - catalog.docs_for(&[1]);
-    let safe_rec = rank(&catalog, &seeds, &[], &[], &safe_allowed, now);
+    let safe_rec = rank(&catalog, &seeds, &[], &[], &[], &safe_allowed, now);
     let r = catalog
         .search(
             &crate::search_request::request("view=recommendations&per_page=20"),
@@ -187,7 +188,7 @@ fn structured_fallback_ranks_matches_excludes_seen_and_respects_adult_and_bodies
     assert!(r.ids.iter().position(|&id| id == 3) < r.ids.iter().position(|&id| id == 4));
 
     let adult_allowed = catalog.allowed_adult(Adult::Include, true) - catalog.docs_for(&[1]);
-    let adult_rec = rank(&catalog, &seeds, &[], &[], &adult_allowed, now);
+    let adult_rec = rank(&catalog, &seeds, &[], &[], &[], &adult_allowed, now);
     let r_all = catalog
         .search(
             &crate::search_request::request("view=recommendations&content_rating=all&per_page=20"),
@@ -267,6 +268,7 @@ fn shop_diversity_and_cluster_balance_hold_and_small_catalogues_fill() {
     let rec = rank(
         &catalog,
         &seeds,
+        &[],
         &[0.7, 0.3],
         &[c0_hits, c1_hits],
         &allowed,
@@ -383,7 +385,7 @@ fn structured_score_follows_avatar_subcategory_and_specific_tags() {
                 weight: 1.0,
             })
             .into();
-        super::candidates::UserProfile::build(&catalog, &seeds)
+        super::candidates::UserProfile::build(&catalog, &seeds, &[])
     };
     let profile = history([1, 2, 3]);
     let score = |id: i64| profile.struct_score(&catalog, catalog.doc(id).unwrap(), now);
@@ -422,4 +424,223 @@ fn structured_score_follows_avatar_subcategory_and_specific_tags() {
         score(16),
         score(13)
     );
+}
+
+fn fits(id: i64, shop: &str, avatars: &[&str], leaf: &str, likes: i32) -> DocInput {
+    let mut d = doc(id, shop);
+    d.avatars = avatars.iter().map(|&a| a.into()).collect();
+    d.categories = vec![(leaf.into(), true)];
+    d.likes = likes;
+    d
+}
+
+fn slugs(names: &[&str]) -> Vec<String> {
+    names.iter().map(|&n| n.into()).collect()
+}
+
+fn seeds_of(catalog: &Catalog, ids: &[i64]) -> Vec<Seed> {
+    ids.iter()
+        .map(|&id| Seed {
+            doc: catalog.doc(id).unwrap(),
+            item_id: id,
+            weight: 1.0,
+        })
+        .collect()
+}
+
+/// Item ids of `rec`, best first.
+fn ranked_ids(catalog: &Catalog, rec: &Recommendations) -> Vec<i64> {
+    let mut docs: Vec<(u32, f32)> = rec.scores.iter().map(|(&d, &s)| (d, s)).collect();
+    docs.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
+    docs.into_iter()
+        .map(|(d, _)| catalog.ids[d as usize])
+        .collect()
+}
+
+/// Without a history, the owned avatars alone pick the items: each owned avatar, no other avatar, no item without an
+/// avatar and no avatar body, with shops spread.
+#[test]
+fn cold_start_recommends_only_owned_avatar_items_with_shops_spread() {
+    let now = 1_700_000_000i64;
+    let mut docs: Vec<DocInput> = (1..=10)
+        .map(|id| fits(id, "mono", &["shinano"], "hair", 900))
+        .collect();
+    docs.extend((11..=20).map(|id| fits(id, &format!("s{id}"), &["shinano"], "hair", 100)));
+    docs.extend((21..=25).map(|id| fits(id, &format!("s{id}"), &["manuka"], "shoes", 100)));
+    docs.extend((26..=30).map(|id| fits(id, &format!("s{id}"), &["karin"], "hair", 5_000)));
+    docs.extend((31..=33).map(|id| fits(id, &format!("s{id}"), &[], "hair", 5_000)));
+    let mut body = fits(34, "body", &["shinano"], "hair", 5_000);
+    body.booth_category = Some("3D Characters".into());
+    docs.push(body);
+    let catalog = Catalog::build(docs, now, None).unwrap();
+    let allowed = catalog.allowed_adult(Adult::Safe, false);
+    let owned = slugs(&["shinano", "manuka", "gone"]);
+
+    let rec = rank(&catalog, &[], &owned, &[], &[], &allowed, now);
+    let ids = ranked_ids(&catalog, &rec);
+    let mut expected: Vec<i64> = (1..=25).collect();
+    let mut got = ids.clone();
+    got.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(got, expected, "only owned avatar items: {ids:?}");
+    let mono_top10 = ids.iter().take(10).filter(|&&id| id <= 10).count();
+    assert!(mono_top10 <= 2, "one shop leads the top: {ids:?}");
+
+    // an avatar the catalogue no longer lists, or owned avatars without an allowed item, recommend nothing
+    assert!(
+        rank(&catalog, &[], &slugs(&["gone"]), &[], &[], &allowed, now)
+            .docs
+            .is_empty()
+    );
+    let none_owned = &allowed - &catalog.docs_for(&(1..=25).collect::<Vec<_>>());
+    assert!(
+        rank(&catalog, &[], &owned, &[], &[], &none_owned, now)
+            .docs
+            .is_empty()
+    );
+}
+
+/// With a history, an owned avatar outranks a browsed one the account does not own, browsing an owned avatar adds to
+/// it, and a browsed avatar still beats one neither browsed nor owned.
+#[test]
+fn owned_avatars_lead_the_avatar_score_of_a_history() {
+    let now = 1_700_000_000i64;
+    let mut docs = vec![
+        fits(1, "seed", &["airi"], "hair", 10),
+        fits(2, "seed", &["karin"], "hair", 10),
+        fits(3, "seed", &["karin"], "hair", 10),
+        fits(4, "seed", &["karin"], "hair", 10),
+    ];
+    for (id, avatar) in [(11, "airi"), (12, "bell"), (13, "karin"), (14, "lime")] {
+        docs.push(fits(id, &format!("s{id}"), &[avatar], "hair", 10));
+    }
+    let catalog = Catalog::build(docs, now, None).unwrap();
+    let seeds = seeds_of(&catalog, &[1, 2, 3, 4]);
+    let profile =
+        super::candidates::UserProfile::build(&catalog, &seeds, &slugs(&["bell", "airi"]));
+    let score = |id: i64| profile.struct_score(&catalog, catalog.doc(id).unwrap(), now);
+    let avatar_part = |id: i64| (score(id) - score(14)) / 0.35;
+
+    // browsed and owned 1.0, owned 0.85, browsed most but not owned 0.6, neither 0
+    for (id, aff) in [(11, 1.0), (12, 0.85), (13, 0.6)] {
+        assert!(
+            (avatar_part(id) - aff).abs() < 1e-4,
+            "item {id}: {}",
+            avatar_part(id)
+        );
+    }
+
+    // without owned avatars the history's avatar weights rank as before
+    let plain = super::candidates::UserProfile::build(&catalog, &seeds, &[]);
+    let plain_score = |id: i64| plain.struct_score(&catalog, catalog.doc(id).unwrap(), now);
+    assert!(plain_score(13) > plain_score(11) && plain_score(11) > plain_score(12));
+    assert!((plain_score(12) - plain_score(14)).abs() < 1e-6);
+}
+
+/// Owned avatars past the three strongest still recall their items in the history's main category, although the
+/// strongest avatar's trending items would fill the pool.
+#[test]
+fn every_owned_avatar_is_recalled_in_the_main_category() {
+    let now = 1_700_000_000i64;
+    let mut docs: Vec<DocInput> = (1..=300)
+        .map(|id| fits(id, &format!("a{}", id % 50), &["a-main"], "hair", 100))
+        .collect();
+    for (id, avatar) in [
+        (401, "b-own"),
+        (402, "c-own"),
+        (403, "d-own"),
+        (404, "e-own"),
+    ] {
+        docs.push(fits(id, &format!("s{id}"), &[avatar], "hair", 1));
+    }
+    docs.extend((501..=800).map(|id| fits(id, &format!("f{}", id % 50), &["far"], "shoes", 1_000)));
+    let catalog = Catalog::build(docs, now, None).unwrap();
+    let seeds = seeds_of(&catalog, &[1, 2, 3]);
+    let allowed = catalog.allowed_adult(Adult::Safe, false) - catalog.docs_for(&[1, 2, 3]);
+    let owned = slugs(&["a-main", "b-own", "c-own", "d-own", "e-own"]);
+    let recalled = |owned: &[String]| -> Vec<i64> {
+        super::candidates::UserProfile::build(&catalog, &seeds, owned)
+            .recall(&catalog, &allowed, now)
+            .into_iter()
+            .map(|d| catalog.ids[d as usize])
+            .collect()
+    };
+
+    let with_owned = recalled(&owned);
+    for id in 401..=404 {
+        assert!(with_owned.contains(&id), "owned item {id} missing");
+    }
+    // the same history without owned avatars does not reach them
+    let without = recalled(&[]);
+    assert!((401..=404).all(|id| !without.contains(&id)), "{without:?}");
+}
+
+/// A history without avatar items keeps universal items first and its recall unscoped, whatever the account owns.
+#[test]
+fn owned_avatars_do_not_take_over_a_history_without_avatar_items() {
+    let now = 1_700_000_000i64;
+    let mut docs: Vec<DocInput> = (1..=5)
+        .map(|id| fits(id, "seed", &[], "world--prop", 10))
+        .collect();
+    docs.push(fits(6, "s6", &[], "world--prop", 10));
+    docs.push(fits(7, "s7", &["shinano"], "world--prop", 10));
+    docs.extend((101..=400).map(|id| fits(id, &format!("h{}", id % 50), &["shinano"], "hair", 10)));
+    docs.extend((501..=800).map(|id| fits(id, &format!("m{}", id % 50), &[], "music", 1_000)));
+    let catalog = Catalog::build(docs, now, None).unwrap();
+    let seeds = seeds_of(&catalog, &[1, 2, 3]);
+    let allowed = catalog.allowed_adult(Adult::Safe, false) - catalog.docs_for(&[1, 2, 3]);
+    let owned = slugs(&["shinano"]);
+
+    let profile = super::candidates::UserProfile::build(&catalog, &seeds, &owned);
+    let score = |id: i64| profile.struct_score(&catalog, catalog.doc(id).unwrap(), now);
+    assert!(
+        score(6) > score(7),
+        "universal {} owned {}",
+        score(6),
+        score(7)
+    );
+
+    let recall = |owned: &[String]| -> RoaringBitmap {
+        super::candidates::UserProfile::build(&catalog, &seeds, owned)
+            .recall(&catalog, &allowed, now)
+            .into_iter()
+            .collect()
+    };
+    let with_owned = recall(&owned);
+    assert_eq!(with_owned, recall(&[]));
+    assert!(with_owned.contains(catalog.doc(501).unwrap()));
+    assert!(!with_owned.contains(catalog.doc(101).unwrap()));
+}
+
+/// A cluster's scoped search takes the owned avatars, the cluster's own first, then in registration order, and none
+/// for a cluster without avatar items.
+#[test]
+fn cluster_scope_prefers_owned_avatars() {
+    let now = 1_700_000_000i64;
+    let docs = vec![
+        fits(1, "s", &["c-own"], "hair", 10),
+        fits(2, "s", &["c-own"], "hair", 10),
+        fits(3, "s", &["b-own"], "hair", 10),
+        fits(4, "s", &["d-own"], "hair", 10),
+        fits(5, "s", &["e-own"], "hair", 10),
+        fits(6, "s", &["other"], "hair", 10),
+        fits(7, "s", &[], "world--prop", 10),
+    ];
+    let catalog = Catalog::build(docs, now, None).unwrap();
+    let cluster = |ids: &[i64]| -> Vec<(u32, f32)> {
+        ids.iter()
+            .map(|&id| (catalog.doc(id).unwrap(), 1.0))
+            .collect()
+    };
+    let top = |ids: &[i64], owned: &[&str]| {
+        super::candidates::cluster_top_avatars(&catalog, &cluster(ids), &slugs(owned))
+    };
+
+    assert!(top(&[7], &["c-own"]).is_empty());
+    assert_eq!(
+        top(&[1, 2, 3, 6], &["e-own", "b-own", "gone", "c-own", "d-own"]),
+        ["c-own", "b-own", "e-own", "d-own"]
+    );
+    // without an owned avatar in the catalogue, the cluster's own avatars
+    assert_eq!(top(&[1, 2, 3, 6], &["gone"]), ["c-own", "b-own", "other"]);
 }

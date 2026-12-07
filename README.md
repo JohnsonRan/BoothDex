@@ -76,7 +76,7 @@ Browsing and accounts:
   is marked, with how many it fits when more than one; the mark's accessible name lists them.
 - A "Back to top" button after one screen of scrolling, which keeps the filters and results.
 - An item opens in a dialog with the full BOOTH gallery, variations, title translations and image download.
-- Personalized recommendations (for signed-in accounts, based on favourites and viewing history), favourites, recently viewed items, a remembered avatar, and saved searches you can rename and follow by RSS.
+- Personalized recommendations (for signed-in accounts, based on favourites, viewing history and owned avatars), favourites, recently viewed items, a remembered avatar, and saved searches you can rename and follow by RSS.
 - Display name, password and passkeys in Settings; a new password signs your other devices out. Passkeys prefer post-quantum ML-DSA (87/65/44) with ES384 and RS256 fallbacks, support browser autofill sign-in, and do not permit 256-bit elliptic curves.
 - A guestbook in the top bar that needs no account (a nickname, up to 500 characters in 10 lines and a
   Cloudflare Turnstile check). An admin hides or deletes messages and closes one as completed or as not planned.

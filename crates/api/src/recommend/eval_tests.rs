@@ -207,7 +207,7 @@ async fn for_you_calibration_on_a_catalogue() {
         let clusters = build_clusters(&embedded);
         let cluster_avatars: Vec<Vec<String>> = clusters
             .iter()
-            .map(|c| cluster_top_avatars(catalog, &c.docs))
+            .map(|c| cluster_top_avatars(catalog, &c.docs, &[]))
             .collect();
         let hits = hnsw::retrieve_neighbours(
             &pool,
@@ -227,7 +227,7 @@ async fn for_you_calibration_on_a_catalogue() {
         );
         let shares: Vec<f32> = clusters.iter().map(|c| c.share).collect();
 
-        let profile = UserProfile::build(catalog, &seeds);
+        let profile = UserProfile::build(catalog, &seeds, &[]);
         let recalled = profile.recall(catalog, &allowed, now);
         let signals = score::rank_with_profile(catalog, &profile, &recalled, &[], &[], now);
         let hybrid = score::rank_with_profile(catalog, &profile, &recalled, &shares, &hits, now);

@@ -155,7 +155,7 @@ export const en: Dict = {
   "forYou.signInTitle": "Sign in to see recommendations",
   "forYou.empty": "Nothing to recommend yet",
   "forYou.emptyDesc":
-    "Browse or favourite a few items so we can recommend similar ones.",
+    "Browse or favourite a few items, or add avatars you own, so we can recommend matching items.",
   "price.free": "Free",
   "price.listed": "Listed at {price}",
   "detail.label": "Item details",

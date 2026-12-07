@@ -28,15 +28,16 @@ struct Candidate {
 pub(super) fn rank(
     catalog: &Catalog,
     seeds: &[Seed],
+    owned_slugs: &[String],
     cluster_shares: &[f32],
     vector_hits: &[Vec<(u32, f32)>],
     allowed: &RoaringBitmap,
     now: i64,
 ) -> Recommendations {
-    if seeds.is_empty() || allowed.is_empty() {
+    if allowed.is_empty() {
         return Recommendations::default();
     }
-    let profile = UserProfile::build(catalog, seeds);
+    let profile = UserProfile::build(catalog, seeds, owned_slugs);
     let recalled = profile.recall(catalog, allowed, now);
     rank_with_profile(
         catalog,
