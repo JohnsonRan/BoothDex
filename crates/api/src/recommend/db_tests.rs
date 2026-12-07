@@ -79,7 +79,19 @@ async fn build_state_now(pool: PgPool, version: i64) -> Arc<AppState> {
         catalog,
         category_phrases: Default::default(),
         related: Default::default(),
-        avatars: crate::Lookup::new(Vec::new()),
+        avatars: crate::Lookup::new(
+            [
+                ("shinano", "Shinano"),
+                ("manuka", "Manuka"),
+                ("kikyo", "Kikyo"),
+            ]
+            .map(|(slug, en)| {
+                let entry =
+                    json!({ "slug": slug, "en": en, "ja": null, "ko": null, "image_url": null });
+                (vec![slug.to_owned()], entry, 1)
+            })
+            .into(),
+        ),
         authors: crate::Lookup::new(Vec::new()),
         tags: crate::Lookup::new(Vec::new()),
         booth_tags: crate::Lookup::new(Vec::new()),
@@ -422,6 +434,135 @@ async fn for_you_other_users_view_does_not_prevent_caching(pool: PgPool) {
         let r1: Value = http.get(format!("{base}/api/v1/me/recommendations")).header("cookie", "session=tok-u").send().await.unwrap().json().await.unwrap();
         let r2: Value = http.get(format!("{base}/api/v1/me/recommendations")).header("cookie", "session=tok-u").send().await.unwrap().json().await.unwrap();
         assert_eq!(r1["recommendation_version"], r2["recommendation_version"]);
+    })
+    .await;
+}
+
+/// Adds to `setup_fixture` the avatar `manuka` with two hair items of their own shops, 6 and 7, and the avatar `kikyo`
+/// with one adult item, 8.
+async fn add_owned_fixture(pool: &PgPool) {
+    sqlx::raw_sql(
+        "insert into items (id, title, author_name, author_uri, is_adult, status, scraped_at)
+         values (6, 'Item 6', 's6', 'https://example.test', false, 'ok', now()),
+                (7, 'Item 7', 's7', 'https://example.test', false, 'ok', now()),
+                (8, 'Item 8', 's8', 'https://example.test', true, 'ok', now());
+         insert into avatars (slug, name_en) values ('manuka', 'Manuka'), ('kikyo', 'Kikyo') on conflict (slug) do nothing;
+         insert into item_avatars (item_id, avatar_slug) values (6, 'manuka'), (7, 'manuka'), (8, 'kikyo');
+         insert into item_categories (item_id, category_slug, is_primary) values (6, 'hair', true), (7, 'hair', true);",
+    )
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+fn item_ids(body: &Value) -> Vec<i64> {
+    body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["id"].as_i64().unwrap())
+        .collect()
+}
+
+#[sqlx::test(migrations = "../core/migrations")]
+#[ignore = "requires PostgreSQL with pgvector"]
+async fn for_you_cold_start_follows_owned_avatars(pool: PgPool) {
+    multi_thread(async move {
+        setup_fixture(&pool).await;
+        add_owned_fixture(&pool).await;
+        let state = build_state_now(pool, 40).await;
+        let base = serve(state).await;
+        let http = reqwest::Client::new();
+        let get = || async {
+            let res = http
+                .get(format!("{base}/api/v1/me/recommendations"))
+                .header("cookie", "session=tok-u")
+                .send()
+                .await
+                .unwrap();
+            res.json::<Value>().await.unwrap()
+        };
+        let own = |slugs: &'static [&'static str]| {
+            http.put(format!("{base}/api/v1/me/avatars"))
+                .header("cookie", "session=tok-u")
+                .json(&json!({ "slugs": slugs }))
+                .send()
+        };
+
+        let body = get().await;
+        assert_eq!(body["recommendation"], "empty");
+        // an owned avatar with no safe item leaves the account without recommendations
+        assert_eq!(own(&["kikyo"]).await.unwrap().status(), StatusCode::OK);
+        let body = get().await;
+        assert_eq!(body["recommendation"], "empty");
+        assert!(body.get("recommendation_version").is_none());
+
+        assert_eq!(own(&["manuka"]).await.unwrap().status(), StatusCode::OK);
+        let body = get().await;
+        assert_eq!(body["recommendation"], "signals");
+        let v1 = body["recommendation_version"].as_u64().unwrap();
+        let mut ids = item_ids(&body);
+        ids.sort_unstable();
+        assert_eq!(ids, [6, 7]);
+
+        // the warm entry gives way to the new list: the safe shinano items only
+        assert_eq!(own(&["shinano"]).await.unwrap().status(), StatusCode::OK);
+        let body = get().await;
+        assert!(body["recommendation_version"].as_u64().unwrap() > v1);
+        let mut ids = item_ids(&body);
+        ids.sort_unstable();
+        assert_eq!(ids, [1, 2, 3]);
+
+        assert_eq!(own(&[]).await.unwrap().status(), StatusCode::OK);
+        let body = get().await;
+        assert_eq!(body["recommendation"], "empty");
+        assert!(body.get("recommendation_version").is_none());
+    })
+    .await;
+}
+
+#[sqlx::test(migrations = "../core/migrations")]
+#[ignore = "requires PostgreSQL with pgvector"]
+async fn for_you_history_moves_toward_a_newly_owned_avatar(pool: PgPool) {
+    multi_thread(async move {
+        let user_id = setup_fixture(&pool).await;
+        add_owned_fixture(&pool).await;
+        sqlx::query("insert into item_views (user_id, item_id) values ($1, 1)")
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let state = build_state_now(pool, 50).await;
+        let base = serve(state).await;
+        let http = reqwest::Client::new();
+        let get = || async {
+            let res = http
+                .get(format!("{base}/api/v1/me/recommendations"))
+                .header("cookie", "session=tok-u")
+                .send()
+                .await
+                .unwrap();
+            res.json::<Value>().await.unwrap()
+        };
+
+        let before = get().await;
+        assert_eq!(item_ids(&before)[0], 2);
+        let v1 = before["recommendation_version"].as_u64().unwrap();
+        assert_eq!(get().await["recommendation_version"].as_u64(), Some(v1));
+
+        let res = http
+            .put(format!("{base}/api/v1/me/avatars"))
+            .header("cookie", "session=tok-u")
+            .json(&json!({ "slugs": ["manuka"] }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        let after = get().await;
+        assert!(after["recommendation_version"].as_u64().unwrap() > v1);
+        let ids = item_ids(&after);
+        let at = |id: i64| ids.iter().position(|&i| i == id).unwrap();
+        assert!(at(6) < at(2) && at(7) < at(2), "{ids:?}");
     })
     .await;
 }

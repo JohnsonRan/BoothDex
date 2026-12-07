@@ -11,7 +11,9 @@ import { ToggleButton } from "@astryxdesign/core/ToggleButton";
 import type { ReactElement } from "react";
 import { useUi } from "@/components/providers";
 import { FEATURES, type Feature, type Filters, RANGES } from "@/lib/catalog";
+import { picksOwned, useOwnedAvatars } from "@/lib/owned-avatars";
 import { LOCALES } from "@/lib/settings-core";
+import { avatarChoices } from "./avatar-choices";
 import {
   CLAUSE_CLEAR,
   type ClauseKey,
@@ -28,7 +30,9 @@ import { useFilterUrl } from "./filter-url";
 import { PriceClause } from "./price-clause";
 import { TagClause } from "./tag-clause";
 
-type Option = { value: string; label: string; description?: string };
+type Option =
+  | { value: string; label: string; description?: string }
+  | { type: "divider" };
 
 /** The row's clauses for the current view, in order; each element is keyed (OverflowList folds by index). */
 export function useClauses(
@@ -43,6 +47,8 @@ export function useClauses(
       ? t("title.count", { n: (v ?? 0).toLocaleString(LOCALES[ui]) })
       : undefined;
   const avatars = f.view === "avatars";
+  const owned = useOwnedAvatars();
+  const avatarField = avatarChoices(f.avatar, owned, names.avatars, t);
 
   // renderFilterControl: unset the trigger reads as the field; set, as the clause
   const one = (
@@ -52,6 +58,7 @@ export function useClauses(
     value: string,
     onChange: (v: string) => void,
     hasSearch?: boolean,
+    renderText?: string,
   ) => (
     <Selector
       key={key}
@@ -63,7 +70,7 @@ export function useClauses(
       hasSearch={hasSearch}
       options={options}
       value={value || null}
-      renderValue={() => texts[key]}
+      renderValue={() => renderText ?? texts[key]}
       controlStyle={value ? FILTER_FILL : undefined}
       onChange={(v) => (v == null ? apply(CLAUSE_CLEAR[key]) : onChange(v))}
     />
@@ -129,10 +136,16 @@ export function useClauses(
       one(
         "avatar",
         t("filter.avatar"),
-        names.avatars.map(([value, label]) => ({ value, label })),
-        f.avatar,
+        avatarField.options,
+        avatarField.value,
         (avatar) => apply({ avatar }),
         true,
+        picksOwned(f.avatar, owned)
+          ? t("filter.clause", {
+              field: t("filter.avatar"),
+              value: t("strip.mine"),
+            })
+          : undefined,
       ),
     // two ratings with the default unset, so the trigger reads as the bare field until "All" is chosen
     one(

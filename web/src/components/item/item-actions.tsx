@@ -28,38 +28,86 @@ import { OWNED_MAX, saveOwned, useOwnedAvatars } from "@/lib/owned-avatars";
 import { formatPrice, type Rates } from "@/lib/settings-core";
 import { boothUrl } from "./item-data";
 
-/** Whether the item fits the avatar the visitor filters by (master's banner): fits, not checked yet, or not marked. */
+type Fit =
+  | { kind: "fit"; avatar: AvatarRecord; extra: number }
+  | { kind: "miss"; avatar: AvatarRecord }
+  | { kind: "lookup"; slug: string }
+  | null;
+
+/**
+ * What the banner says. With avatars picked: the item's fit with the first of them (the picked order), else the
+ * single picked avatar not fitted, known from the owned list or to be looked up; several picked and none fitted
+ * tell nothing, as the tiles' fit marks do. With none picked: the same for the owned avatars (the order
+ * registered), for an item that is fitted to avatars and not an avatar body; one owned avatar is also named when
+ * it does not fit.
+ */
+export function resolveAvatarFit(
+  item: ItemResponse,
+  pickedSlugs: string[],
+  owned: AvatarRecord[],
+): Fit {
+  if (pickedSlugs.length) {
+    const unique = [...new Set(pickedSlugs)];
+    const bySlug = new Map(item.linked_avatars.map((a) => [a.slug, a]));
+    const fits = unique.flatMap((s) => bySlug.get(s) ?? []);
+    if (fits.length)
+      return { kind: "fit", avatar: fits[0], extra: fits.length - 1 };
+    if (unique.length > 1) return null;
+    const known = owned.find((a) => a.slug === unique[0]);
+    return known
+      ? { kind: "miss", avatar: known }
+      : { kind: "lookup", slug: unique[0] };
+  }
+  if (!owned.length || item.avatar_slug) return null;
+  const hits = new Map(item.linked_avatars.map((a) => [a.slug, a]));
+  const ownedFits = owned.flatMap((a) => {
+    const hit = hits.get(a.slug);
+    return hit ? [{ ...hit, image_url: hit.image_url ?? a.image_url }] : [];
+  });
+  if (ownedFits.length)
+    return { kind: "fit", avatar: ownedFits[0], extra: ownedFits.length - 1 };
+  return owned.length === 1 && item.linked_avatars.length
+    ? { kind: "miss", avatar: owned[0] }
+    : null;
+}
+
+/** Whether the item fits the avatar the visitor filters by or owns (master's banner): fits, not checked yet, or not marked. */
 export function AvatarFit({ item }: { item: ItemResponse }) {
   const { t, ui } = useUi();
   const { filters } = useFilterUrl();
-  const picked = avatarSlugs(filters.avatar);
-  // several picked (the owned avatars): only a fit is told, as the tiles' fit marks tell it
-  const slug = picked.length === 1 ? picked[0] : "";
-  const fits = item.linked_avatars.filter((a) => picked.includes(a.slug));
-  const linked = fits[0];
+  const owned = useOwnedAvatars();
+  const resolved = resolveAvatarFit(item, avatarSlugs(filters.avatar), owned);
+  const lookup = resolved?.kind === "lookup" ? resolved.slug : "";
   const [other, setOther] = useState<AvatarRecord | null>(null);
   useEffect(() => {
-    if (!slug || linked) return;
+    if (!lookup) return;
     let live = true;
     // the same list the avatar strip shows (master browse.tsx:153)
     api<{ items: AvatarRecord[] }>("/api/v1/avatars?per_page=60")
       .then(
-        (r) => live && setOther(r.items.find((a) => a.slug === slug) ?? null),
+        (r) => live && setOther(r.items.find((a) => a.slug === lookup) ?? null),
       )
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [slug, linked]);
-  const avatar = linked ?? other;
-  if (!picked.length || !avatar) return null;
+  }, [lookup]);
+  const avatar =
+    resolved?.kind === "lookup"
+      ? other?.slug === lookup
+        ? other
+        : null
+      : resolved?.avatar;
+  if (!resolved || !avatar) return null;
+  const fit = resolved.kind === "fit";
   const name =
-    avatarName(avatar, ui) + (fits.length > 1 ? ` +${fits.length - 1}` : "");
+    avatarName(avatar, ui) +
+    (resolved.kind === "fit" && resolved.extra ? ` +${resolved.extra}` : "");
   return (
     <Banner
-      status={linked ? "success" : item.needs_enrichment ? "info" : "warning"}
+      status={fit ? "success" : item.needs_enrichment ? "info" : "warning"}
       title={
-        linked
+        fit
           ? t("detail.fits", { name })
           : item.needs_enrichment
             ? t("detail.notAnalysed", { name })

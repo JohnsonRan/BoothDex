@@ -7,6 +7,8 @@ use super::{KNOWN_LEAF_SHARE, UserProfile};
 use crate::catalog::Catalog;
 
 const STRUCTURED_CANDIDATES: usize = 800;
+/// Trending items recalled per owned avatar without a history, at least.
+const OWNED_AVATAR_MIN: usize = 80;
 const TAG_FULL_LIMIT: u64 = 2_000;
 const TAG_BROAD_TRENDING: usize = 500;
 const TAG_UNSCOPED_TRENDING: usize = 1_500;
@@ -15,8 +17,10 @@ const EXPLORE_CANDIDATES: usize = 100;
 
 impl UserProfile {
     pub(crate) fn recall(&self, catalog: &Catalog, allowed: &RoaringBitmap, now: i64) -> Vec<u32> {
+        if !self.has_history {
+            return self.recall_owned(catalog, allowed, now);
+        }
         let mut seen = RoaringBitmap::new();
-        let top_avatars = top_keys(&self.avatar_aff, 3);
         let cat_aff: FxHashMap<u32, f32> = self
             .leaf_cat_aff
             .iter()
@@ -24,12 +28,12 @@ impl UserProfile {
             .map(|(&c, &a)| (c, a))
             .collect();
         let top_cats = top_keys(&cat_aff, 4);
-        let mut avatar_mask = RoaringBitmap::new();
-        for &(aid, _) in &top_avatars {
-            if let Some(abm) = catalog.avatars.get(catalog.profile.avatar_name(aid)) {
-                avatar_mask |= abm;
-            }
-        }
+        let (top_avatars, owned_rest) = self.avatar_scopes(catalog);
+        let scopes: Vec<&RoaringBitmap> = (top_avatars.iter())
+            .filter_map(|&a| catalog.avatars.get(catalog.profile.avatar_name(a)))
+            .chain(&owned_rest)
+            .collect();
+        let avatar_mask = scopes.iter().fold(RoaringBitmap::new(), |m, &s| m | s);
 
         for (tid, _) in top_keys(&self.booth_tag_aff, 8) {
             if let Some(bm) = catalog.booth_tags.get(catalog.profile.booth_tag_name(tid)) {
@@ -47,15 +51,12 @@ impl UserProfile {
             }
         }
 
-        for &(aid, _) in &top_avatars {
-            let Some(abm) = catalog.avatars.get(catalog.profile.avatar_name(aid)) else {
-                continue;
-            };
+        for abm in &scopes {
             for &(cid, _) in &top_cats {
                 let Some(cbm) = catalog.cats.get(catalog.profile.cat_name(cid)) else {
                     continue;
                 };
-                let combined = (abm & cbm) & allowed;
+                let combined = (*abm & cbm) & allowed;
                 if !combined.is_empty() {
                     top_trending_from(catalog, &combined, 120, &mut seen);
                 }
@@ -68,31 +69,15 @@ impl UserProfile {
                     top_trending_from(catalog, &(cbm & allowed), 150, &mut seen);
                 }
             }
-            for &(aid, _) in &top_avatars {
-                if let Some(abm) = catalog.avatars.get(catalog.profile.avatar_name(aid)) {
-                    top_trending_from(catalog, &(abm & allowed), 150, &mut seen);
-                }
+            for abm in &scopes {
+                top_trending_from(catalog, &(*abm & allowed), 150, &mut seen);
             }
         }
         if seen.len() < 200 {
             top_trending_from(catalog, allowed, 200, &mut seen);
         }
 
-        let mut ranked: Vec<(u32, f32)> = seen
-            .iter()
-            .map(|d| (d, self.struct_score(catalog, d, now)))
-            .collect();
-        let cmp = |a: &(u32, f32), b: &(u32, f32)| {
-            b.1.total_cmp(&a.1)
-                .then_with(|| catalog.trending(b.0).total_cmp(&catalog.trending(a.0)))
-                .then(a.0.cmp(&b.0))
-        };
-        if ranked.len() > STRUCTURED_CANDIDATES {
-            ranked.select_nth_unstable_by(STRUCTURED_CANDIDATES - 1, cmp);
-            ranked.truncate(STRUCTURED_CANDIDATES);
-        }
-        ranked.sort_unstable_by(cmp);
-        let mut out: Vec<u32> = ranked.into_iter().map(|(d, _)| d).collect();
+        let mut out = self.top_scored(catalog, &seen, now);
 
         // the exploration share (score.rs) needs items outside the known subcategories, and they would lose the cut above
         let mut known = RoaringBitmap::new();
@@ -116,6 +101,65 @@ impl UserProfile {
         out.extend(&explore);
         out
     }
+
+    /// The three strongest avatars and, as one more scope, the owned avatars past them. A history without avatar items
+    /// gets neither, so its recall stays unscoped whatever the account owns.
+    fn avatar_scopes(&self, catalog: &Catalog) -> (Vec<u32>, Option<RoaringBitmap>) {
+        if self.avatar_focus <= 0.0 {
+            return (Vec::new(), None);
+        }
+        let top: Vec<u32> = top_keys(&self.avatar_aff, 3)
+            .into_iter()
+            .map(|(a, _)| a)
+            .collect();
+        let rest: Vec<u32> = (self.owned_avatars.iter().copied())
+            .filter(|a| !top.contains(a))
+            .collect();
+        let owned_rest = (!rest.is_empty()).then(|| avatars_bitmap(catalog, &rest));
+        (top, owned_rest)
+    }
+
+    /// Without a history, only the owned avatars' trending items, an even share each, so one large avatar does not
+    /// crowd out the rest.
+    fn recall_owned(&self, catalog: &Catalog, allowed: &RoaringBitmap, now: i64) -> Vec<u32> {
+        let per_avatar =
+            (STRUCTURED_CANDIDATES / self.owned_avatars.len().max(1)).max(OWNED_AVATAR_MIN);
+        let mut seen = RoaringBitmap::new();
+        for &a in &self.owned_avatars {
+            if let Some(abm) = catalog.avatars.get(catalog.profile.avatar_name(a)) {
+                top_trending_from(catalog, &(abm & allowed), per_avatar, &mut seen);
+            }
+        }
+        self.top_scored(catalog, &seen, now)
+    }
+
+    fn top_scored(&self, catalog: &Catalog, seen: &RoaringBitmap, now: i64) -> Vec<u32> {
+        let mut ranked: Vec<(u32, f32)> = seen
+            .iter()
+            .map(|d| (d, self.struct_score(catalog, d, now)))
+            .collect();
+        let cmp = |a: &(u32, f32), b: &(u32, f32)| {
+            b.1.total_cmp(&a.1)
+                .then_with(|| catalog.trending(b.0).total_cmp(&catalog.trending(a.0)))
+                .then(a.0.cmp(&b.0))
+        };
+        if ranked.len() > STRUCTURED_CANDIDATES {
+            ranked.select_nth_unstable_by(STRUCTURED_CANDIDATES - 1, cmp);
+            ranked.truncate(STRUCTURED_CANDIDATES);
+        }
+        ranked.sort_unstable_by(cmp);
+        ranked.into_iter().map(|(d, _)| d).collect()
+    }
+}
+
+fn avatars_bitmap(catalog: &Catalog, avatar_ids: &[u32]) -> RoaringBitmap {
+    let mut mask = RoaringBitmap::new();
+    for &aid in avatar_ids {
+        if let Some(abm) = catalog.avatars.get(catalog.profile.avatar_name(aid)) {
+            mask |= abm;
+        }
+    }
+    mask
 }
 
 fn top_keys(map: &FxHashMap<u32, f32>, limit: usize) -> Vec<(u32, f32)> {

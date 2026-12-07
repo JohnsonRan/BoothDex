@@ -155,7 +155,7 @@ export const ja: Dict = {
   "forYou.signInTitle": "ログインしておすすめを表示",
   "forYou.empty": "おすすめの準備がまだできていません",
   "forYou.emptyDesc":
-    "気になる商品をいくつか閲覧またはお気に入り登録すると、好みに合った商品をおすすめします。",
+    "気になる商品を閲覧・お気に入り登録するか、マイアバターを登録すると、好みに合った商品をおすすめします。",
   "price.free": "無料",
   "price.listed": "表示価格 {price}",
   "detail.label": "商品詳細",
@@ -186,6 +186,8 @@ export const ja: Dict = {
   "detail.unavailable": "購入不可",
   "detail.allAvatars": "すべて表示（{n}）",
   "detail.avatars": "対応アバター · {n}",
+  "detail.ownedAvatar": "所持",
+  "detail.activeAvatar": "現在の絞り込み",
   "detail.bio": "説明",
   "detail.more": "もっと見る",
   "detail.less": "閉じる",

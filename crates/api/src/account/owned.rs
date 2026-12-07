@@ -31,13 +31,20 @@ fn listed(snap: &Snapshot, slugs: &[String]) -> OwnedAvatars {
     OwnedAvatars { items }
 }
 
+/// The slugs `user_id` owns, in registration order.
+pub(crate) async fn owned_slugs(
+    pool: &sqlx::PgPool,
+    user_id: i64,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar("select slug from owned_avatars where user_id = $1 order by position")
+        .bind(user_id)
+        .fetch_all(pool)
+        .await
+}
+
 pub(crate) async fn owned(s: &AppState, headers: &HeaderMap) -> Result<OwnedAvatars, ApiError> {
     let u = require_user(s, headers).await?;
-    let slugs: Vec<String> =
-        sqlx::query_scalar("select slug from owned_avatars where user_id = $1 order by position")
-            .bind(u.id)
-            .fetch_all(&s.pool)
-            .await?;
+    let slugs = owned_slugs(&s.pool, u.id).await?;
     Ok(listed(&s.snap(), &slugs))
 }
 
@@ -87,5 +94,6 @@ pub(crate) async fn replace(
         r => r?,
     };
     tx.commit().await?;
+    s.recommendations.invalidate(u.id);
     Ok(listed(&snap, &b.slugs))
 }

@@ -31,6 +31,7 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 
 pub(crate) use favourites::{FavouriteCache, favourite_ids};
+pub(crate) use owned::owned_slugs;
 pub(crate) use password::{LoginThrottle, dummy_hash, hash_password};
 pub(crate) use session::{secure_flag, sessions_json};
 pub(crate) use sign_in::registration_open;

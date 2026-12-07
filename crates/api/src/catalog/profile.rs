@@ -84,6 +84,13 @@ impl Csr {
     pub(crate) fn name(&self, id: u32) -> &str {
         &self.names[id as usize]
     }
+
+    pub(crate) fn id_of(&self, name: &str) -> Option<u32> {
+        self.names
+            .binary_search_by(|n| n.as_str().cmp(name))
+            .ok()
+            .map(|i| i as u32)
+    }
 }
 
 /// Forward metadata profile for every document in `Catalog`.
@@ -171,6 +178,10 @@ impl DocProfile {
 
     pub(crate) fn avatar_name(&self, id: u32) -> &str {
         self.avatars.name(id)
+    }
+
+    pub(crate) fn avatar_id(&self, slug: &str) -> Option<u32> {
+        self.avatars.id_of(slug)
     }
 
     pub(crate) fn cats_of(&self, doc: u32) -> &[u32] {

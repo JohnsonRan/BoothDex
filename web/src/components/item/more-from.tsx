@@ -117,11 +117,24 @@ export function MoreFrom({
                       height="100%"
                       onClick={() => open(x.id)}
                     >
-                      <SkeletonImage
-                        src={imgUrl(x, 0)}
-                        loading="lazy"
-                        decoding="async"
-                      />
+                      <span className="tile-cover">
+                        <SkeletonImage
+                          src={imgUrl(x, 0)}
+                          loading="lazy"
+                          decoding="async"
+                        />
+                        {x.linked_avatars.length > 0 && (
+                          <span
+                            className="tile-fit"
+                            role="img"
+                            data-fits={x.linked_avatars
+                              .map((a) => a.slug)
+                              .join(" ")}
+                          >
+                            <Icon icon="site:ownedAvatars" size="xsm" />
+                          </span>
+                        )}
+                      </span>
                     </ClickableCard>
                   </AspectRatio>
                   <Caption

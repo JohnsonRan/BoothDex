@@ -50,14 +50,14 @@ fn for_you_explores_subcategories_outside_the_history() {
         .into();
 
     // one seed's secondary subcategory does not make the whole subcategory familiar
-    let profile = UserProfile::build(&catalog, &seeds);
+    let profile = UserProfile::build(&catalog, &seeds, &[]);
     assert!(
         profile.explores(&catalog, catalog.doc(900).unwrap())
             && !profile.explores(&catalog, catalog.doc(1_000).unwrap())
     );
 
     let allowed = catalog.allowed_adult(Adult::Safe, false) - catalog.docs_for(&[1, 2, 3]);
-    let rec = rank(&catalog, &seeds, &[], &[], &allowed, now);
+    let rec = rank(&catalog, &seeds, &[], &[], &[], &allowed, now);
     let mut ordered: Vec<u32> = rec.docs.iter().collect();
     ordered.sort_unstable_by(|a, b| rec.scores[b].total_cmp(&rec.scores[a]));
     let top = |n: usize, ids: std::ops::Range<i64>| {

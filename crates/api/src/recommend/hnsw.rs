@@ -20,7 +20,7 @@ const PRIMARY_LIMIT: i64 = 150;
 const SECONDARY_LIMIT: i64 = 100;
 const SCOPED_LIMIT: i64 = 100;
 const MAX_SCOPED_CLUSTERS: usize = 2;
-const MIN_SCOPED_AVATAR_ITEMS: u64 = 5_000;
+pub(super) const MIN_SCOPED_AVATAR_ITEMS: u64 = 5_000;
 const MAX_PARALLEL_WORKERS: usize = 4;
 
 struct QuerySpec {
