@@ -7,7 +7,6 @@ use serde_json::json;
 use sqlx::PgPool;
 
 use super::harness::{Answer, ORIGIN, PASSWORD, Site, account};
-use super::name::tests::SENSITIVE;
 use super::soft::{Authenticator, Key};
 use super::stored::{MAX_CREDENTIAL_ID, StoredPasskey, to_b64url};
 
@@ -240,7 +239,7 @@ async fn labels_ids_and_other_accounts_passkeys(pool: PgPool) {
     let (ann, ann_session) = account(&pool, "ann", false, true).await;
     let (_, bob_session) = account(&pool, "bob", false, true).await;
     let mut a = es384();
-    for name in SENSITIVE.iter().chain(&["", "   ", &"x".repeat(65)]) {
+    for name in ["", "   ", "a\0b", &"x".repeat(65)] {
         let options = site
             .post("/me/passkeys/options", &ann_session, Some(json!({})))
             .await;
@@ -250,7 +249,7 @@ async fn labels_ids_and_other_accounts_passkeys(pool: PgPool) {
                 .await
                 .code(),
             (400, "bad_passkey_name"),
-            "{name}"
+            "{name:?}"
         );
     }
     let added = site.enrol(&ann_session, &mut a, None).await;
@@ -271,10 +270,19 @@ async fn labels_ids_and_other_accounts_passkeys(pool: PgPool) {
     );
 
     let path = format!("/me/passkeys/{id}");
-    for name in SENSITIVE {
+    for name in ["", "   ", "a\0b", &"x".repeat(65)] {
         assert_eq!(
             rename(&site, &ann_session, &path, name).await.code(),
-            (400, "bad_passkey_name")
+            (400, "bad_passkey_name"),
+            "{name:?}"
+        );
+    }
+    for name in ["4111 1111 1111 1111", "sk-abcdefghijklmnop"] {
+        let renamed = rename(&site, &ann_session, &path, name).await;
+        assert_eq!(
+            (renamed.status, renamed.body["name"].as_str()),
+            (200, Some(name)),
+            "{name}"
         );
     }
     let renamed = rename(&site, &ann_session, &path, "  Phone  ").await;

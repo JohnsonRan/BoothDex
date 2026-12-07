@@ -194,10 +194,7 @@ impl Refusal {
             Self::PasskeyLimitReached => (S::CONFLICT, "Passkey limit reached."),
             Self::PasskeyExists => (S::CONFLICT, "This passkey is already registered."),
             Self::UnknownPasskey => (S::NOT_FOUND, "Unknown passkey."),
-            Self::BadPasskeyName => (
-                S::BAD_REQUEST,
-                "Name must be 1-64 characters and must not look like a password, key or card number.",
-            ),
+            Self::BadPasskeyName => (S::BAD_REQUEST, "Name must be 1-64 characters."),
             Self::NoPasskeys => (S::BAD_REQUEST, "This account has no passkeys."),
         }
     }

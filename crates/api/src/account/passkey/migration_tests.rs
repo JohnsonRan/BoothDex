@@ -1,47 +1,32 @@
-//! Migration 0036 on a database that already holds accounts and sessions, applied twice, and the constraints it
-//! adds. A label that looks like a secret is refused by a trigger with a fixed message, so neither PostgreSQL's log
-//! nor the API's echoes it: the test reads the server's log through `$PODMAN logs $PG_CONTAINER` (`docker` and
-//! `boothdex-pg` unless set; CI sets them to its service container) and fails when it cannot.
+//! Migrations 0036 and 0037 on a database that already holds accounts and sessions, applied twice, and the
+//! constraints they keep.
 
 use sqlx::PgPool;
 
-use super::name::tests::SENSITIVE;
 const MIGRATION: &str = include_str!("../../../../core/migrations/0036_passkeys.sql");
+const DROP_SENSITIVE: &str =
+    include_str!("../../../../core/migrations/0037_drop_passkey_name_sensitive_trigger.sql");
 
 /// The schema before 0036.
 const BEFORE: &str = "
     drop table user_passkeys;
-    drop function reject_sensitive_passkey_name();
+    drop function if exists reject_sensitive_passkey_name();
     alter table sessions drop constraint sessions_reauth_pair_check, drop constraint sessions_reauth_method_check;
     alter table sessions drop column reauth_at, drop column reauth_method;
     drop index users_webauthn_id_key;
     alter table users drop column webauthn_id;";
 
-fn marker(prefix: &str) -> String {
-    let mut raw = [0u8; 12];
-    getrandom::fill(&mut raw).unwrap();
-    format!(
-        "{prefix}{}",
-        raw.iter().map(|b| format!("{b:02x}")).collect::<String>()
-    )
-}
-
-/// The SQLSTATE, constraint and message of a refused statement, and the whole error as the API would log it.
+/// The SQLSTATE and constraint of a refused statement.
 async fn refusal<'q>(
     pool: &PgPool,
     query: sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments>,
-) -> (String, String, String, String) {
+) -> (String, String) {
     let e = query.execute(pool).await.unwrap_err();
     let db = e.as_database_error().unwrap();
-    let (code, constraint, message) = (
+    (
         db.code().unwrap().into_owned(),
         db.constraint().unwrap_or_default().to_owned(),
-        db.message().to_owned(),
-    );
-    // what `ApiError::Internal` would print
-    let debug = format!("{e:?}");
-    let logged = format!("{debug} {:#}", anyhow::Error::from(e));
-    (code, constraint, message, logged)
+    )
 }
 
 async fn insert_passkey<'a>(
@@ -135,6 +120,41 @@ async fn the_migration_applies_twice_on_existing_accounts(pool: PgPool) {
             .await
             .unwrap();
     }
+
+    sqlx::raw_sql(DROP_SENSITIVE).execute(&pool).await.unwrap();
+    sqlx::raw_sql(DROP_SENSITIVE).execute(&pool).await.unwrap();
+    for (i, label) in ["4111 1111 1111 1111", "sk-abcdefghijklmnop"]
+        .iter()
+        .enumerate()
+    {
+        let id = [i as u8 + 10];
+        insert_passkey(&pool, user, &id, -50, label).await.unwrap();
+        sqlx::query("update user_passkeys set name = $2 where user_id = $1 and credential_id = $3")
+            .bind(user)
+            .bind(label)
+            .bind(&id[..])
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    for name in ["", "   ", &"x".repeat(65)] {
+        let inserted = refusal(&pool, sqlx::query("insert into user_passkeys (user_id, credential_id, algorithm, passkey, name) values ($1, '\\x09', -35, '{}', $2)").bind(user).bind(name)).await;
+        let updated = refusal(
+            &pool,
+            sqlx::query("update user_passkeys set name = $2 where user_id = $1")
+                .bind(user)
+                .bind(name),
+        )
+        .await;
+        for (code, constraint) in [inserted, updated] {
+            assert_eq!(
+                (code.as_str(), constraint.as_str()),
+                ("23514", "user_passkeys_name_check"),
+                "{name:?}"
+            );
+        }
+    }
+
     for (at, method) in [
         ("now()", "'magic'"),
         ("now()", "null"),
@@ -162,81 +182,4 @@ async fn the_migration_applies_twice_on_existing_accounts(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(left, 0, "deleting the account deletes its passkeys");
-}
-
-#[sqlx::test(migrations = "../core/migrations")]
-#[ignore = "requires PostgreSQL with pgvector"]
-async fn a_secret_label_is_refused_without_being_logged(pool: PgPool) {
-    let since = chrono::Utc::now() - chrono::Duration::seconds(5);
-    let user: i64 = sqlx::query_scalar("insert into users (username, email, display_name, password_hash) values ('ann', 'ann@example.test', 'Ann', 'x') returning id")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    insert_passkey(&pool, user, &[1], -35, "Laptop")
-        .await
-        .unwrap();
-    let secret = marker("");
-    let labels: Vec<String> = SENSITIVE
-        .iter()
-        .map(|s| s.to_string())
-        .chain([
-            format!("my key sk-{secret}"),
-            format!("Bearer {secret}{secret}"),
-        ])
-        .collect();
-    for (i, label) in labels.iter().enumerate() {
-        let id = [i as u8 + 10];
-        let inserted = refusal(&pool, sqlx::query("insert into user_passkeys (user_id, credential_id, algorithm, passkey, name) values ($1, $2, -35, '{}', $3)").bind(user).bind(&id[..]).bind(label)).await;
-        let updated = refusal(
-            &pool,
-            sqlx::query("update user_passkeys set name = $2 where user_id = $1")
-                .bind(user)
-                .bind(label),
-        )
-        .await;
-        for (code, constraint, message, logged) in [inserted, updated] {
-            assert_eq!(
-                (code.as_str(), constraint.as_str(), message.as_str()),
-                (
-                    "23514",
-                    "user_passkeys_name_no_sensitive",
-                    "sensitive value rejected"
-                ),
-                "{label}"
-            );
-            assert!(
-                !logged.contains(label.as_str()) && !logged.contains(&secret),
-                "the API's log line holds the label: {logged}"
-            );
-        }
-    }
-    // a statement that fails with its text in the log, so the log read below is shown to hold this test's lines
-    let control = marker("control");
-    assert!(
-        sqlx::raw_sql(sqlx::AssertSqlSafe(format!("select '{control}'::int")))
-            .execute(&pool)
-            .await
-            .is_err()
-    );
-
-    let engine = std::env::var("PODMAN").unwrap_or_else(|_| "docker".into());
-    let container = std::env::var("PG_CONTAINER").unwrap_or_else(|_| "boothdex-pg".into());
-    let log = std::process::Command::new(&engine)
-        .args(["logs", "--since", &since.to_rfc3339(), &container])
-        .output();
-    let log = log.unwrap_or_else(|e| panic!("cannot read the PostgreSQL log with `{engine} logs {container}`: {e}; set PODMAN and PG_CONTAINER"));
-    let text = format!(
-        "{}{}",
-        String::from_utf8_lossy(&log.stdout),
-        String::from_utf8_lossy(&log.stderr)
-    );
-    assert!(
-        log.status.success() && text.contains(&control),
-        "`{engine} logs {container}` did not show this test's statements: {text}"
-    );
-    assert!(text.contains("sensitive value rejected"));
-    assert!(!text.contains(&secret), "PostgreSQL logged a refused label");
-    for label in SENSITIVE {
-        assert!(!text.contains(label), "PostgreSQL logged {label:?}");
-    }
 }

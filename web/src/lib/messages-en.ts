@@ -380,8 +380,7 @@ export const en: Dict = {
   "passkey.exists": "That passkey is already registered for this account",
   "passkey.limit": "Each account can store at most 20 passkeys",
   "passkey.unknown": "Passkey not found",
-  "passkey.badName":
-    "Enter a short device label without secrets or card numbers",
+  "passkey.badName": "Name must be 1–64 characters",
   "passkey.none": "No passkeys registered for this account",
   "passkey.failed": "Passkey verification failed. Try again",
   "reauth.title": "Verify your identity",

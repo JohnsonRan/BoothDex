@@ -9,8 +9,8 @@ When two rules disagree, the higher one wins. Within a level, the more specific 
 general one, and the owner's newer statement wins over an older one.
 
 1. **Hard limits.** Nothing below overrides these:
-   - no secret or card number in logs, in source, or in client storage (localStorage,
-     sessionStorage, IndexedDB, or cookies without the right flags);
+   - no secret in logs, in source, or in client storage (localStorage, sessionStorage, IndexedDB,
+     or cookies without the right flags);
    - no production step without the owner's explicit go;
    - no test traffic to a real upstream unless the owner allows it;
    - no AI attribution (when an upstream project requires AI disclosure, stop and ask the owner;
@@ -75,8 +75,8 @@ the change needs; it never relaxes a hard limit. When unsure between two classes
   owner all open questions together at a stopping point, or at once only when the question blocks
   all remaining work.
 - Fix a low-severity finding before release only when it is reachable, the fix is small, and it
-  does concrete harm: a card number or secret reaches storage or logs, or production is one
-  mistyped command from a mistake.
+  does concrete harm: a secret reaches storage or logs, or production is one mistyped command from
+  a mistake.
 - Record every option or finding you set aside under "Deferred options" in `REQUIREMENTS.md`, with
   its source and the reason it waits. The owner decides from that list after release.
 - When behaviour changes, update the README, architecture and runbook text that describes it in

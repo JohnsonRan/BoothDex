@@ -379,8 +379,7 @@ export const ko: Dict = {
   "passkey.exists": "이 패스키는 이미 이 계정에 등록되어 있습니다",
   "passkey.limit": "계정당 패스키는 최대 20개까지 저장할 수 있습니다",
   "passkey.unknown": "패스키를 찾을 수 없습니다",
-  "passkey.badName":
-    "비밀 정보나 카드 번호가 포함되지 않은 짧은 기기 이름을 입력하세요",
+  "passkey.badName": "이름은 1~64자로 입력하세요",
   "passkey.none": "이 계정에 등록된 패스키가 없습니다",
   "passkey.failed": "패스키 확인에 실패했습니다. 다시 시도하세요",
   "reauth.title": "본인 확인",
