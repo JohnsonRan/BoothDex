@@ -77,7 +77,7 @@ Browsing and accounts:
 - A "Back to top" button after one screen of scrolling, which keeps the filters and results.
 - An item opens in a dialog with the full BOOTH gallery, variations, title translations and image download.
 - Personalized recommendations (for signed-in accounts, based on favourites and viewing history), favourites, recently viewed items, a remembered avatar, and saved searches you can rename and follow by RSS.
-- Display name and password in Settings; a new password signs your other devices out.
+- Display name, password and passkeys in Settings; a new password signs your other devices out. Passkeys prefer post-quantum ML-DSA (87/65/44) with ES384 and RS256 fallbacks, support browser autofill sign-in, and do not permit 256-bit elliptic curves.
 - A guestbook in the top bar that needs no account (a nickname, up to 500 characters in 10 lines and a
   Cloudflare Turnstile check). An admin hides or deletes messages and closes one as completed or as not planned.
 - An admin can ask for the Turnstile check at sign-in and registration, and can give visitors who haven't passed it
@@ -133,7 +133,7 @@ Administration:
   and history, including the failed runs of the last 30 days that no later run made good.
 - It lists the items AI enrichment gave up on, and retries one or all of them.
 - It configures the AI provider and opens or closes registration.
-- It finds users, shows where they are signed in, signs out a device, disables an account or resets its password.
+- It finds users, shows where they are signed in, signs out a device, disables an account or resets its password (revoking its passkeys as well). Write actions in `/admin` require a fresh re-authentication (passkey once enrolled, otherwise password) every 10 minutes.
 - It is available in Chinese, English and Japanese.
 
 <details>
@@ -264,7 +264,8 @@ target/release/worker once incremental '{"max_pages": 3, "full": true}'
 Tests and checks:
 
 ```sh
-cargo test --workspace -- --include-ignored && CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets -- -D warnings
+PODMAN=podman cargo test --workspace -- --include-ignored && CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets -- -D warnings
+# Omit PODMAN=podman when running PostgreSQL under Docker; set PG_CONTAINER=<name> if the container is not named boothdex-pg.
 python3 scripts/check-requirements.py && python3 scripts/test_check_requirements.py
 cd web && bun test && bunx next typegen && bunx tsc --noEmit && bunx biome check
 ```

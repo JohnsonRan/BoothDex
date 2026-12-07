@@ -21,7 +21,7 @@ Reference for how `imgproxy`, `api` and `web` behave at their edges. For the ste
 
 ## One `api` container
 
-Run exactly one `api` container. Each `api` process keeps its own key for signing the stricter limits' `pass` cookie, its own copy of the AI and Turnstile settings and its own rate-limit buckets. With two of them, a pass issued by one is refused by the other, settings saved through one do not reach the other until it restarts, and every per-address limit doubles.
+Run exactly one `api` container. Each `api` process keeps its own key for signing the stricter limits' `pass` cookie, its own in-memory WebAuthn passkey challenges, its own copy of the AI and Turnstile settings and its own rate-limit buckets. With two of them, a pass or passkey challenge issued by one is refused by the other, settings saved through one do not reach the other until it restarts, and every per-address limit doubles.
 
 ## Client address
 
@@ -57,7 +57,7 @@ The keys are those of a Cloudflare Turnstile widget in managed mode. They come f
   - Without a pass, the searches and `/api/v1/items/batch` with several ids also pay per record from one bucket per address, 15 records a second with a burst of 1,200 (a search page its `per_page`, or its `head` when smaller, a list its ids; the facets pay none), so a long scroll on a 3840x2160 window is offered the widget after about a minute.
   - A refusal there offers the widget. Passing it sets a `pass` cookie, valid for 10 minutes from the visitor's IPv4 /24 or IPv6 /64, that restores the usual limits.
   - Without a pass, `/api/v1/items/feed` pays its 50 items from the same record bucket and is refused with a plain 429 when that bucket is empty, since a feed reader cannot pass the widget, and no session is read for it. A feed reader behind the same address as a browsing visitor shares that visitor's budget.
-  - While the sign-in switch is on as well, a session also gets the usual limits if the sign-in or registration that made it passed the widget (`sessions.turnstile_passed`). A session let through unchecked because Cloudflare could not judge the token, or made while the sign-in switch was off, counts as no pass. With the sign-in switch off, every session counts as no pass.
+  - While the sign-in switch is on as well, a session also gets the usual limits if the sign-in or registration that made it passed the widget (`sessions.turnstile_passed`). Passkey sign-in skips Turnstile and records `turnstile_passed = false`. A session let through unchecked because Cloudflare could not judge the token, or made while the sign-in switch was off, counts as no pass. With the sign-in switch off, every session counts as no pass.
   - A restart of `api` ends every pass.
 - **When changes apply:** for the stricter-limits switch and the guestbook, `api` reads the row at start and when the console saves it, so restart `api` after changing the row by hand. The sign-in switch is read from the row on every request and needs no restart.
 
