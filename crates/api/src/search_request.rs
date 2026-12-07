@@ -84,7 +84,10 @@ impl Adult {
 #[derive(Clone, Copy)]
 pub enum Range {
     Days(i64),
-    Custom { from: Option<NaiveDate>, to: Option<NaiveDate> },
+    Custom {
+        from: Option<NaiveDate>,
+        to: Option<NaiveDate>,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -121,11 +124,15 @@ pub fn item_reference(q: &str) -> Option<ItemReference> {
     if q.len() >= MIN_ITEM_DIGITS && digits(&q) {
         return q.parse().ok().map(ItemReference::Number);
     }
-    let rest = q.strip_prefix("https://").or_else(|| q.strip_prefix("http://")).unwrap_or(&q);
+    let rest = q
+        .strip_prefix("https://")
+        .or_else(|| q.strip_prefix("http://"))
+        .unwrap_or(&q);
     let rest = rest.strip_prefix("www.").unwrap_or(rest);
     let rest = rest.split(['?', '#']).next().unwrap_or_default();
     let path: Vec<&str> = rest.strip_suffix('/').unwrap_or(rest).split('/').collect();
-    let label = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    let label =
+        |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
     let id = match path.as_slice() {
         ["booth.pm", lang, "items", id] if label(lang) => id,
         [host, "items", id] if host.strip_suffix(".booth.pm").is_some_and(label) => id,

@@ -42,7 +42,12 @@ async fn booth_stand_in(pages: u32) -> (Booth, Seen) {
 }
 
 /// Runs `kind` with `params` against `booth`; returns its summary and the requests it made.
-async fn crawl(pool: &PgPool, booth: &(Booth, Seen), kind: &str, params: Value) -> anyhow::Result<(String, Vec<(Instant, String)>)> {
+async fn crawl(
+    pool: &PgPool,
+    booth: &(Booth, Seen),
+    kind: &str,
+    params: Value,
+) -> anyhow::Result<(String, Vec<(Instant, String)>)> {
     booth.1.lock().unwrap().clear();
     let job: i64 = sqlx::query_scalar("insert into jobs (kind, params, status, started_at) values ($1, $2, 'running', now()) returning id")
         .bind(kind)
@@ -50,8 +55,15 @@ async fn crawl(pool: &PgPool, booth: &(Booth, Seen), kind: &str, params: Value) 
         .fetch_one(pool)
         .await?;
     let provider = crate::loopback_provider();
-    let summary = tokio::time::timeout(Duration::from_secs(60), super::run(&mut Ctx::new(pool, &booth.0, &provider, job), kind, &params)).await?;
-    sqlx::query("update jobs set status = 'succeeded' where id = $1").bind(job).execute(pool).await?;
+    let summary = tokio::time::timeout(
+        Duration::from_secs(60),
+        super::run(&mut Ctx::new(pool, &booth.0, &provider, job), kind, &params),
+    )
+    .await?;
+    sqlx::query("update jobs set status = 'succeeded' where id = $1")
+        .bind(job)
+        .execute(pool)
+        .await?;
     Ok((summary?, booth.1.lock().unwrap().clone()))
 }
 
@@ -65,7 +77,9 @@ fn targets(requests: &[(Instant, String)]) -> Vec<&str> {
 
 /// Every pause between two requests lasts at least the 300 ms floor of `delay_ms`.
 fn paced(requests: &[(Instant, String)]) -> bool {
-    requests.windows(2).all(|w| w[1].0 - w[0].0 >= Duration::from_millis(300))
+    requests
+        .windows(2)
+        .all(|w| w[1].0 - w[0].0 >= Duration::from_millis(300))
 }
 
 async fn listed_items(pool: &PgPool, ids: &[i64], tags: &str) {
@@ -82,11 +96,28 @@ async fn listed_items(pool: &PgPool, ids: &[i64], tags: &str) {
 async fn incremental_reads_its_options_within_bounds(pool: PgPool) {
     let booth = booth_stand_in(4).await;
     // pages below 1 read as 1, and the walk keeps to the VRChat listing whatever `tag` says
-    let (_, requests) = crawl(&pool, &booth, "incremental", json!({"max_pages": 0, "start_page": 0, "delay_ms": 0, "tag": "other"})).await.unwrap();
+    let (_, requests) = crawl(
+        &pool,
+        &booth,
+        "incremental",
+        json!({"max_pages": 0, "start_page": 0, "delay_ms": 0, "tag": "other"}),
+    )
+    .await
+    .unwrap();
     assert_eq!(targets(&requests), [listing(1)]);
     // `full` walks to the last page; a pause below 300 ms reads as 300 ms
-    let (_, requests) = crawl(&pool, &booth, "incremental", json!({"full": true, "delay_ms": 0})).await.unwrap();
-    assert_eq!(targets(&requests), [listing(1), listing(2), listing(3), listing(4)]);
+    let (_, requests) = crawl(
+        &pool,
+        &booth,
+        "incremental",
+        json!({"full": true, "delay_ms": 0}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        targets(&requests),
+        [listing(1), listing(2), listing(3), listing(4)]
+    );
     assert!(paced(&requests));
 }
 
@@ -96,16 +127,33 @@ async fn details_and_refresh_read_their_options_within_bounds(pool: PgPool) {
     let booth = booth_stand_in(1).await;
     listed_items(&pool, &[1, 2, 3], "{VRChat}").await;
     // a negative limit reads as 0
-    assert_eq!(crawl(&pool, &booth, "details", json!({"limit": -1})).await.unwrap(), ("0 updated, 0 delisted of 0".into(), vec![]));
-    let (summary, requests) = crawl(&pool, &booth, "details", json!({"limit": 2, "delay_ms": 0})).await.unwrap();
-    assert_eq!((summary.as_str(), targets(&requests)), ("0 updated, 2 delisted of 2", vec!["/en/items/3.json", "/en/items/2.json"]));
+    assert_eq!(
+        crawl(&pool, &booth, "details", json!({"limit": -1}))
+            .await
+            .unwrap(),
+        ("0 updated, 0 delisted of 0".into(), vec![])
+    );
+    let (summary, requests) = crawl(&pool, &booth, "details", json!({"limit": 2, "delay_ms": 0}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (summary.as_str(), targets(&requests)),
+        (
+            "0 updated, 2 delisted of 2",
+            vec!["/en/items/3.json", "/en/items/2.json"]
+        )
+    );
     assert!(paced(&requests));
 
     listed_items(&pool, &[4, 5], "{VRChat}").await;
     // a batch below 1 reads as 1
-    let (_, requests) = crawl(&pool, &booth, "refresh", json!({"batch": 0, "delay_ms": 0})).await.unwrap();
+    let (_, requests) = crawl(&pool, &booth, "refresh", json!({"batch": 0, "delay_ms": 0}))
+        .await
+        .unwrap();
     assert_eq!(requests.len(), 1);
-    let (_, requests) = crawl(&pool, &booth, "refresh", json!({"batch": 2, "delay_ms": 0})).await.unwrap();
+    let (_, requests) = crawl(&pool, &booth, "refresh", json!({"batch": 2, "delay_ms": 0}))
+        .await
+        .unwrap();
     assert_eq!(requests.len(), 2);
     assert!(paced(&requests));
 }
@@ -117,16 +165,48 @@ async fn sweep_reads_its_options_within_bounds(pool: PgPool) {
     listed_items(&pool, &[7], "{vrchat}").await;
     listed_items(&pool, &[8], "{other}").await;
     // only VRChat-tagged items the VRChat walk missed get the confirming fetch, after the same pause
-    let (summary, requests) = crawl(&pool, &booth, "sweep", json!({"tag": "other", "delay_ms": 0, "max_confirm": 5})).await.unwrap();
-    assert_eq!(targets(&requests), [listing(1), listing(2), "/en/items/7.json".into()], "{summary}");
+    let (summary, requests) = crawl(
+        &pool,
+        &booth,
+        "sweep",
+        json!({"tag": "other", "delay_ms": 0, "max_confirm": 5}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        targets(&requests),
+        [listing(1), listing(2), "/en/items/7.json".into()],
+        "{summary}"
+    );
     assert!(paced(&requests[..2]));
 
     // a negative max_confirm reads as 0: the walk completes and confirms nothing
     listed_items(&pool, &[9], "{VRChat}").await;
-    let (summary, requests) = crawl(&pool, &booth, "sweep", json!({"max_confirm": -1, "delay_ms": 0})).await.unwrap();
-    assert_eq!((summary.as_str(), targets(&requests)), ("2 seen on 2 pages; missing items: 0 updated, 0 delisted of 0", vec![&listing(1)[..], &listing(2)[..]]));
+    let (summary, requests) = crawl(
+        &pool,
+        &booth,
+        "sweep",
+        json!({"max_confirm": -1, "delay_ms": 0}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (summary.as_str(), targets(&requests)),
+        (
+            "2 seen on 2 pages; missing items: 0 updated, 0 delisted of 0",
+            vec![&listing(1)[..], &listing(2)[..]]
+        )
+    );
 
     // max_pages stops the walk early, which skips the delisting check
-    let (summary, requests) = crawl(&pool, &booth, "sweep", json!({"max_pages": 1})).await.unwrap();
-    assert_eq!((summary.as_str(), targets(&requests)), ("partial walk: 1 seen on 1/2 pages, delisting check skipped", vec![&listing(1)[..]]));
+    let (summary, requests) = crawl(&pool, &booth, "sweep", json!({"max_pages": 1}))
+        .await
+        .unwrap();
+    assert_eq!(
+        (summary.as_str(), targets(&requests)),
+        (
+            "partial walk: 1 seen on 1/2 pages, delisting check skipped",
+            vec![&listing(1)[..]]
+        )
+    );
 }

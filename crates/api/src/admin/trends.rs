@@ -28,9 +28,13 @@ const FINISHED: &str = "select id, kind, status, params, done, total, message, e
 
 /// A run of `FINISHED` that failed and that no later run of its kind made good. A run the worker marked failed when
 /// it restarted counts too: it has finished.
-const UNRESOLVED: &str = "status = 'failed' and (last_success_at is null or finished_at > last_success_at)";
+const UNRESOLVED: &str =
+    "status = 'failed' and (last_success_at is null or finished_at > last_success_at)";
 
-pub(super) async fn trends(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
+pub(super) async fn trends(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
     require_admin(&s, &headers).await?;
     Ok(Json(trends_json(&s.pool, DAYS).await?).into_response())
 }
@@ -65,7 +69,11 @@ async fn trends_json(pool: &PgPool, days: i32) -> Result<Value, sqlx::Error> {
 
 /// The newest `shown` of the runs `unresolved_failures` counts over the last `days` UTC days, as rows of the job list,
 /// and how many there are in all.
-pub(super) async fn unresolved_jobs(pool: &PgPool, days: i32, shown: i64) -> Result<(Value, i64), sqlx::Error> {
+pub(super) async fn unresolved_jobs(
+    pool: &PgPool,
+    days: i32,
+    shown: i64,
+) -> Result<(Value, i64), sqlx::Error> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "with unresolved as (select * from ({FINISHED}) f where {UNRESOLVED})
          select (select coalesce(jsonb_agg(to_jsonb(j) - 'last_success_at' order by j.id desc), '[]')
@@ -109,10 +117,18 @@ mod tests {
         let days = v["days"].as_array().unwrap();
         assert_eq!(days.len(), 30);
         let today = &days[29];
-        assert_eq!((today["published"].as_i64(), today["fetched"].as_i64()), (Some(2), Some(105)));
+        assert_eq!(
+            (today["published"].as_i64(), today["fetched"].as_i64()),
+            (Some(2), Some(105))
+        );
         assert_eq!(days[28]["published"], 1);
         // the 40-day-old item and run fall outside the window; the running job has not finished
-        assert_eq!(days.iter().map(|d| d["published"].as_i64().unwrap()).sum::<i64>(), 3);
+        assert_eq!(
+            days.iter()
+                .map(|d| d["published"].as_i64().unwrap())
+                .sum::<i64>(),
+            3
+        );
         let day = &today["day"];
         assert_eq!(
             v["runs"],
@@ -124,12 +140,30 @@ mod tests {
         );
 
         // A successful retry clears the warning, not its history; a later failure counts again.
-        sqlx::query("insert into jobs (kind, status, finished_at) values ('details', 'succeeded', now())").execute(&pool).await.unwrap();
+        sqlx::query(
+            "insert into jobs (kind, status, finished_at) values ('details', 'succeeded', now())",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         let recovered = super::trends_json(&pool, 30).await.unwrap();
         assert_eq!(recovered["unresolved_failures"], 0);
-        assert!(recovered["runs"].as_array().unwrap().contains(&json!({ "day": day, "kind": "details", "status": "failed", "n": 1 })));
-        sqlx::query("insert into jobs (kind, status, finished_at) values ('details', 'failed', now())").execute(&pool).await.unwrap();
-        assert_eq!(super::trends_json(&pool, 30).await.unwrap()["unresolved_failures"], 1);
+        assert!(
+            recovered["runs"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({ "day": day, "kind": "details", "status": "failed", "n": 1 }))
+        );
+        sqlx::query(
+            "insert into jobs (kind, status, finished_at) values ('details', 'failed', now())",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            super::trends_json(&pool, 30).await.unwrap()["unresolved_failures"],
+            1
+        );
     }
 
     /// The history's "unresolved" filter (`GET /api/admin/jobs?unresolved=true`) lists exactly the runs the tile counts.
@@ -169,9 +203,21 @@ mod tests {
         let ids = |q: serde_json::Value| {
             let (s, h) = (s.clone(), h.clone());
             async move {
-                let r = crate::admin::list_jobs(State(s), h, Query(serde_json::from_value(q).unwrap())).await.ok().unwrap();
-                let body: serde_json::Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap();
-                let ids = body["jobs"].as_array().unwrap().iter().map(|j| j["id"].as_i64().unwrap()).collect::<Vec<_>>();
+                let r =
+                    crate::admin::list_jobs(State(s), h, Query(serde_json::from_value(q).unwrap()))
+                        .await
+                        .ok()
+                        .unwrap();
+                let body: serde_json::Value = serde_json::from_slice(
+                    &axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap(),
+                )
+                .unwrap();
+                let ids = body["jobs"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|j| j["id"].as_i64().unwrap())
+                    .collect::<Vec<_>>();
                 (ids, body["total"].as_i64())
             }
         };
@@ -179,11 +225,28 @@ mod tests {
         // 1 was made good by 2; 5 finished outside the window; 6's success is outside it and 7 failed later anyway
         let (unresolved, total) = ids(json!({ "unresolved": true })).await;
         assert_eq!((&*unresolved, total), (&[7, 4, 3][..], Some(3)));
-        assert_eq!(super::trends_json(&pool, super::DAYS).await.unwrap()["unresolved_failures"], unresolved.len());
+        assert_eq!(
+            super::trends_json(&pool, super::DAYS).await.unwrap()["unresolved_failures"],
+            unresolved.len()
+        );
         // past the cap: the newest rows, and the count the tile shows
         let (newest, total) = super::unresolved_jobs(&pool, super::DAYS, 2).await.unwrap();
-        assert_eq!((newest.as_array().unwrap().iter().map(|j| j["id"].as_i64().unwrap()).collect::<Vec<_>>(), total), (vec![7, 4], 3));
+        assert_eq!(
+            (
+                newest
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|j| j["id"].as_i64().unwrap())
+                    .collect::<Vec<_>>(),
+                total
+            ),
+            (vec![7, 4], 3)
+        );
         assert_eq!(newest[0]["error"], "boom");
-        assert_eq!(ids(json!({})).await, (vec![9, 8, 7, 6, 5, 4, 3, 2, 1], None));
+        assert_eq!(
+            ids(json!({})).await,
+            (vec![9, 8, 7, 6, 5, 4, 3, 2, 1], None)
+        );
     }
 }

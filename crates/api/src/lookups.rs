@@ -16,7 +16,11 @@ use crate::{AppState, limit};
 const LOOKUP_CACHE: &str = "public, max-age=300";
 
 pub(crate) fn cached(body: Value) -> Response {
-    ([(axum::http::header::CACHE_CONTROL, LOOKUP_CACHE)], Json(body)).into_response()
+    (
+        [(axum::http::header::CACHE_CONTROL, LOOKUP_CACHE)],
+        Json(body),
+    )
+        .into_response()
 }
 
 pub(crate) async fn lookup_rate_limit(
@@ -41,7 +45,10 @@ mod tests {
     #[tokio::test]
     async fn lookups_may_be_kept_for_a_few_minutes() {
         let state = crate::state::test_state();
-        let tags = crate::v1::lookup(|s| &s.tags)(State(state.clone()), RawQuery(Some("q=hair".into()))).await.into_response();
+        let tags =
+            crate::v1::lookup(|s| &s.tags)(State(state.clone()), RawQuery(Some("q=hair".into())))
+                .await
+                .into_response();
         assert_eq!(tags.headers()[CACHE_CONTROL], super::LOOKUP_CACHE);
         let categories = crate::v1::categories(State(state)).await.into_response();
         assert_eq!(categories.headers()[CACHE_CONTROL], super::LOOKUP_CACHE);

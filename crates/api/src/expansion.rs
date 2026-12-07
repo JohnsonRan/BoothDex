@@ -78,28 +78,46 @@ fn weight(tag: &str, matches: &TextMatches) -> u32 {
 impl Equivalents {
     /// From `raw` (spelling -> docs), the shop of each doc (`shop_of`, numbered from 0), and the docs `titled` in each
     /// of `LANGUAGES`; re-uploaded items count for nothing.
-    pub(crate) fn build(raw: &Index, relisted: &RoaringBitmap, shop_of: &[u32], titled: [RoaringBitmap; 4]) -> Self {
+    pub(crate) fn build(
+        raw: &Index,
+        relisted: &RoaringBitmap,
+        shop_of: &[u32],
+        titled: [RoaringBitmap; 4],
+    ) -> Self {
         let docs = shop_of.len();
         let mut folded: FxHashMap<String, Vec<(&String, &RoaringBitmap)>> = FxHashMap::default();
         for (spelling, b) in raw.entries() {
-            folded.entry(fold(spelling)).or_default().push((spelling, b));
+            folded
+                .entry(fold(spelling))
+                .or_default()
+                .push((spelling, b));
         }
         let listed = |b: &RoaringBitmap| b.len() - b.intersection_len(relisted);
         let mut doc_tags: Vec<Vec<u32>> = vec![Vec::new(); docs];
-        let (mut names, mut items, mut shops, mut keys) = (Vec::new(), Vec::new(), Vec::new(), FxHashMap::default());
+        let (mut names, mut items, mut shops, mut keys) =
+            (Vec::new(), Vec::new(), Vec::new(), FxHashMap::default());
         // per shop, the last tag that counted it
         let mut counted = vec![u32::MAX; shop_of.iter().max().map_or(0, |&s| s as usize + 1)];
         for (key, spellings) in folded {
             let tagged = match spellings.as_slice() {
                 [(_, b)] if listed(b) < MIN_ITEMS => continue,
                 [(_, b)] => *b - relisted,
-                _ => spellings.iter().fold(RoaringBitmap::new(), |acc, (_, b)| acc | *b) - relisted,
+                _ => {
+                    spellings
+                        .iter()
+                        .fold(RoaringBitmap::new(), |acc, (_, b)| acc | *b)
+                        - relisted
+                }
             };
             if tagged.len() < MIN_ITEMS {
                 continue;
             }
             let id = names.len() as u32;
-            let (_, name) = spellings.iter().map(|(s, b)| (listed(b), *s)).max_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(a.1))).expect("one spelling");
+            let (_, name) = spellings
+                .iter()
+                .map(|(s, b)| (listed(b), *s))
+                .max_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(a.1)))
+                .expect("one spelling");
             names.push(name.clone());
             items.push(tagged.len());
             keys.insert(key, id);
@@ -121,8 +139,21 @@ impl Equivalents {
             ids.extend(t);
             starts.push(ids.len() as u32);
         }
-        let matches = moka::sync::Cache::builder().max_capacity(MATCHES_CAP).weigher(|tag: &String, m: &Arc<TextMatches>| weight(tag, m)).build();
-        Self { names, items, shops, keys, starts, ids, titled: titled.map(|b| b - relisted), cache: moka::sync::Cache::new(CACHE_CAP), matches }
+        let matches = moka::sync::Cache::builder()
+            .max_capacity(MATCHES_CAP)
+            .weigher(|tag: &String, m: &Arc<TextMatches>| weight(tag, m))
+            .build();
+        Self {
+            names,
+            items,
+            shops,
+            keys,
+            starts,
+            ids,
+            titled: titled.map(|b| b - relisted),
+            cache: moka::sync::Cache::new(CACHE_CAP),
+            matches,
+        }
     }
 
     /// What `TextIndex::search` finds for the equivalent `tag`, remembered for this snapshot within `MATCHES_CAP`: an
@@ -204,10 +235,18 @@ impl Equivalents {
             .filter(|&(_, n)| n >= MIN_SHARED)
             .map(|(t, n)| {
                 let items = self.items[t as usize];
-                (f64::from(n) / (tq.len() as f64 * items as f64).sqrt(), items, t)
+                (
+                    f64::from(n) / (tq.len() as f64 * items as f64).sqrt(),
+                    items,
+                    t,
+                )
             })
             .collect();
-        candidates.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(&a.1)).then_with(|| self.names[a.2 as usize].cmp(&self.names[b.2 as usize])));
+        candidates.sort_by(|a, b| {
+            b.0.total_cmp(&a.0)
+                .then(b.1.cmp(&a.1))
+                .then_with(|| self.names[a.2 as usize].cmp(&self.names[b.2 as usize]))
+        });
         let mut out = Vec::new();
         for (_, _, t) in candidates.into_iter().take(CANDIDATES) {
             let name = &self.names[t as usize];
@@ -216,7 +255,10 @@ impl Equivalents {
             }
             let tt = text.title_hits(name)? & titled;
             let both = tq.intersection_len(&tt) as f64;
-            if !tt.is_empty() && both / tt.len() as f64 >= CONTAINMENT && both / tq.len() as f64 >= COVERAGE {
+            if !tt.is_empty()
+                && both / tt.len() as f64 >= CONTAINMENT
+                && both / tq.len() as f64 >= COVERAGE
+            {
                 out.push(name.clone());
                 if out.len() == MAX_EQUIVALENTS {
                     break;
@@ -230,10 +272,26 @@ impl Equivalents {
 /// The language of a query, as an index into `LANGUAGES`, by its script: any Hangul is Korean, else any kana
 /// Japanese, else any Han character Chinese, else English.
 fn language(q: &str) -> usize {
-    let has = |ranges: &[RangeInclusive<char>]| q.chars().any(|c| ranges.iter().any(|r| r.contains(&c)));
-    let hangul = ['\u{1100}'..='\u{11FF}', '\u{3130}'..='\u{318F}', '\u{A960}'..='\u{A97F}', '\u{AC00}'..='\u{D7AF}', '\u{FFA0}'..='\u{FFDC}'];
-    let kana = ['\u{3040}'..='\u{30FF}', '\u{31F0}'..='\u{31FF}', '\u{FF66}'..='\u{FF9F}'];
-    let han = ['\u{3400}'..='\u{4DBF}', '\u{4E00}'..='\u{9FFF}', '\u{F900}'..='\u{FAFF}', '\u{20000}'..='\u{2FA1F}'];
+    let has =
+        |ranges: &[RangeInclusive<char>]| q.chars().any(|c| ranges.iter().any(|r| r.contains(&c)));
+    let hangul = [
+        '\u{1100}'..='\u{11FF}',
+        '\u{3130}'..='\u{318F}',
+        '\u{A960}'..='\u{A97F}',
+        '\u{AC00}'..='\u{D7AF}',
+        '\u{FFA0}'..='\u{FFDC}',
+    ];
+    let kana = [
+        '\u{3040}'..='\u{30FF}',
+        '\u{31F0}'..='\u{31FF}',
+        '\u{FF66}'..='\u{FF9F}',
+    ];
+    let han = [
+        '\u{3400}'..='\u{4DBF}',
+        '\u{4E00}'..='\u{9FFF}',
+        '\u{F900}'..='\u{FAFF}',
+        '\u{20000}'..='\u{2FA1F}',
+    ];
     let name = if has(&hangul) {
         "ko"
     } else if has(&kana) {
@@ -243,7 +301,10 @@ fn language(q: &str) -> usize {
     } else {
         "en"
     };
-    LANGUAGES.iter().position(|l| *l == name).expect("one of LANGUAGES")
+    LANGUAGES
+        .iter()
+        .position(|l| *l == name)
+        .expect("one of LANGUAGES")
 }
 
 /// Spellings of one word in one language: one holds the other once case, width, spaces and symbols are gone
@@ -291,15 +352,29 @@ pub(crate) mod tests {
         let mut d = Vec::new();
         // 1-12: skirts with translated titles; 8-12 also say 衣装; 1 and 2 fit Shinano, 1 is free
         for i in 1..=12 {
-            let title = if i <= 7 { format!("スカート {i}") } else { format!("スカート 衣装 {i}") };
-            d.push(doc(i, title, &[format!("Skirt {i}"), format!("스커트 {i}")], &["スカート", "Skirt", "衣装", "스커트"]));
+            let title = if i <= 7 {
+                format!("スカート {i}")
+            } else {
+                format!("スカート 衣装 {i}")
+            };
+            d.push(doc(
+                i,
+                title,
+                &[format!("Skirt {i}"), format!("스커트 {i}")],
+                &["スカート", "Skirt", "衣装", "스커트"],
+            ));
         }
         d[0].avatars = vec!["shinano".into()];
         d[1].avatars = vec!["shinano".into()];
         d[0].price = Some(0);
         // 13-15: mini skirts; 34-50 carry their tag without the word
         for i in 13..=15 {
-            d.push(doc(i, format!("ミニスカート {i}"), &[format!("Mini Skirt {i}")], &["ミニスカート"]));
+            d.push(doc(
+                i,
+                format!("ミニスカート {i}"),
+                &[format!("Mini Skirt {i}")],
+                &["ミニスカート"],
+            ));
         }
         // 16-25: only the tag スカート says what they are; 16 and 17 fit Shinano
         for i in 16..=25 {
@@ -320,17 +395,40 @@ pub(crate) mod tests {
         }
         // 71-82: tails, four tags; 83-90 carry the tags without the words. Half spell しっぽ, half シッポ.
         for i in 71..=90 {
-            let tail = if i <= 76 || (83..=86).contains(&i) { "しっぽ" } else { "シッポ" };
+            let tail = if i <= 76 || (83..=86).contains(&i) {
+                "しっぽ"
+            } else {
+                "シッポ"
+            };
             let tags = [tail, "尻尾", "テール", "꼬리"];
-            d.push(if i <= 82 { doc(i, format!("尻尾 しっぽ テール 꼬리 {i}"), &[format!("Tail {i}")], &tags) } else { doc(i, format!("Toy {i}"), &[], &tags) });
+            d.push(if i <= 82 {
+                doc(
+                    i,
+                    format!("尻尾 しっぽ テール 꼬리 {i}"),
+                    &[format!("Tail {i}")],
+                    &tags,
+                )
+            } else {
+                doc(i, format!("Toy {i}"), &[], &tags)
+            });
         }
         // 91-110: aprons titled 앞치마, which holds 치마 (skirt) only as a substring
         for i in 91..=110 {
-            d.push(doc(i, format!("エプロン {i}"), &[format!("앞치마 {i}")], &["エプロン"]));
+            d.push(doc(
+                i,
+                format!("エプロン {i}"),
+                &[format!("앞치마 {i}")],
+                &["エプロン"],
+            ));
         }
         // 111-120: hats, 120 re-uploaded, so nine listed titles say hat; 121-131 tagged too
         for i in 111..=120 {
-            d.push(doc(i, format!("帽子 {i}"), &[format!("Hat {i}")], &["帽子"]));
+            d.push(doc(
+                i,
+                format!("帽子 {i}"),
+                &[format!("Hat {i}")],
+                &["帽子"],
+            ));
         }
         d.last_mut().unwrap().relisted = true;
         for i in 121..=131 {
@@ -338,14 +436,24 @@ pub(crate) mod tests {
         }
         // 132-143: hoodies titled パーカー, only 132 and 133 tagged so; 144-161 tagged without the word
         for i in 132..=143 {
-            d.push(doc(i, format!("パーカー {i}"), &[format!("Hoodie {i}")], if i <= 133 { &["パーカー"] } else { &[] }));
+            d.push(doc(
+                i,
+                format!("パーカー {i}"),
+                &[format!("Hoodie {i}")],
+                if i <= 133 { &["パーカー"] } else { &[] },
+            ));
         }
         for i in 144..=161 {
             d.push(doc(i, format!("Top {i}"), &[], &["パーカー"]));
         }
         // 162-203: scarves titled マフラー; only 162-173 have a Chinese title, 围巾
         for i in 162..=203 {
-            let mut scarf = doc(i, format!("マフラー {i}"), &[format!("Scarf {i}")], &["マフラー"]);
+            let mut scarf = doc(
+                i,
+                format!("マフラー {i}"),
+                &[format!("Scarf {i}")],
+                &["マフラー"],
+            );
             if i <= 173 {
                 scarf.title_zh = Some(format!("围巾 {i}"));
                 scarf.title_languages |= 0b1000;
@@ -358,7 +466,12 @@ pub(crate) mod tests {
         }
         // 244-263: wings titled and tagged in two Japanese words, one of them a single character
         for i in 244..=263 {
-            d.push(doc(i, format!("翼 羽根 {i}"), &[format!("Wings {i}")], &["翼", "羽根"]));
+            d.push(doc(
+                i,
+                format!("翼 羽根 {i}"),
+                &[format!("Wings {i}")],
+                &["翼", "羽根"],
+            ));
         }
         Catalog::build(d, 0, None).unwrap()
     }
@@ -396,7 +509,10 @@ pub(crate) mod tests {
     #[test]
     fn equivalents_are_remembered_for_the_snapshot() {
         let c = catalogue();
-        assert!(Arc::ptr_eq(&c.equivalents("skirt").unwrap(), &c.equivalents(" skirt ").unwrap()));
+        assert!(Arc::ptr_eq(
+            &c.equivalents("skirt").unwrap(),
+            &c.equivalents(" skirt ").unwrap()
+        ));
     }
 
     #[test]
@@ -408,9 +524,18 @@ pub(crate) mod tests {
         // the expanded search remembered what スカート matches, weighed by its bytes and 16 per hit; a second search uses it
         let tags = c.tags();
         tags.matches.run_pending_tasks();
-        let cached = tags.matches.get("スカート").expect("remembered by the search");
-        assert_eq!((tags.matches.entry_count(), tags.matches.weighted_size()), (1, "スカート".len() as u64 + cached.hits.len() * 16));
-        assert_eq!(c.search(&r, 0, None, None, Some("skirt"), false).unwrap(), skirt);
+        let cached = tags
+            .matches
+            .get("スカート")
+            .expect("remembered by the search");
+        assert_eq!(
+            (tags.matches.entry_count(), tags.matches.weighted_size()),
+            (1, "スカート".len() as u64 + cached.hits.len() * 16)
+        );
+        assert_eq!(
+            c.search(&r, 0, None, None, Some("skirt"), false).unwrap(),
+            skirt
+        );
         assert!(Arc::ptr_eq(&cached, &tags.matches.get("スカート").unwrap()));
     }
 
@@ -421,7 +546,8 @@ pub(crate) mod tests {
         // all items neither holds
         assert_eq!(of(&c, "围巾"), ["マフラー"]);
         // the script decides; a query of kanji alone reads as Chinese
-        let languages = ["skirt", "스커트", "スカート", "黒髪 ロング", "围巾", "制服"].map(|q| LANGUAGES[language(q)]);
+        let languages = ["skirt", "스커트", "スカート", "黒髪 ロング", "围巾", "制服"]
+            .map(|q| LANGUAGES[language(q)]);
         assert_eq!(languages, ["en", "ko", "ja", "ja", "zh", "zh"]);
     }
 

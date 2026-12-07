@@ -27,11 +27,23 @@ async fn enrich_kit(pool: &PgPool) -> Result<EnrichKit> {
             .fetch_all(pool)
             .await?;
     // children only: a parent is implied by its child (the API adds parents itself)
-    let leaf: Vec<&(String, String, Option<String>)> = cats.iter().filter(|c| c.2.is_some()).collect();
+    let leaf: Vec<&(String, String, Option<String>)> =
+        cats.iter().filter(|c| c.2.is_some()).collect();
     let known = leaf.iter().map(|c| c.0.clone()).collect();
-    let category_list = leaf.iter().map(|(slug, en, parent)| format!("{slug}: {} / {en}", parent.as_deref().unwrap_or_default())).collect::<Vec<_>>().join("\n");
+    let category_list = leaf
+        .iter()
+        .map(|(slug, en, parent)| {
+            format!("{slug}: {} / {en}", parent.as_deref().unwrap_or_default())
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     let (avatars, links) = load_avatars(pool).await?;
-    Ok(EnrichKit { category_list, known, avatars, links })
+    Ok(EnrichKit {
+        category_list,
+        known,
+        avatars,
+        links,
+    })
 }
 
 /// One model call for one item. A reply that parsed but failed validation (e.g. a misspelt category slug), or whose
@@ -39,11 +51,23 @@ async fn enrich_kit(pool: &PgPool) -> Result<EnrichKit> {
 /// written: the item keeps its earlier title in that language when that one passes. A correction that fails
 /// validation leaves the first reply, when that one passed, minus its failing titles.
 /// `linked`: the slugs of the avatars the matcher found in the listing.
-async fn enrich_reply(ai: &crate::ai::Ai, kit: &EnrichKit, item: &crate::ai::EnrichItem, linked: &[String]) -> Result<crate::ai::Enrichment> {
+async fn enrich_reply(
+    ai: &crate::ai::Ai,
+    kit: &EnrichKit,
+    item: &crate::ai::EnrichItem,
+    linked: &[String],
+) -> Result<crate::ai::Enrichment> {
     let system = crate::ai::ENRICH_SYSTEM;
-    let names: Vec<&crate::ai::AvatarName> = linked.iter().filter_map(|slug| kit.avatars.names.get(slug)).collect();
+    let names: Vec<&crate::ai::AvatarName> = linked
+        .iter()
+        .filter_map(|slug| kit.avatars.names.get(slug))
+        .collect();
     let prompt = crate::ai::enrich_prompt(item, &kit.category_list, &names);
-    let titles = crate::ai::TitleCheck { original: &item.title, names: kit.avatars.held_names(&item.title), japanese: &kit.avatars.japanese };
+    let titles = crate::ai::TitleCheck {
+        original: &item.title,
+        names: kit.avatars.held_names(&item.title),
+        japanese: &kit.avatars.japanese,
+    };
     let v = ai.json(system, &prompt).await?;
     let first = crate::ai::validate_enrichment(&v, &kit.known, &item.translations);
     let error = match &first {
@@ -67,7 +91,10 @@ async fn enrich_reply(ai: &crate::ai::Ai, kit: &EnrichKit, item: &crate::ai::Enr
         .as_str()
         .filter(|s| !s.is_empty() && s.chars().count() <= 300)
         .filter(|zh| titles.problem("zh", zh, first_own).is_none());
-    match (crate::ai::validate_enrichment(&v2, &kit.known, &item.translations), first) {
+    match (
+        crate::ai::validate_enrichment(&v2, &kit.known, &item.translations),
+        first,
+    ) {
         (Ok(e), _) => {
             let mut e = titles.keep_passing(e, &item.translations);
             let corr_own = e.translations["original_language"].as_str();
@@ -93,7 +120,12 @@ async fn enrich_reply(ai: &crate::ai::Ai, kit: &EnrichKit, item: &crate::ai::Enr
 pub async fn enrich(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
     // avatar names were added (a migration added avatars or aliases): every item is linked to them first, provider or not
     let relinked = match crate::relink::relink(ctx).await? {
-        Some(r) if !r.finished => return Ok(format!("cancelled while linking avatars, {} links added", r.added)),
+        Some(r) if !r.finished => {
+            return Ok(format!(
+                "cancelled while linking avatars, {} links added",
+                r.added
+            ));
+        }
         Some(r) => Some(format!("{} avatar links added", r.added)),
         None => None,
     };
@@ -111,7 +143,11 @@ pub async fn enrich(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
     let concurrency = int_param(JobKind::Enrich, params, "concurrency") as usize;
 
     let kit = enrich_kit(ctx.pool).await?;
-    let items: Vec<crate::ai::EnrichItem> = sqlx::query_as(ENRICH_ITEMS_SELECT).bind(batch).bind(boothdex_core::ENRICH_ATTEMPTS).fetch_all(ctx.pool).await?;
+    let items: Vec<crate::ai::EnrichItem> = sqlx::query_as(ENRICH_ITEMS_SELECT)
+        .bind(batch)
+        .bind(boothdex_core::ENRICH_ATTEMPTS)
+        .fetch_all(ctx.pool)
+        .await?;
     let total = items.len() as i64;
     let (mut ok, mut failed) = (0i64, 0i64);
     let mut stream = futures_util::stream::iter(items.into_iter().map(|it| {
@@ -129,7 +165,11 @@ pub async fn enrich(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
                 if write_enrichment(ctx.pool, it.id, &it.title, &it.bio, &e, &linked).await? {
                     ok += 1;
                 } else {
-                    ctx.log(&format!("item {}: changed while enriching, left pending", it.id)).await?;
+                    ctx.log(&format!(
+                        "item {}: changed while enriching, left pending",
+                        it.id
+                    ))
+                    .await?;
                 }
             }
             // provider-level failure: stop instead of charging it to every item in the batch
@@ -137,15 +177,28 @@ pub async fn enrich(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
                 if ok > 0 {
                     bump_catalog(ctx.pool).await?;
                 }
-                return Err(err.context(format!("AI provider error after {ok} enriched; no item was marked as failed")));
+                return Err(err.context(format!(
+                    "AI provider error after {ok} enriched; no item was marked as failed"
+                )));
             }
             Err(err) => {
                 failed += 1;
-                sqlx::query("update items set enrich_failures = enrich_failures + 1 where id = $1").bind(it.id).execute(ctx.pool).await?;
+                sqlx::query("update items set enrich_failures = enrich_failures + 1 where id = $1")
+                    .bind(it.id)
+                    .execute(ctx.pool)
+                    .await?;
                 ctx.log(&format!("item {}: {err:#}", it.id)).await?;
             }
         }
-        if !ctx.progress(ok + failed, Some(total), &format!("enrich: {ok} done, {failed} failed"), false).await? {
+        if !ctx
+            .progress(
+                ok + failed,
+                Some(total),
+                &format!("enrich: {ok} done, {failed} failed"),
+                false,
+            )
+            .await?
+        {
             ctx.log("cancelled").await?;
             break;
         }
@@ -164,10 +217,19 @@ pub async fn enrich(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
     if !ctx.again && cfg.embed_model.is_some() {
         queue_embed(ctx.pool).await?;
     }
-    Ok(format!("{relinked}{ok} enriched, {failed} failed of {total}"))
+    Ok(format!(
+        "{relinked}{ok} enriched, {failed} failed of {total}"
+    ))
 }
 
-async fn write_enrichment(pool: &PgPool, id: i64, title: &str, bio: &str, e: &crate::ai::Enrichment, linked: &[String]) -> Result<bool> {
+async fn write_enrichment(
+    pool: &PgPool,
+    id: i64,
+    title: &str,
+    bio: &str,
+    e: &crate::ai::Enrichment,
+    linked: &[String],
+) -> Result<bool> {
     let mut tx = pool.begin().await?;
     let affected = sqlx::query(
         "update items set content_rating = coalesce($2, content_rating), quest = coalesce($3, quest), smart_price = $4,
@@ -190,7 +252,10 @@ async fn write_enrichment(pool: &PgPool, id: i64, title: &str, bio: &str, e: &cr
         return Ok(false);
     }
     if !e.categories.is_empty() {
-        sqlx::query("delete from item_categories where item_id = $1").bind(id).execute(&mut *tx).await?;
+        sqlx::query("delete from item_categories where item_id = $1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
         for (i, slug) in e.categories.iter().enumerate() {
             sqlx::query("insert into item_categories (item_id, category_slug, is_primary) values ($1, $2, $3) on conflict do nothing")
                 .bind(id)
@@ -200,7 +265,10 @@ async fn write_enrichment(pool: &PgPool, id: i64, title: &str, bio: &str, e: &cr
                 .await?;
         }
     }
-    sqlx::query("delete from item_avatars where item_id = $1").bind(id).execute(&mut *tx).await?;
+    sqlx::query("delete from item_avatars where item_id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("insert into item_avatars (item_id, avatar_slug) select $1, unnest($2::text[]) on conflict do nothing")
         .bind(id)
         .bind(linked)

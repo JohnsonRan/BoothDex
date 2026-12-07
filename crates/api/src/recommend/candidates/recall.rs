@@ -17,7 +17,12 @@ impl UserProfile {
     pub(crate) fn recall(&self, catalog: &Catalog, allowed: &RoaringBitmap, now: i64) -> Vec<u32> {
         let mut seen = RoaringBitmap::new();
         let top_avatars = top_keys(&self.avatar_aff, 3);
-        let cat_aff: FxHashMap<u32, f32> = self.leaf_cat_aff.iter().chain(&self.parent_cat_aff).map(|(&c, &a)| (c, a)).collect();
+        let cat_aff: FxHashMap<u32, f32> = self
+            .leaf_cat_aff
+            .iter()
+            .chain(&self.parent_cat_aff)
+            .map(|(&c, &a)| (c, a))
+            .collect();
         let top_cats = top_keys(&cat_aff, 4);
         let mut avatar_mask = RoaringBitmap::new();
         for &(aid, _) in &top_avatars {
@@ -43,9 +48,13 @@ impl UserProfile {
         }
 
         for &(aid, _) in &top_avatars {
-            let Some(abm) = catalog.avatars.get(catalog.profile.avatar_name(aid)) else { continue };
+            let Some(abm) = catalog.avatars.get(catalog.profile.avatar_name(aid)) else {
+                continue;
+            };
             for &(cid, _) in &top_cats {
-                let Some(cbm) = catalog.cats.get(catalog.profile.cat_name(cid)) else { continue };
+                let Some(cbm) = catalog.cats.get(catalog.profile.cat_name(cid)) else {
+                    continue;
+                };
                 let combined = (abm & cbm) & allowed;
                 if !combined.is_empty() {
                     top_trending_from(catalog, &combined, 120, &mut seen);
@@ -69,7 +78,10 @@ impl UserProfile {
             top_trending_from(catalog, allowed, 200, &mut seen);
         }
 
-        let mut ranked: Vec<(u32, f32)> = seen.iter().map(|d| (d, self.struct_score(catalog, d, now))).collect();
+        let mut ranked: Vec<(u32, f32)> = seen
+            .iter()
+            .map(|d| (d, self.struct_score(catalog, d, now)))
+            .collect();
         let cmp = |a: &(u32, f32), b: &(u32, f32)| {
             b.1.total_cmp(&a.1)
                 .then_with(|| catalog.trending(b.0).total_cmp(&catalog.trending(a.0)))
@@ -84,12 +96,20 @@ impl UserProfile {
 
         // the exploration share (score.rs) needs items outside the known subcategories, and they would lose the cut above
         let mut known = RoaringBitmap::new();
-        for (&c, _) in self.leaf_cat_aff.iter().filter(|&(_, &a)| a >= KNOWN_LEAF_SHARE) {
+        for (&c, _) in self
+            .leaf_cat_aff
+            .iter()
+            .filter(|&(_, &a)| a >= KNOWN_LEAF_SHARE)
+        {
             if let Some(bm) = catalog.cats.get(catalog.profile.cat_name(c)) {
                 known |= bm;
             }
         }
-        let scope = if avatar_mask.is_empty() { allowed - &known } else { (allowed & &avatar_mask) - &known };
+        let scope = if avatar_mask.is_empty() {
+            allowed - &known
+        } else {
+            (allowed & &avatar_mask) - &known
+        };
         let mut explore = RoaringBitmap::new();
         top_trending_from(catalog, &scope, EXPLORE_CANDIDATES, &mut explore);
         explore -= out.iter().copied().collect::<RoaringBitmap>();
@@ -105,7 +125,13 @@ fn top_keys(map: &FxHashMap<u32, f32>, limit: usize) -> Vec<(u32, f32)> {
     items
 }
 
-fn add_tag_candidates(catalog: &Catalog, bm: &RoaringBitmap, allowed: &RoaringBitmap, avatar_mask: &RoaringBitmap, seen: &mut RoaringBitmap) {
+fn add_tag_candidates(
+    catalog: &Catalog,
+    bm: &RoaringBitmap,
+    allowed: &RoaringBitmap,
+    avatar_mask: &RoaringBitmap,
+    seen: &mut RoaringBitmap,
+) {
     let cand = bm & allowed;
     if cand.len() <= TAG_FULL_LIMIT {
         *seen |= cand;
@@ -122,10 +148,20 @@ fn add_tag_candidates(catalog: &Catalog, bm: &RoaringBitmap, allowed: &RoaringBi
     }
 }
 
-fn top_trending_from(catalog: &Catalog, bitmap: &RoaringBitmap, limit: usize, out: &mut RoaringBitmap) {
+fn top_trending_from(
+    catalog: &Catalog,
+    bitmap: &RoaringBitmap,
+    limit: usize,
+    out: &mut RoaringBitmap,
+) {
     let mut docs: Vec<u32> = bitmap.iter().collect();
     if docs.len() > limit {
-        docs.select_nth_unstable_by(limit - 1, |a, b| catalog.trending(*b).total_cmp(&catalog.trending(*a)).then(a.cmp(b)));
+        docs.select_nth_unstable_by(limit - 1, |a, b| {
+            catalog
+                .trending(*b)
+                .total_cmp(&catalog.trending(*a))
+                .then(a.cmp(b))
+        });
         docs.truncate(limit);
     }
     out.extend(docs);

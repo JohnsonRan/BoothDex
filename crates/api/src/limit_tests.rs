@@ -5,8 +5,13 @@ async fn rate_limit_response_keeps_status_retry_after_and_body() {
     let response = RateLimited::after(7).into_response();
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(response.headers()[header::RETRY_AFTER], "7");
-    let body = axum::body::to_bytes(response.into_body(), 1024).await.unwrap();
-    assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap(), json!({ "ok": false, "error": "Too many requests. Try again shortly." }));
+    let body = axum::body::to_bytes(response.into_body(), 1024)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+        json!({ "ok": false, "error": "Too many requests. Try again shortly." })
+    );
 }
 
 /// The numbers the owner approved on 2026-11-17 from a measured browsing session (strict) and today's.
@@ -27,8 +32,14 @@ fn tiered_buckets_hold_the_approved_numbers() {
 }
 
 fn strict() -> Tier {
-    let config = crate::turnstile::resolve(&json!({ "site_key": "0x-site", "secret": "0x-secret", "strict_limits": true }), |_| None);
-    Tier::Strict { config: Arc::new(config), session: None }
+    let config = crate::turnstile::resolve(
+        &json!({ "site_key": "0x-site", "secret": "0x-secret", "strict_limits": true }),
+        |_| None,
+    );
+    Tier::Strict {
+        config: Arc::new(config),
+        session: None,
+    }
 }
 
 const SLOW: f64 = 0.001;
@@ -46,8 +57,14 @@ async fn only_a_strict_shortfall_offers_the_check() {
     assert!(offered(t.check(IP, &strict()).await));
     // the records short
     let t = Tiered::new((SLOW, 5.0), (SLOW, 5.0));
-    assert!(t.check_records(IP, &strict(), Some((&records, 100))).await.is_ok());
-    assert!(offered(t.check_records(IP, &strict(), Some((&records, 100))).await));
+    assert!(
+        t.check_records(IP, &strict(), Some((&records, 100)))
+            .await
+            .is_ok()
+    );
+    assert!(offered(
+        t.check_records(IP, &strict(), Some((&records, 100))).await
+    ));
     // only today's bucket short: plain, and the strict token stays for the next request
     let t = Tiered::new((SLOW, 2.0), (SLOW, 1.0));
     assert!(t.check(IP, &strict()).await.is_ok());

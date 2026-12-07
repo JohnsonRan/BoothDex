@@ -50,13 +50,21 @@ pub(super) fn build_clusters(seeds: &[EmbeddedSeed]) -> Vec<InterestCluster> {
         return Vec::new();
     }
     let mut order: Vec<usize> = (0..seeds.len()).collect();
-    order.sort_unstable_by(|&a, &b| seeds[b].weight.total_cmp(&seeds[a].weight).then(seeds[b].doc.cmp(&seeds[a].doc)));
+    order.sort_unstable_by(|&a, &b| {
+        seeds[b]
+            .weight
+            .total_cmp(&seeds[a].weight)
+            .then(seeds[b].doc.cmp(&seeds[a].doc))
+    });
 
     let mut centers = vec![seeds[order[0]].vector.clone()];
     while centers.len() < MAX_CLUSTERS {
         let mut best: Option<(f32, usize)> = None;
         for &idx in &order {
-            let max_sim = centers.iter().map(|c| dot(&seeds[idx].vector, c)).fold(f32::NEG_INFINITY, f32::max);
+            let max_sim = centers
+                .iter()
+                .map(|c| dot(&seeds[idx].vector, c))
+                .fold(f32::NEG_INFINITY, f32::max);
             if max_sim >= MERGE_SIM {
                 continue;
             }
@@ -79,7 +87,11 @@ pub(super) fn build_clusters(seeds: &[EmbeddedSeed]) -> Vec<InterestCluster> {
                 *s += w * x;
             }
         }
-        centers = sums.into_iter().filter(|s| s.iter().any(|&x| x != 0.0)).filter_map(|mut s| normalize(&mut s).then_some(s)).collect();
+        centers = sums
+            .into_iter()
+            .filter(|s| s.iter().any(|&x| x != 0.0))
+            .filter_map(|mut s| normalize(&mut s).then_some(s))
+            .collect();
         if centers.is_empty() {
             return Vec::new();
         }
@@ -103,12 +115,20 @@ pub(super) fn build_clusters(seeds: &[EmbeddedSeed]) -> Vec<InterestCluster> {
         .zip(weights)
         .zip(buckets)
         .filter(|((_, w), docs)| *w > 0.0 && !docs.is_empty())
-        .map(|((center, weight), docs)| InterestCluster { center, weight, share: weight / total_weight, docs })
+        .map(|((center, weight), docs)| InterestCluster {
+            center,
+            weight,
+            share: weight / total_weight,
+            docs,
+        })
         .collect();
     clusters.sort_unstable_by(|a, b| {
-        b.weight
-            .total_cmp(&a.weight)
-            .then_with(|| b.docs.first().map(|d| d.0).cmp(&a.docs.first().map(|d| d.0)))
+        b.weight.total_cmp(&a.weight).then_with(|| {
+            b.docs
+                .first()
+                .map(|d| d.0)
+                .cmp(&a.docs.first().map(|d| d.0))
+        })
     });
     clusters
 }

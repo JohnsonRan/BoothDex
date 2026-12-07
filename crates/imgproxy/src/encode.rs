@@ -101,7 +101,12 @@ pub(crate) fn fit(img: DynamicImage, side: u32) -> DynamicImage {
 
 /// The upstream bytes as the response: decoded, scaled down to `fit_side` when the upstream has no such size, and
 /// encoded.
-pub(crate) fn transcode(raw: &[u8], fit_side: Option<u32>, format: Format, quality: u8) -> Result<Vec<u8>> {
+pub(crate) fn transcode(
+    raw: &[u8],
+    fit_side: Option<u32>,
+    format: Format,
+    quality: u8,
+) -> Result<Vec<u8>> {
     let img = decode(raw)?;
     let img = match fit_side {
         Some(side) => fit(img, side),
@@ -115,19 +120,46 @@ pub(crate) fn transcode(raw: &[u8], fit_side: Option<u32>, format: Format, quali
 fn encode_avif(img: &DynamicImage, quality: u8) -> Result<Vec<u8>> {
     use std::ffi::{CStr, c_char, c_int};
     unsafe extern "C" {
-        fn boothdex_avif_encode(pixels: *const u8, width: u32, height: u32, has_alpha: c_int, quality: c_int, speed: c_int, threads: c_int, out: *mut *mut u8, out_len: *mut usize) -> c_int;
+        fn boothdex_avif_encode(
+            pixels: *const u8,
+            width: u32,
+            height: u32,
+            has_alpha: c_int,
+            quality: c_int,
+            speed: c_int,
+            threads: c_int,
+            out: *mut *mut u8,
+            out_len: *mut usize,
+        ) -> c_int;
         fn boothdex_avif_free(data: *mut u8);
         fn boothdex_avif_error(code: c_int) -> *const c_char;
     }
     let has_alpha = img.color().has_alpha();
-    let pixels = if has_alpha { img.to_rgba8().into_raw() } else { img.to_rgb8().into_raw() };
+    let pixels = if has_alpha {
+        img.to_rgba8().into_raw()
+    } else {
+        img.to_rgb8().into_raw()
+    };
     let (mut data, mut len) = (std::ptr::null_mut(), 0usize);
     // SAFETY: `pixels` holds width * height packed RGB or RGBA pixels and is only read; on 0 the callee has set
     // `data` and `len` to a buffer it allocated, copied here and then released with its own allocator.
     unsafe {
-        let code = boothdex_avif_encode(pixels.as_ptr(), img.width(), img.height(), has_alpha.into(), quality.into(), AVIF_SPEED.into(), AOM_THREADS, &mut data, &mut len);
+        let code = boothdex_avif_encode(
+            pixels.as_ptr(),
+            img.width(),
+            img.height(),
+            has_alpha.into(),
+            quality.into(),
+            AVIF_SPEED.into(),
+            AOM_THREADS,
+            &mut data,
+            &mut len,
+        );
         if code != 0 {
-            bail!("libavif: {}", CStr::from_ptr(boothdex_avif_error(code)).to_string_lossy());
+            bail!(
+                "libavif: {}",
+                CStr::from_ptr(boothdex_avif_error(code)).to_string_lossy()
+            );
         }
         let out = std::slice::from_raw_parts(data, len).to_vec();
         boothdex_avif_free(data);
@@ -138,9 +170,15 @@ fn encode_avif(img: &DynamicImage, quality: u8) -> Result<Vec<u8>> {
 /// 8-bit AVIF from rav1e; ravif never subsamples chroma, so the output is always 4:4:4.
 #[cfg(not(feature = "libavif"))]
 fn encode_avif(img: &DynamicImage, quality: u8) -> Result<Vec<u8>> {
-    let img = if img.color().has_alpha() { DynamicImage::ImageRgba8(img.to_rgba8()) } else { DynamicImage::ImageRgb8(img.to_rgb8()) };
+    let img = if img.color().has_alpha() {
+        DynamicImage::ImageRgba8(img.to_rgba8())
+    } else {
+        DynamicImage::ImageRgb8(img.to_rgb8())
+    };
     let mut out = Vec::new();
-    img.write_with_encoder(image::codecs::avif::AvifEncoder::new_with_speed_quality(&mut out, AVIF_SPEED, quality))?;
+    img.write_with_encoder(image::codecs::avif::AvifEncoder::new_with_speed_quality(
+        &mut out, AVIF_SPEED, quality,
+    ))?;
     Ok(out)
 }
 
@@ -154,7 +192,8 @@ pub(crate) fn encode(img: &DynamicImage, format: Format, quality: u8) -> Result<
         }
         Format::Jpeg => {
             let mut out = Vec::new();
-            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality).encode_image(&DynamicImage::ImageRgb8(img.to_rgb8()))?;
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality)
+                .encode_image(&DynamicImage::ImageRgb8(img.to_rgb8()))?;
             out
         }
     })
@@ -166,7 +205,9 @@ mod tests {
 
     #[test]
     fn transcodes_to_each_format() {
-        let img = DynamicImage::ImageRgb8(image::RgbImage::from_fn(32, 16, |x, y| image::Rgb([x as u8 * 8, y as u8 * 16, 128])));
+        let img = DynamicImage::ImageRgb8(image::RgbImage::from_fn(32, 16, |x, y| {
+            image::Rgb([x as u8 * 8, y as u8 * 16, 128])
+        }));
         let mut png = Cursor::new(Vec::new());
         img.write_to(&mut png, ImageFormat::Png).unwrap();
         let decoded = decode(png.get_ref()).unwrap();
@@ -176,7 +217,10 @@ mod tests {
         // All clear is colour at full chroma resolution (4:4:4).
         let av1c = avif.windows(4).position(|w| w == b"av1C").unwrap();
         assert_eq!(avif[av1c + 6] & 0b0001_1100, 0);
-        assert_eq!(&encode(&decoded, Format::Jpeg, 90).unwrap()[0..2], &[0xFF, 0xD8]);
+        assert_eq!(
+            &encode(&decoded, Format::Jpeg, 90).unwrap()[0..2],
+            &[0xFF, 0xD8]
+        );
         assert_eq!(&encode(&decoded, Format::Png, 0).unwrap()[1..4], b"PNG");
         assert!(decode(b"not an image").is_err());
         assert_eq!(Format::parse(Some("gif")), None);
@@ -194,12 +238,17 @@ mod tests {
     fn list_sizes_get_the_lighter_quality() {
         assert!(avif_quality("300x300_a2_g5") < avif_quality("orig"));
         assert_eq!(avif_quality("72x72_a2_g5"), avif_quality("300x300_a2_g5"));
-        assert!(avif_quality("300x300_a2_g5") <= avif_quality("620x620") && avif_quality("620x620") <= avif_quality("orig"));
+        assert!(
+            avif_quality("300x300_a2_g5") <= avif_quality("620x620")
+                && avif_quality("620x620") <= avif_quality("orig")
+        );
     }
 
     #[test]
     fn transparency_survives_avif() {
-        let img = DynamicImage::ImageRgba8(image::RgbaImage::from_fn(16, 16, |x, _| image::Rgba([200, 40, 40, if x < 8 { 0 } else { 255 }])));
+        let img = DynamicImage::ImageRgba8(image::RgbaImage::from_fn(16, 16, |x, _| {
+            image::Rgba([200, 40, 40, if x < 8 { 0 } else { 255 }])
+        }));
         let avif = encode(&img, Format::Avif, avif_quality("300x300_a2_g5")).unwrap();
         // the colour item and its alpha auxiliary item: two AV1 configurations
         assert_eq!(avif.windows(4).filter(|w| *w == b"av1C").count(), 2);
@@ -209,7 +258,9 @@ mod tests {
     fn a_sized_transcode_fits_the_square_and_never_enlarges() {
         let png = |w, h| {
             let mut out = Cursor::new(Vec::new());
-            DynamicImage::ImageRgb8(image::RgbImage::new(w, h)).write_to(&mut out, ImageFormat::Png).unwrap();
+            DynamicImage::ImageRgb8(image::RgbImage::new(w, h))
+                .write_to(&mut out, ImageFormat::Png)
+                .unwrap();
             out.into_inner()
         };
         let size = |raw: &[u8], side| {

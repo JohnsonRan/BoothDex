@@ -51,16 +51,23 @@ fn in_prefix(addr: u32, &(net, len): &(u32, u32)) -> bool {
 fn is_cloudflare(ip: IpAddr) -> bool {
     match ip.to_canonical() {
         IpAddr::V4(v4) => CF_V4.iter().any(|p| in_prefix(u32::from(v4), p)),
-        IpAddr::V6(v6) => CF_V6.iter().any(|p| in_prefix((u128::from(v6) >> 96) as u32, p)),
+        IpAddr::V6(v6) => CF_V6
+            .iter()
+            .any(|p| in_prefix((u128::from(v6) >> 96) as u32, p)),
     }
 }
 
 pub fn is_internal(ip: IpAddr) -> bool {
     match ip.to_canonical() {
-        IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified(),
+        IpAddr::V4(v4) => {
+            v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified()
+        }
         IpAddr::V6(v6) => {
             let s0 = v6.segments()[0];
-            v6.is_loopback() || v6.is_unspecified() || (s0 & 0xfe00) == 0xfc00 || (s0 & 0xffc0) == 0xfe80
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || (s0 & 0xfe00) == 0xfc00
+                || (s0 & 0xffc0) == 0xfe80
         }
     }
 }
@@ -71,7 +78,9 @@ pub fn is_internal(ip: IpAddr) -> bool {
 pub fn is_public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(a) => is_public_v4(a),
-        IpAddr::V6(a) => a.to_ipv4_mapped().map_or_else(|| is_public_v6(a), is_public_v4),
+        IpAddr::V6(a) => a
+            .to_ipv4_mapped()
+            .map_or_else(|| is_public_v6(a), is_public_v4),
     }
 }
 
@@ -107,7 +116,11 @@ fn parse_entry(raw: &[u8]) -> Option<IpAddr> {
     let s = std::str::from_utf8(raw).ok()?.trim();
     let ip = if let Some(rest) = s.strip_prefix('[') {
         let (ip, tail) = rest.split_once(']')?;
-        if !(tail.is_empty() || tail.strip_prefix(':').is_some_and(|port| port.parse::<u16>().is_ok())) {
+        if !(tail.is_empty()
+            || tail
+                .strip_prefix(':')
+                .is_some_and(|port| port.parse::<u16>().is_ok()))
+        {
             return None;
         }
         IpAddr::V6(ip.parse().ok()?)
@@ -124,7 +137,12 @@ fn parse_entry(raw: &[u8]) -> Option<IpAddr> {
 /// A forwarding header as the proxies wrote it: absent, or its entries, each parsed or not.
 fn header_entries(headers: &HeaderMap, name: &str) -> Vec<Option<IpAddr>> {
     // per entry from the raw bytes: one byte a visitor wrote outside ASCII must not drop the entry a proxy appended
-    headers.get_all(name).iter().flat_map(|v| v.as_bytes().split(|b| *b == b',')).map(parse_entry).collect()
+    headers
+        .get_all(name)
+        .iter()
+        .flat_map(|v| v.as_bytes().split(|b| *b == b','))
+        .map(parse_entry)
+        .collect()
 }
 
 /// The bucket of a request whose forwarding headers name no usable visitor address but hold something other than
@@ -141,14 +159,21 @@ pub const UNATTRIBUTED: IpAddr = IpAddr::V6(Ipv6Addr::new(0x100, 0, 0, 0, 0, 0, 
 /// server (the API exempts it from its limits) or a LAN visitor. A header holding an entry that does not parse, with
 /// no usable address, gives `UNATTRIBUTED` instead of the internal peer.
 pub fn client_ip(headers: &HeaderMap, peer: Option<IpAddr>) -> IpAddr {
-    let peer = peer.map(|ip| ip.to_canonical()).unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    let peer = peer
+        .map(|ip| ip.to_canonical())
+        .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
     if !is_internal(peer) {
         return peer;
     }
     let xff = header_entries(headers, "x-forwarded-for");
     let real = header_entries(headers, "x-real-ip");
     let cf = header_entries(headers, "cf-connecting-ip");
-    let mut public_hops = xff.iter().rev().flatten().copied().filter(|ip| !is_internal(*ip));
+    let mut public_hops = xff
+        .iter()
+        .rev()
+        .flatten()
+        .copied()
+        .filter(|ip| !is_internal(*ip));
     let found = match public_hops.next() {
         // Cloudflare edge in front of Caddy/nginx: trust CF-Connecting-IP, not a spoofed XFF prefix
         Some(hop) if is_cloudflare(hop) => cf
@@ -161,10 +186,21 @@ pub fn client_ip(headers: &HeaderMap, peer: Option<IpAddr>) -> IpAddr {
         // Caddy/nginx/cloudflared appended the visitor's real IP at the end; ignore CF-Connecting-IP and XFF prefix
         Some(hop) => hop,
         // proxy configured with only X-Real-IP or CF-Connecting-IP, or local development
-        None => real.first().copied().flatten().or_else(|| cf.first().copied().flatten()).unwrap_or(peer),
+        None => real
+            .first()
+            .copied()
+            .flatten()
+            .or_else(|| cf.first().copied().flatten())
+            .unwrap_or(peer),
     };
-    let unparsed = [&xff, &real, &cf].iter().any(|entries| entries.iter().any(Option::is_none));
-    if is_internal(found) && unparsed { UNATTRIBUTED } else { found }
+    let unparsed = [&xff, &real, &cf]
+        .iter()
+        .any(|entries| entries.iter().any(Option::is_none));
+    if is_internal(found) && unparsed {
+        UNATTRIBUTED
+    } else {
+        found
+    }
 }
 
 /// Groups an IPv6 `/64` allocation into one bucket so subnet address rotation cannot bypass limits.
@@ -182,7 +218,10 @@ impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
     type Rejection = Infallible;
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
-        let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip());
+        let peer = parts
+            .extensions
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|c| c.0.ip());
         Ok(Self(client_ip(&parts.headers, peer)))
     }
 }
@@ -240,9 +279,17 @@ impl RateLimiter {
     }
 
     /// The bucket of `key`, made full if new; at the cap, full buckets go first, then the oldest one.
-    fn entry<'m>(&self, map: &'m mut HashMap<IpAddr, (f64, Instant)>, key: IpAddr, now: Instant) -> &'m mut (f64, Instant) {
+    fn entry<'m>(
+        &self,
+        map: &'m mut HashMap<IpAddr, (f64, Instant)>,
+        key: IpAddr,
+        now: Instant,
+    ) -> &'m mut (f64, Instant) {
         if !map.contains_key(&key) && map.len() >= self.cap {
-            map.retain(|_, (tokens, at)| (*tokens + now.saturating_duration_since(*at).as_secs_f64() * self.rate) < self.burst);
+            map.retain(|_, (tokens, at)| {
+                (*tokens + now.saturating_duration_since(*at).as_secs_f64() * self.rate)
+                    < self.burst
+            });
             if map.len() >= self.cap
                 && let Some(oldest) = map.iter().min_by_key(|(_, (_, at))| *at).map(|(k, _)| *k)
             {
@@ -270,7 +317,12 @@ impl RateLimiter {
 /// names each draw index whose bucket fell short, in `draws` order, with the whole seconds until it covers its part.
 /// The clock is read once all the locks are held, so no draw writes back an instant older than one another draw wrote.
 pub fn take_all(ip: IpAddr, draws: &[(&RateLimiter, f64)]) -> Result<(), Vec<(usize, u64)>> {
-    let invalid: Vec<(usize, u64)> = draws.iter().enumerate().filter(|(_, (_, n))| !n.is_finite()).map(|(i, _)| (i, 1)).collect();
+    let invalid: Vec<(usize, u64)> = draws
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, n))| !n.is_finite())
+        .map(|(i, _)| (i, 1))
+        .collect();
     if !invalid.is_empty() {
         return Err(invalid);
     }
@@ -290,13 +342,18 @@ pub fn take_all(ip: IpAddr, draws: &[(&RateLimiter, f64)]) -> Result<(), Vec<(us
         }
     }
     grouped.sort_unstable_by_key(|g| g.0);
-    let mut maps: Vec<_> = grouped.iter().map(|(_, bucket, _, _)| bucket.buckets.lock().unwrap()).collect();
+    let mut maps: Vec<_> = grouped
+        .iter()
+        .map(|(_, bucket, _, _)| bucket.buckets.lock().unwrap())
+        .collect();
     let now = Instant::now();
     let mut short = Vec::new();
     let mut levels = Vec::with_capacity(grouped.len());
     for ((_, bucket, n, indices), map) in grouped.iter().zip(maps.iter()) {
         // an address without a bucket has a full one
-        let available = map.get(&key).map_or(bucket.burst, |entry| bucket.available(entry, now));
+        let available = map
+            .get(&key)
+            .map_or(bucket.burst, |entry| bucket.available(entry, now));
         if available < *n {
             let wait = bucket.wait(available, *n);
             for &i in indices {
@@ -330,7 +387,10 @@ mod tests {
 
     #[test]
     fn a_draw_from_several_buckets_takes_all_or_nothing() {
-        let (own, shared) = (RateLimiter::new(SLOW, 2.0, 64), RateLimiter::new(SLOW, 5.0, 64));
+        let (own, shared) = (
+            RateLimiter::new(SLOW, 2.0, 64),
+            RateLimiter::new(SLOW, 5.0, 64),
+        );
         let a = ip("203.0.113.1");
         assert_eq!(take_all(a, &[(&own, 1.0), (&shared, 5.0)]), Ok(()));
         // the shared bucket is empty: refused, and the own bucket keeps the token it would have given
@@ -339,17 +399,39 @@ mod tests {
         assert!(own.take(a).is_ok() && own.take(a).is_err());
         // every bucket that falls short is named, with its own wait; the wait covers the whole part
         let b = ip("203.0.113.2");
-        let (slow, slower) = (RateLimiter::new(1.0, 1.0, 64), RateLimiter::new(0.5, 10.0, 64));
+        let (slow, slower) = (
+            RateLimiter::new(1.0, 1.0, 64),
+            RateLimiter::new(0.5, 10.0, 64),
+        );
         assert_eq!(take_all(b, &[(&slow, 1.0), (&slower, 10.0)]), Ok(()));
-        assert_eq!(take_all(b, &[(&slow, 1.0), (&slower, 4.0)]), Err(vec![(0, 1), (1, 8)]));
+        assert_eq!(
+            take_all(b, &[(&slow, 1.0), (&slower, 4.0)]),
+            Err(vec![(0, 1), (1, 8)])
+        );
         // a part above a bucket's burst is never admitted, however long the bucket waits
         assert!(take_all(ip("203.0.113.3"), &[(&shared, 6.0)]).is_err());
         // duplicate bucket pointers sum their cost without self-deadlocking, and non-finite costs are refused
         let dup = RateLimiter::new(SLOW, 3.0, 64);
-        assert_eq!(take_all(ip("203.0.113.4"), &[(&dup, 2.0), (&dup, 2.0)]).unwrap_err().iter().map(|(i, _)| *i).collect::<Vec<_>>(), [0, 1]);
-        assert_eq!(take_all(ip("203.0.113.4"), &[(&dup, 1.0), (&dup, 2.0)]), Ok(()));
+        assert_eq!(
+            take_all(ip("203.0.113.4"), &[(&dup, 2.0), (&dup, 2.0)])
+                .unwrap_err()
+                .iter()
+                .map(|(i, _)| *i)
+                .collect::<Vec<_>>(),
+            [0, 1]
+        );
+        assert_eq!(
+            take_all(ip("203.0.113.4"), &[(&dup, 1.0), (&dup, 2.0)]),
+            Ok(())
+        );
         assert!(take_all(ip("203.0.113.4"), &[(&dup, 1.0)]).is_err());
-        assert_eq!(take_all(ip("203.0.113.5"), &[(&shared, f64::NAN), (&own, f64::INFINITY)]), Err(vec![(0, 1), (1, 1)]));
+        assert_eq!(
+            take_all(
+                ip("203.0.113.5"),
+                &[(&shared, f64::NAN), (&own, f64::INFINITY)]
+            ),
+            Err(vec![(0, 1), (1, 1)])
+        );
         // reversed bucket order across concurrent threads never deadlocks
         let a = std::sync::Arc::new(RateLimiter::new(1000.0, 1000.0, 64));
         let b = std::sync::Arc::new(RateLimiter::new(1000.0, 1000.0, 64));
@@ -367,15 +449,24 @@ mod tests {
 
     #[test]
     fn a_part_of_zero_leaves_its_bucket_alone() {
-        let (own, shared) = (RateLimiter::new(SLOW, 2.0, 64), RateLimiter::new(SLOW, 5.0, 64));
-        assert_eq!(take_all(ip("203.0.113.1"), &[(&own, 1.0), (&shared, 0.0)]), Ok(()));
+        let (own, shared) = (
+            RateLimiter::new(SLOW, 2.0, 64),
+            RateLimiter::new(SLOW, 5.0, 64),
+        );
+        assert_eq!(
+            take_all(ip("203.0.113.1"), &[(&own, 1.0), (&shared, 0.0)]),
+            Ok(())
+        );
         assert!(shared.buckets.lock().unwrap().is_empty());
     }
 
     /// A refused draw makes no entry, so at a bucket's cap it evicts no other address's bucket.
     #[test]
     fn a_refused_draw_leaves_other_addresses_alone() {
-        let (own, shared) = (RateLimiter::new(SLOW, 3.0, 1), RateLimiter::new(SLOW, 1.0, 64));
+        let (own, shared) = (
+            RateLimiter::new(SLOW, 3.0, 1),
+            RateLimiter::new(SLOW, 1.0, 64),
+        );
         let (a, b) = (ip("203.0.113.1"), ip("203.0.113.2"));
         assert!(own.take(a).is_ok() && own.take(a).is_ok());
         // b's shared bucket is empty, so b's draw is refused before it touches the own bucket, which holds a alone
@@ -386,7 +477,10 @@ mod tests {
 
     #[test]
     fn concurrent_draws_never_share_tokens() {
-        let (own, shared) = (RateLimiter::new(SLOW, 1000.0, 64), RateLimiter::new(SLOW, 100.0, 64));
+        let (own, shared) = (
+            RateLimiter::new(SLOW, 1000.0, 64),
+            RateLimiter::new(SLOW, 100.0, 64),
+        );
         let admitted = std::sync::atomic::AtomicUsize::new(0);
         std::thread::scope(|scope| {
             for _ in 0..8 {
@@ -401,7 +495,14 @@ mod tests {
         });
         // the shared bucket covers ten draws of 10; each refusal left the own bucket as it was
         assert_eq!(admitted.into_inner(), 10);
-        assert_eq!(own.available(&own.buckets.lock().unwrap()[&ip("203.0.113.1")], Instant::now()).round(), 990.0);
+        assert_eq!(
+            own.available(
+                &own.buckets.lock().unwrap()[&ip("203.0.113.1")],
+                Instant::now()
+            )
+            .round(),
+            990.0
+        );
     }
 
     #[test]
@@ -418,7 +519,10 @@ mod tests {
     fn every_forwarded_entry_is_read_on_its_own() {
         let with = |xff: &[u8], real: Option<&str>| {
             let mut h = HeaderMap::new();
-            h.insert("x-forwarded-for", axum::http::HeaderValue::from_bytes(xff).unwrap());
+            h.insert(
+                "x-forwarded-for",
+                axum::http::HeaderValue::from_bytes(xff).unwrap(),
+            );
             if let Some(real) = real {
                 h.insert("x-real-ip", real.parse().unwrap());
             }
@@ -426,21 +530,40 @@ mod tests {
         };
         assert_eq!(with(b"\xff, 203.0.113.9", None), ip("203.0.113.9"));
         assert_eq!(with("é, 203.0.113.9".as_bytes(), None), ip("203.0.113.9"));
-        assert_eq!(with(b"\xff, 203.0.113.9", Some("8.8.4.4")), ip("203.0.113.9"));
+        assert_eq!(
+            with(b"\xff, 203.0.113.9", Some("8.8.4.4")),
+            ip("203.0.113.9")
+        );
         assert_eq!(with(b"203.0.113.9:1234", None), ip("203.0.113.9"));
         assert_eq!(with(b"[2001:db8::9]", None), ip("2001:db8::9"));
-        assert_eq!(with(b"10.0.0.1, [2001:db8::9]:443", None), ip("2001:db8::9"));
+        assert_eq!(
+            with(b"10.0.0.1, [2001:db8::9]:443", None),
+            ip("2001:db8::9")
+        );
         // nothing usable and something that is not an address: limited, never the internal peer
-        for xff in [&b"\xff"[..], b"garbage", b"10.0.0.1, nope", b"203.0.113.9:99999", b"[2001:db8::9]x", b"10.0.0.1,"] {
+        for xff in [
+            &b"\xff"[..],
+            b"garbage",
+            b"10.0.0.1, nope",
+            b"203.0.113.9:99999",
+            b"[2001:db8::9]x",
+            b"10.0.0.1,",
+        ] {
             assert_eq!(with(xff, None), UNATTRIBUTED, "{xff:?}");
         }
         assert!(!is_internal(UNATTRIBUTED));
         let mut h = HeaderMap::new();
-        h.insert("x-real-ip", axum::http::HeaderValue::from_bytes(b"\xff").unwrap());
+        h.insert(
+            "x-real-ip",
+            axum::http::HeaderValue::from_bytes(b"\xff").unwrap(),
+        );
         assert_eq!(client_ip(&h, Some(ip("127.0.0.1"))), UNATTRIBUTED);
         // internal entries only, or no header at all: the internal peer
         assert!(is_internal(with(b"10.0.0.1, 172.18.0.3", None)));
-        assert!(is_internal(client_ip(&HeaderMap::new(), Some(ip("127.0.0.1")))));
+        assert!(is_internal(client_ip(
+            &HeaderMap::new(),
+            Some(ip("127.0.0.1"))
+        )));
     }
 
     /// The API exempts an internal client IP from its per-address limits as the site's own server (api limit.rs
@@ -448,7 +571,10 @@ mod tests {
     #[test]
     fn a_public_peer_is_never_internal() {
         let mut h = HeaderMap::new();
-        h.insert("x-forwarded-for", "127.0.0.1, ::ffff:10.0.0.1".parse().unwrap());
+        h.insert(
+            "x-forwarded-for",
+            "127.0.0.1, ::ffff:10.0.0.1".parse().unwrap(),
+        );
         h.insert("x-real-ip", "127.0.0.1".parse().unwrap());
         h.insert("cf-connecting-ip", "::1".parse().unwrap());
         for peer in ["203.0.113.9", "::ffff:203.0.113.9", "2001:db8::9"] {
@@ -456,7 +582,10 @@ mod tests {
             assert!(!is_internal(ip), "{peer} -> {ip}");
         }
         // web's container, its address in either form, is internal
-        assert!(is_internal(client_ip(&HeaderMap::new(), Some(ip("::ffff:172.18.0.3")))));
+        assert!(is_internal(client_ip(
+            &HeaderMap::new(),
+            Some(ip("::ffff:172.18.0.3"))
+        )));
     }
 
     #[test]
@@ -464,7 +593,10 @@ mod tests {
         let mut h = HeaderMap::new();
         // attacker sends fake XFF and fake CF-Connecting-IP; Caddy appends the real IP
         h.append("x-forwarded-for", "1.1.1.1".parse().unwrap());
-        h.append("x-forwarded-for", "198.51.100.7, 203.0.113.42, 172.18.0.3".parse().unwrap());
+        h.append(
+            "x-forwarded-for",
+            "198.51.100.7, 203.0.113.42, 172.18.0.3".parse().unwrap(),
+        );
         h.insert("cf-connecting-ip", "8.8.8.8".parse().unwrap());
         assert_eq!(client_ip(&h, Some(ip("172.18.0.5"))), ip("203.0.113.42"));
     }
@@ -472,7 +604,10 @@ mod tests {
     #[test]
     fn cloudflare_hop_trusts_cf_connecting_ip() {
         let mut h = HeaderMap::new();
-        h.insert("x-forwarded-for", "1.1.1.1, 203.0.113.42, 172.68.10.5".parse().unwrap());
+        h.insert(
+            "x-forwarded-for",
+            "1.1.1.1, 203.0.113.42, 172.68.10.5".parse().unwrap(),
+        );
         h.insert("cf-connecting-ip", "203.0.113.42".parse().unwrap());
         assert_eq!(client_ip(&h, Some(ip("127.0.0.1"))), ip("203.0.113.42"));
     }
@@ -481,7 +616,10 @@ mod tests {
     fn fallback_to_real_ip_when_no_public_forwarded_hop() {
         let mut h = HeaderMap::new();
         // internal peer, only private XFF hops or header missing
-        h.insert("x-forwarded-for", "10.0.0.1, 192.168.1.1, 127.0.0.1".parse().unwrap());
+        h.insert(
+            "x-forwarded-for",
+            "10.0.0.1, 192.168.1.1, 127.0.0.1".parse().unwrap(),
+        );
         h.insert("x-real-ip", "203.0.113.55".parse().unwrap());
         assert_eq!(client_ip(&h, Some(ip("172.18.0.2"))), ip("203.0.113.55"));
 
@@ -504,8 +642,14 @@ mod tests {
         assert!(l.take_at(a1, t0 + Duration::from_millis(500)).is_ok());
 
         // cap = 2: inserting more active subnets never grows past cap
-        assert!(l.take_at(ip("198.51.100.1"), t0 + Duration::from_millis(600)).is_ok());
-        assert!(l.take_at(ip("198.51.100.2"), t0 + Duration::from_millis(700)).is_ok());
+        assert!(
+            l.take_at(ip("198.51.100.1"), t0 + Duration::from_millis(600))
+                .is_ok()
+        );
+        assert!(
+            l.take_at(ip("198.51.100.2"), t0 + Duration::from_millis(700))
+                .is_ok()
+        );
         assert!(l.buckets.lock().unwrap().len() <= 2);
     }
 
@@ -513,7 +657,13 @@ mod tests {
     fn take_reads_clock_while_holding_bucket_lock() {
         let l = RateLimiter::new(SLOW, 5.0, 64);
         l.take_with_clock(ip("203.0.113.77"), || {
-            assert!(matches!(l.buckets.try_lock(), Err(std::sync::TryLockError::WouldBlock)), "clock must be read while holding the bucket mutex");
+            assert!(
+                matches!(
+                    l.buckets.try_lock(),
+                    Err(std::sync::TryLockError::WouldBlock)
+                ),
+                "clock must be read while holding the bucket mutex"
+            );
             Instant::now()
         })
         .unwrap();
@@ -522,16 +672,60 @@ mod tests {
     #[test]
     fn only_public_addresses_pass() {
         let public = [
-            "1.1.1.1", "8.8.8.8", "104.16.0.1", "100.63.255.255", "100.128.0.1", "172.32.0.1", "192.0.1.1", "192.88.98.1", "192.88.100.1",
-            "198.20.0.1", "223.255.255.255",
-            "2606:4700::1", "2001:4860::8888", "2001:200::1", "::ffff:8.8.8.8",
+            "1.1.1.1",
+            "8.8.8.8",
+            "104.16.0.1",
+            "100.63.255.255",
+            "100.128.0.1",
+            "172.32.0.1",
+            "192.0.1.1",
+            "192.88.98.1",
+            "192.88.100.1",
+            "198.20.0.1",
+            "223.255.255.255",
+            "2606:4700::1",
+            "2001:4860::8888",
+            "2001:200::1",
+            "::ffff:8.8.8.8",
         ];
         let refused = [
-            "0.0.0.0", "0.1.2.3", "10.1.2.3", "127.0.0.1", "127.255.0.1", "172.16.0.1", "172.31.255.255", "192.168.1.1", "169.254.169.254",
-            "100.64.0.1", "100.127.255.255", "192.0.0.1", "192.0.2.1", "192.88.99.1", "198.51.100.1", "203.0.113.1", "198.18.0.1", "198.19.255.255",
-            "224.0.0.1", "240.0.0.1", "255.255.255.255", "::", "::1", "::127.0.0.1", "::ffff:127.0.0.1", "::ffff:169.254.169.254",
-            "::ffff:10.0.0.1", "64:ff9b::7f00:1", "fc00::1", "fd00:ec2::254", "fe80::1", "ff02::1", "2001::1", "2001:1ff::1",
-            "2001:db8::1", "2002:7f00:1::1", "3fff::1",
+            "0.0.0.0",
+            "0.1.2.3",
+            "10.1.2.3",
+            "127.0.0.1",
+            "127.255.0.1",
+            "172.16.0.1",
+            "172.31.255.255",
+            "192.168.1.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "100.127.255.255",
+            "192.0.0.1",
+            "192.0.2.1",
+            "192.88.99.1",
+            "198.51.100.1",
+            "203.0.113.1",
+            "198.18.0.1",
+            "198.19.255.255",
+            "224.0.0.1",
+            "240.0.0.1",
+            "255.255.255.255",
+            "::",
+            "::1",
+            "::127.0.0.1",
+            "::ffff:127.0.0.1",
+            "::ffff:169.254.169.254",
+            "::ffff:10.0.0.1",
+            "64:ff9b::7f00:1",
+            "fc00::1",
+            "fd00:ec2::254",
+            "fe80::1",
+            "ff02::1",
+            "2001::1",
+            "2001:1ff::1",
+            "2001:db8::1",
+            "2002:7f00:1::1",
+            "3fff::1",
         ];
         for ip in public {
             assert!(is_public(ip.parse().unwrap()), "{ip} should pass");

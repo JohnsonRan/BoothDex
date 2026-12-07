@@ -7,7 +7,10 @@ fn a_booth_item_link_or_a_long_number_is_an_item_reference() {
         ("https://booth.pm/ja/items/8962830", Link(8962830)),
         ("http://booth.pm/zh-cn/items/8962830/", Link(8962830)),
         ("booth.pm/ko/items/8962830", Link(8962830)),
-        ("https://www.booth.pm/en/items/8962830?srsltid=abc#gallery", Link(8962830)),
+        (
+            "https://www.booth.pm/en/items/8962830?srsltid=abc#gallery",
+            Link(8962830),
+        ),
         ("https://shop-name.booth.pm/items/7164608", Link(7164608)),
         ("  HTTPS://Shop.BOOTH.pm/items/123/#top ", Link(123)),
         ("8962830", Number(8962830)),

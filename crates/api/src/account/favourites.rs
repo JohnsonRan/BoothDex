@@ -1,10 +1,10 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use axum::Json;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
 use serde_json::json;
 
 use super::require_user;
@@ -22,7 +22,13 @@ pub struct FavouriteCache {
 
 impl FavouriteCache {
     pub fn new() -> Self {
-        Self { ids: moka::sync::Cache::builder().max_capacity(10_000).time_to_live(Duration::from_secs(60)).build(), writes: Mutex::new(0) }
+        Self {
+            ids: moka::sync::Cache::builder()
+                .max_capacity(10_000)
+                .time_to_live(Duration::from_secs(60))
+                .build(),
+            writes: Mutex::new(0),
+        }
     }
 
     fn writes(&self) -> u64 {
@@ -50,36 +56,62 @@ pub async fn favourite_ids(s: &AppState, user_id: i64) -> Result<Arc<[i64]>, Api
         return Ok(ids);
     }
     let writes = s.favourites.writes();
-    let ids: Arc<[i64]> = sqlx::query_scalar::<_, i64>("select item_id from favourites where user_id = $1 order by created_at desc")
-        .bind(user_id)
-        .fetch_all(&s.pool)
-        .await?
-        .into();
+    let ids: Arc<[i64]> = sqlx::query_scalar::<_, i64>(
+        "select item_id from favourites where user_id = $1 order by created_at desc",
+    )
+    .bind(user_id)
+    .fetch_all(&s.pool)
+    .await?
+    .into();
     s.favourites.keep(user_id, ids.clone(), writes);
     Ok(ids)
 }
 
-pub(crate) async fn list_favourites(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
+pub(crate) async fn list_favourites(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
     let u = require_user(&s, &headers).await?;
     Ok(Json(json!({ "ids": &*favourite_ids(&s, u.id).await? })).into_response())
 }
 
-pub(crate) async fn favourite(s: &Arc<AppState>, headers: &HeaderMap, item: i64) -> Result<(), ApiError> {
+pub(crate) async fn favourite(
+    s: &Arc<AppState>,
+    headers: &HeaderMap,
+    item: i64,
+) -> Result<(), ApiError> {
     let u = require_user(s, headers).await?;
-    match sqlx::query("insert into favourites (user_id, item_id) values ($1, $2) on conflict do nothing").bind(u.id).bind(item).execute(&s.pool).await {
+    match sqlx::query(
+        "insert into favourites (user_id, item_id) values ($1, $2) on conflict do nothing",
+    )
+    .bind(u.id)
+    .bind(item)
+    .execute(&s.pool)
+    .await
+    {
         Ok(_) => {
             s.favourites.changed(u.id);
             crate::recommend::on_favourite_added(s, u.id, item);
             Ok(())
         }
-        Err(e) if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("23503") => Err(Refusal::UnknownItem.into()),
+        Err(e) if e.as_database_error().and_then(|d| d.code()).as_deref() == Some("23503") => {
+            Err(Refusal::UnknownItem.into())
+        }
         Err(e) => Err(e.into()),
     }
 }
 
-pub(crate) async fn unfavourite(s: &AppState, headers: &HeaderMap, item: i64) -> Result<(), ApiError> {
+pub(crate) async fn unfavourite(
+    s: &AppState,
+    headers: &HeaderMap,
+    item: i64,
+) -> Result<(), ApiError> {
     let u = require_user(s, headers).await?;
-    sqlx::query("delete from favourites where user_id = $1 and item_id = $2").bind(u.id).bind(item).execute(&s.pool).await?;
+    sqlx::query("delete from favourites where user_id = $1 and item_id = $2")
+        .bind(u.id)
+        .bind(item)
+        .execute(&s.pool)
+        .await?;
     s.favourites.changed(u.id);
     s.recommendations.invalidate(u.id);
     Ok(())
@@ -114,16 +146,35 @@ mod tests {
         let user = signed_in(&pool).await;
         items(&pool, 3).await;
         let state = test_state(pool.clone());
-        let list = || async { ids(list_favourites(State(state.clone()), headers()).await.ok().unwrap()).await };
+        let list = || async {
+            ids(list_favourites(State(state.clone()), headers())
+                .await
+                .ok()
+                .unwrap())
+            .await
+        };
 
-        add_favourite(State(state.clone()), headers(), Path(1)).await.ok().unwrap();
+        add_favourite(State(state.clone()), headers(), Path(1))
+            .await
+            .ok()
+            .unwrap();
         assert_eq!(list().await, [1]);
-        add_favourite(State(state.clone()), headers(), Path(2)).await.ok().unwrap();
+        add_favourite(State(state.clone()), headers(), Path(2))
+            .await
+            .ok()
+            .unwrap();
         assert_eq!(list().await, [2, 1]);
-        remove_favourite(State(state.clone()), headers(), Path(1)).await.ok().unwrap();
+        remove_favourite(State(state.clone()), headers(), Path(1))
+            .await
+            .ok()
+            .unwrap();
         assert_eq!(list().await, [2]);
         // a change that does not pass through this API is not seen until the cache expires
-        sqlx::query("insert into favourites (user_id, item_id) values ($1, 3)").bind(user).execute(&pool).await.unwrap();
+        sqlx::query("insert into favourites (user_id, item_id) values ($1, 3)")
+            .bind(user)
+            .execute(&pool)
+            .await
+            .unwrap();
         assert_eq!(list().await, [2]);
     }
 
@@ -138,19 +189,41 @@ mod tests {
         .await
         .unwrap();
         items(&pool, 2).await;
-        let fav = |user: i64, item: i64| sqlx::query("insert into favourites (user_id, item_id) values ($1, $2) on conflict do nothing").bind(user).bind(item).execute(&pool);
+        let fav = |user: i64, item: i64| {
+            sqlx::query(
+                "insert into favourites (user_id, item_id) values ($1, $2) on conflict do nothing",
+            )
+            .bind(user)
+            .bind(item)
+            .execute(&pool)
+        };
         fav(users[0], 1).await.unwrap();
         fav(users[1], 1).await.unwrap();
         fav(users[0], 2).await.unwrap();
         // already a favourite: nothing inserted, nothing counted
         fav(users[0], 1).await.unwrap();
-        sqlx::query("delete from favourites where user_id = $1 and item_id = 2").bind(users[0]).execute(&pool).await.unwrap();
+        sqlx::query("delete from favourites where user_id = $1 and item_id = 2")
+            .bind(users[0])
+            .execute(&pool)
+            .await
+            .unwrap();
         // the account's favourites go with it
-        sqlx::query("delete from users where id = $1").bind(users[1]).execute(&pool).await.unwrap();
+        sqlx::query("delete from users where id = $1")
+            .bind(users[1])
+            .execute(&pool)
+            .await
+            .unwrap();
 
-        let counts: Vec<(i64, i64)> = sqlx::query_as("select item_id, favourites from item_stats order by item_id").fetch_all(&pool).await.unwrap();
+        let counts: Vec<(i64, i64)> =
+            sqlx::query_as("select item_id, favourites from item_stats order by item_id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
         assert_eq!(counts, [(1, 1), (2, 0)]);
-        let ranked: i64 = sqlx::query_scalar("select count(*) from refresh_priority").fetch_one(&pool).await.unwrap();
+        let ranked: i64 = sqlx::query_scalar("select count(*) from refresh_priority")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert_eq!(ranked, 2);
     }
 }

@@ -20,7 +20,15 @@ pub struct TagRow {
 impl TagRow {
     /// The tag with its words, as `TagWords::new` takes them.
     pub fn words(&self) -> (String, Vec<String>) {
-        (self.tag.clone(), self.values.iter().flatten().chain(&self.keywords).cloned().collect())
+        (
+            self.tag.clone(),
+            self.values
+                .iter()
+                .flatten()
+                .chain(&self.keywords)
+                .cloned()
+                .collect(),
+        )
     }
 }
 
@@ -57,10 +65,19 @@ impl TagWords {
                         kept.push((w.to_owned(), f));
                     }
                 }
-                (tag, Entry { folded, words: kept.into() })
+                (
+                    tag,
+                    Entry {
+                        folded,
+                        words: kept.into(),
+                    },
+                )
             })
             .collect();
-        Self { entries, fingerprint: hasher.finish() }
+        Self {
+            entries,
+            fingerprint: hasher.finish(),
+        }
     }
 
     /// Changes with any row, so a text index on disk built with other words is not reused (`Catalog::build_with_tag_words`).
@@ -75,8 +92,16 @@ impl TagWords {
         if found.iter().all(|e| e.words.is_empty()) {
             return String::new();
         }
-        let unknown: Vec<String> = tags.iter().filter(|t| !self.entries.contains_key(*t)).map(|t| fold(t)).collect();
-        let mut seen: FxHashSet<&str> = found.iter().map(|e| e.folded.as_str()).chain(unknown.iter().map(String::as_str)).collect();
+        let unknown: Vec<String> = tags
+            .iter()
+            .filter(|t| !self.entries.contains_key(*t))
+            .map(|t| fold(t))
+            .collect();
+        let mut seen: FxHashSet<&str> = found
+            .iter()
+            .map(|e| e.folded.as_str())
+            .chain(unknown.iter().map(String::as_str))
+            .collect();
         let mut out = String::new();
         for (word, folded) in found.iter().flat_map(|e| e.words.iter()) {
             if seen.insert(folded) {
@@ -95,11 +120,19 @@ mod tests {
     use super::*;
 
     fn dictionary() -> TagWords {
-        let row = |tag: &str, words: &[&str]| (tag.to_owned(), words.iter().map(|w| w.to_string()).collect());
+        let row = |tag: &str, words: &[&str]| {
+            (
+                tag.to_owned(),
+                words.iter().map(|w| w.to_string()).collect(),
+            )
+        };
         TagWords::new([
             row("スカート", &["skirt", "スカート", "스커트", "裙子"]),
             row("Skirt", &["Skirt", "すかーと", "스커트", "裙子"]),
-            row("テクスチャ", &["texture", "テクスチャ", "텍스처", "纹理", "贴图"]),
+            row(
+                "テクスチャ",
+                &["texture", "テクスチャ", "텍스처", "纹理", "贴图"],
+            ),
             row("空", &["", " ", "sky"]),
         ])
     }
@@ -116,16 +149,28 @@ mod tests {
         assert_eq!(d.text(&tags(&["SKIRT", "スカート"])), "스커트\n裙子");
         assert_eq!(d.text(&tags(&["スカート", "Skirt"])), "스커트\n裙子");
         // keywords are words like the translations; blank ones are skipped
-        assert_eq!(d.text(&tags(&["テクスチャ", "空"])), "texture\n텍스처\n纹理\n贴图\nsky");
+        assert_eq!(
+            d.text(&tags(&["テクスチャ", "空"])),
+            "texture\n텍스처\n纹理\n贴图\nsky"
+        );
         assert_eq!(d.text(&tags(&["unknown"])), "");
         assert_eq!(d.text(&[]), "");
     }
 
     #[test]
     fn the_fingerprint_follows_the_rows_not_their_order() {
-        let a = TagWords::new([("a".to_owned(), vec!["x".to_owned()]), ("b".to_owned(), vec!["y".to_owned()])]);
-        let b = TagWords::new([("b".to_owned(), vec!["y".to_owned()]), ("a".to_owned(), vec!["x".to_owned()])]);
-        let c = TagWords::new([("a".to_owned(), vec!["x".to_owned()]), ("b".to_owned(), vec!["z".to_owned()])]);
+        let a = TagWords::new([
+            ("a".to_owned(), vec!["x".to_owned()]),
+            ("b".to_owned(), vec!["y".to_owned()]),
+        ]);
+        let b = TagWords::new([
+            ("b".to_owned(), vec!["y".to_owned()]),
+            ("a".to_owned(), vec!["x".to_owned()]),
+        ]);
+        let c = TagWords::new([
+            ("a".to_owned(), vec!["x".to_owned()]),
+            ("b".to_owned(), vec!["z".to_owned()]),
+        ]);
         assert_eq!(a.fingerprint(), b.fingerprint());
         assert_ne!(a.fingerprint(), c.fingerprint());
     }

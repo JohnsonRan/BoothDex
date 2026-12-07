@@ -32,9 +32,22 @@ pub async fn incremental(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
         let (rows, last) = ctx.booth.listing(TAG, page).await?;
         seen += rows.len() as i64;
         let ids: Vec<i64> = rows.iter().map(|r| r.0).collect();
-        let imgs: Vec<String> = rows.iter().map(|r| serde_json::to_string(&r.1).unwrap()).collect();
-        sqlx::query(LISTING_IMAGES_UPSERT).bind(&ids).bind(&imgs).execute(ctx.pool).await?;
-        revived += sqlx::query("update items set status = 'ok' where id = any($1) and status = 'delisted'").bind(&ids).execute(ctx.pool).await?.rows_affected();
+        let imgs: Vec<String> = rows
+            .iter()
+            .map(|r| serde_json::to_string(&r.1).unwrap())
+            .collect();
+        sqlx::query(LISTING_IMAGES_UPSERT)
+            .bind(&ids)
+            .bind(&imgs)
+            .execute(ctx.pool)
+            .await?;
+        revived += sqlx::query(
+            "update items set status = 'ok' where id = any($1) and status = 'delisted'",
+        )
+        .bind(&ids)
+        .execute(ctx.pool)
+        .await?
+        .rows_affected();
         let unknown: Vec<i64> = sqlx::query_scalar("select id from unnest($1::bigint[]) as t(id) where not exists (select 1 from items i where i.id = t.id)")
             .bind(&ids)
             .fetch_all(ctx.pool)
@@ -46,7 +59,15 @@ pub async fn incremental(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
                 new_items += 1;
             }
         }
-        if !ctx.progress(page as i64, Some(max_pages.min(last) as i64), &format!("page {page}: {seen} seen, {new_items} new"), false).await? {
+        if !ctx
+            .progress(
+                page as i64,
+                Some(max_pages.min(last) as i64),
+                &format!("page {page}: {seen} seen, {new_items} new"),
+                false,
+            )
+            .await?
+        {
             ctx.log("cancelled").await?;
             break;
         }
@@ -63,10 +84,18 @@ pub async fn incremental(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
     if new_items > 0 || revived > 0 {
         bump_catalog(ctx.pool).await?;
     }
-    Ok(format!("{new_items} new, {revived} relisted, {seen} seen{}", if caught_up { ", caught up" } else { "" }))
+    Ok(format!(
+        "{new_items} new, {revived} relisted, {seen} seen{}",
+        if caught_up { ", caught up" } else { "" }
+    ))
 }
 
-async fn fetch_each(ctx: &mut Ctx<'_>, ids: Vec<i64>, delay: Duration, label: &str) -> Result<String> {
+async fn fetch_each(
+    ctx: &mut Ctx<'_>,
+    ids: Vec<i64>,
+    delay: Duration,
+    label: &str,
+) -> Result<String> {
     let total = ids.len() as i64;
     let (mut ok, mut gone) = (0i64, 0i64);
     for (n, id) in ids.iter().enumerate() {
@@ -80,7 +109,15 @@ async fn fetch_each(ctx: &mut Ctx<'_>, ids: Vec<i64>, delay: Duration, label: &s
                 gone += 1;
             }
         }
-        if !ctx.progress(n as i64 + 1, Some(total), &format!("{label}: {ok} updated, {gone} delisted"), false).await? {
+        if !ctx
+            .progress(
+                n as i64 + 1,
+                Some(total),
+                &format!("{label}: {ok} updated, {gone} delisted"),
+                false,
+            )
+            .await?
+        {
             ctx.log("cancelled").await?;
             break;
         }
@@ -107,7 +144,10 @@ pub async fn details(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
 pub async fn refresh(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
     let delay = Duration::from_millis(int_param(JobKind::Refresh, params, "delay_ms") as u64);
     let batch = int_param(JobKind::Refresh, params, "batch");
-    let ids = sqlx::query_scalar("select id from refresh_priority order by priority desc limit $1").bind(batch).fetch_all(ctx.pool).await?;
+    let ids = sqlx::query_scalar("select id from refresh_priority order by priority desc limit $1")
+        .bind(batch)
+        .fetch_all(ctx.pool)
+        .await?;
     fetch_each(ctx, ids, delay, "refresh").await
 }
 
@@ -120,7 +160,9 @@ pub async fn sweep(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
     let max_confirm = int("max_confirm");
     // for trial runs; a partial walk skips the delisting check, since unseen items prove nothing
     let max_pages = int("max_pages") as u32;
-    let started: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("select now()").fetch_one(ctx.pool).await?;
+    let started: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("select now()")
+        .fetch_one(ctx.pool)
+        .await?;
     let (mut page, mut last, mut seen, mut touched) = (1u32, 1u32, 0u64, 0u64);
     loop {
         let (html, l) = ctx.booth.listing_html(TAG, page).await?;
@@ -131,8 +173,17 @@ pub async fn sweep(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
         }
         seen += cards.len() as u64;
         touched += store_listing_page(ctx, &html, &cards).await?;
-        if !ctx.progress(page as i64, Some(last as i64), &format!("page {page}/{last}: {seen} seen"), false).await? {
-            ctx.log("cancelled during listing walk; skipping delisting check").await?;
+        if !ctx
+            .progress(
+                page as i64,
+                Some(last as i64),
+                &format!("page {page}/{last}: {seen} seen"),
+                false,
+            )
+            .await?
+        {
+            ctx.log("cancelled during listing walk; skipping delisting check")
+                .await?;
             return Ok(format!("cancelled at page {page}, {seen} seen"));
         }
         if page >= last || page >= max_pages {
@@ -142,10 +193,14 @@ pub async fn sweep(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
         tokio::time::sleep(delay).await;
     }
     match sweep_walk_outcome(page, last, seen) {
-        SweepWalk::Empty => anyhow::bail!("listing walk saw no items on {page}/{last} pages; delisting check skipped"),
+        SweepWalk::Empty => anyhow::bail!(
+            "listing walk saw no items on {page}/{last} pages; delisting check skipped"
+        ),
         SweepWalk::Partial => {
             bump_catalog(ctx.pool).await?;
-            return Ok(format!("partial walk: {seen} seen on {page}/{last} pages, delisting check skipped"));
+            return Ok(format!(
+                "partial walk: {seen} seen on {page}/{last} pages, delisting check skipped"
+            ));
         }
         SweepWalk::Complete => {}
     }
@@ -153,11 +208,17 @@ pub async fn sweep(ctx: &mut Ctx<'_>, params: &Value) -> Result<String> {
     ctx.log(&format!("listing walk done: {seen} seen, {touched} known items updated; confirming {} missing items", missing.len())).await?;
     let confirm = fetch_each(ctx, missing, delay, "sweep confirm").await?;
     bump_catalog(ctx.pool).await?;
-    Ok(format!("{seen} seen on {page} pages; missing items: {confirm}"))
+    Ok(format!(
+        "{seen} seen on {page} pages; missing items: {confirm}"
+    ))
 }
 
 /// Stores one listing page: list prices of known items and the image links; returns how many known items it updated.
-async fn store_listing_page(ctx: &Ctx<'_>, html: &str, cards: &[(i64, Option<i32>)]) -> Result<u64> {
+async fn store_listing_page(
+    ctx: &Ctx<'_>,
+    html: &str,
+    cards: &[(i64, Option<i32>)],
+) -> Result<u64> {
     let ids: Vec<i64> = cards.iter().map(|c| c.0).collect();
     let prices: Vec<Option<i32>> = cards.iter().map(|c| c.1).collect();
     // a changed list price makes the AI-inferred price stale, so drop it
@@ -173,13 +234,25 @@ async fn store_listing_page(ctx: &Ctx<'_>, html: &str, cards: &[(i64, Option<i32
     .rows_affected();
     let images = ctx.booth.images(html);
     let img_ids: Vec<i64> = images.iter().map(|r| r.0).collect();
-    let imgs: Vec<String> = images.iter().map(|r| serde_json::to_string(&r.1).unwrap()).collect();
-    sqlx::query(LISTING_IMAGES_UPSERT).bind(&img_ids).bind(&imgs).execute(ctx.pool).await?;
+    let imgs: Vec<String> = images
+        .iter()
+        .map(|r| serde_json::to_string(&r.1).unwrap())
+        .collect();
+    sqlx::query(LISTING_IMAGES_UPSERT)
+        .bind(&img_ids)
+        .bind(&imgs)
+        .execute(ctx.pool)
+        .await?;
     Ok(touched)
 }
 
 /// Listed items carrying this tag that the walk did not see are delisting candidates.
-async fn unseen_by_walk(pool: &PgPool, started: chrono::DateTime<chrono::Utc>, tag: &str, limit: i64) -> Result<Vec<i64>> {
+async fn unseen_by_walk(
+    pool: &PgPool,
+    started: chrono::DateTime<chrono::Utc>,
+    tag: &str,
+    limit: i64,
+) -> Result<Vec<i64>> {
     Ok(sqlx::query_scalar(
         "select id from items where status = 'ok' and (last_listed_at is null or last_listed_at < $1)
            and exists (select 1 from unnest(booth_tags) b where lower(b) = lower($2))

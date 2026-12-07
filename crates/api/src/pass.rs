@@ -48,7 +48,13 @@ impl PassKey {
     /// The cookie's value: `<range>.<expiry>.<signature in hex>`, the expiry in Unix seconds.
     fn issue(&self, ip: IpAddr, expiry: u64) -> String {
         let range = range(ip);
-        let signature: String = self.mac(&range, expiry).finalize().into_bytes().iter().map(|b| format!("{b:02x}")).collect();
+        let signature: String = self
+            .mac(&range, expiry)
+            .finalize()
+            .into_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
         format!("{range}.{expiry}.{signature}")
     }
 
@@ -56,9 +62,20 @@ impl PassKey {
     fn valid(&self, value: &str, ip: IpAddr, now: u64) -> bool {
         // the range holds dots of its own, the expiry and the signature none
         let mut parts = value.rsplitn(3, '.');
-        let (Some(signature), Some(expiry), Some(range_part)) = (parts.next(), parts.next(), parts.next()) else { return false };
-        let (Ok(expiry), Some(signature)) = (expiry.parse::<u64>(), unhex(signature)) else { return false };
-        expiry > now && range_part == range(ip) && self.mac(range_part, expiry).verify_slice(&signature).is_ok()
+        let (Some(signature), Some(expiry), Some(range_part)) =
+            (parts.next(), parts.next(), parts.next())
+        else {
+            return false;
+        };
+        let (Ok(expiry), Some(signature)) = (expiry.parse::<u64>(), unhex(signature)) else {
+            return false;
+        };
+        expiry > now
+            && range_part == range(ip)
+            && self
+                .mac(range_part, expiry)
+                .verify_slice(&signature)
+                .is_ok()
     }
 }
 
@@ -66,7 +83,10 @@ impl PassKey {
 fn range(ip: IpAddr) -> String {
     match ip.to_canonical() {
         IpAddr::V4(v4) => format!("{}/24", Ipv4Addr::from(u32::from(v4) & !0xff)),
-        IpAddr::V6(v6) => format!("{}/64", Ipv6Addr::from(u128::from(v6) & !u128::from(u64::MAX))),
+        IpAddr::V6(v6) => format!(
+            "{}/64",
+            Ipv6Addr::from(u128::from(v6) & !u128::from(u64::MAX))
+        ),
     }
 }
 
@@ -80,11 +100,16 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
     if s.len() != 64 {
         return None;
     }
-    s.as_bytes().chunks(2).map(|pair| Some(nibble(pair[0])? << 4 | nibble(pair[1])?)).collect()
+    s.as_bytes()
+        .chunks(2)
+        .map(|pair| Some(nibble(pair[0])? << 4 | nibble(pair[1])?))
+        .collect()
 }
 
 fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 impl FromRequestParts<Arc<AppState>> for Tier {
@@ -96,12 +121,20 @@ impl FromRequestParts<Arc<AppState>> for Tier {
             return Ok(Self::Base);
         }
         let Ok(ClientIp(ip)) = ClientIp::from_request_parts(parts, s).await;
-        if account::cookie(&parts.headers, COOKIE).is_some_and(|value| s.pass_key.valid(&value, ip, now())) {
+        if account::cookie(&parts.headers, COOKIE)
+            .is_some_and(|value| s.pass_key.valid(&value, ip, now()))
+        {
             return Ok(Self::Base);
         }
         // A session counts only while sign-in is checked (owner, 2026-11-17: "1. B"), and only if its own sign-in
         // passed the check; it is read only when the strict bucket refuses (limit.rs `Tiered::check`)
-        let session = config.auth_keys().and(account::cookie_token(&parts.headers)).map(|token| Session { pool: s.pool.clone(), token });
+        let session = config
+            .auth_keys()
+            .and(account::cookie_token(&parts.headers))
+            .map(|token| Session {
+                pool: s.pool.clone(),
+                token,
+            });
         Ok(Self::Strict { config, session })
     }
 }
@@ -117,7 +150,11 @@ impl Session {
     /// error counts as no such session, so the visitor keeps the stricter limits rather than getting a 500.
     pub(crate) async fn checked(&self) -> bool {
         let query = "select exists (select 1 from sessions where token_hash = $1 and expires_at > now() and turnstile_passed)";
-        match sqlx::query_scalar(query).bind(account::token_hash(&self.token)).fetch_one(&self.pool).await {
+        match sqlx::query_scalar(query)
+            .bind(account::token_hash(&self.token))
+            .fetch_one(&self.pool)
+            .await
+        {
             Ok(checked) => checked,
             Err(e) => {
                 eprintln!("error: rate limit: reading the session failed, counted as none: {e}");
@@ -138,12 +175,18 @@ pub(crate) struct Verify {
 /// let them browse. Closed (503) while the switch is off.
 pub(crate) async fn grant(s: &AppState, ip: IpAddr, b: Verify) -> Result<String, ApiError> {
     let config = s.turnstile_config().await?;
-    let Some((_, secret)) = config.strict_keys() else { return Err(Refusal::VerificationUnavailable.into()) };
+    let Some((_, secret)) = config.strict_keys() else {
+        return Err(Refusal::VerificationUnavailable.into());
+    };
     s.limits.verify.check(ip)?;
     match turnstile::verdict(s, secret, &b.token, ip, ACTION).await {
         // Path=/: the browser sends the pass with the page and its navigations too, and the server's reads for them
         // pass it on (web lib/server-data.ts, `visitorHeaders`); under Path=/api those reads would stay strict
-        Verdict::Passed => Ok(format!("{COOKIE}={}; Path=/; HttpOnly; SameSite=Lax{}; Max-Age={TTL}", s.pass_key.issue(ip, now() + TTL), account::secure_flag())),
+        Verdict::Passed => Ok(format!(
+            "{COOKIE}={}; Path=/; HttpOnly; SameSite=Lax{}; Max-Age={TTL}",
+            s.pass_key.issue(ip, now() + TTL),
+            account::secure_flag()
+        )),
         Verdict::Refused => Err(Refusal::VerificationFailed.into()),
         Verdict::Unjudged => Err(Refusal::VerificationUnavailable.into()),
     }

@@ -29,7 +29,11 @@ pub fn admin_names() -> Option<Vec<String>> {
 /// The role changes and the missing-name lookup are one statement in one transaction. A failure to write or flush the
 /// first lines, or a failed commit, rolls the changes back and stops `api` before it serves anything, with no line
 /// that reports a change as made: only the lines written after the commit say a role changed.
-pub async fn sync_admins(pool: &PgPool, names: Option<&[String]>, out: &mut impl Write) -> anyhow::Result<()> {
+pub async fn sync_admins(
+    pool: &PgPool,
+    names: Option<&[String]>,
+    out: &mut impl Write,
+) -> anyhow::Result<()> {
     let Some(names) = names else { return Ok(()) };
     let mut tx = pool.begin().await?;
     let rows: Vec<(String, Option<bool>)> = sqlx::query_as(
@@ -52,7 +56,10 @@ pub async fn sync_admins(pool: &PgPool, names: Option<&[String]>, out: &mut impl
             Some(true) => writeln!(out, "info: ADMIN_USERNAMES changing {name} to admin")?,
             Some(false) => writeln!(out, "info: ADMIN_USERNAMES removing admin from {name}")?,
             // registration refuses a listed name, so a typo or a name listed before its account exists stays unused
-            None => writeln!(out, "warn: ADMIN_USERNAMES lists {name}, which no account has; unlist it, register it, then list it again")?,
+            None => writeln!(
+                out,
+                "warn: ADMIN_USERNAMES lists {name}, which no account has; unlist it, register it, then list it again"
+            )?,
         }
     }
     out.flush()?;

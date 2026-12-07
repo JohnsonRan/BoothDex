@@ -15,12 +15,21 @@ use crate::text::{TextDoc, TextIndex};
 impl Catalog {
     /// A catalogue without tag translations, for tests.
     #[cfg(test)]
-    pub fn build(docs: Vec<DocInput>, now: i64, text_dir: Option<&std::path::Path>) -> Result<Self> {
+    pub fn build(
+        docs: Vec<DocInput>,
+        now: i64,
+        text_dir: Option<&std::path::Path>,
+    ) -> Result<Self> {
         Self::build_with_tag_words(docs, &TagWords::default(), now, text_dir)
     }
 
     /// `tag_words`: the BOOTH tag dictionary, whose words of each item's tags its text search matches as words.
-    pub fn build_with_tag_words(docs: Vec<DocInput>, tag_words: &TagWords, now: i64, text_dir: Option<&std::path::Path>) -> Result<Self> {
+    pub fn build_with_tag_words(
+        docs: Vec<DocInput>,
+        tag_words: &TagWords,
+        now: i64,
+        text_dir: Option<&std::path::Path>,
+    ) -> Result<Self> {
         let n = docs.len();
         let mut hasher = DefaultHasher::new();
         docs.len().hash(&mut hasher);
@@ -63,7 +72,12 @@ impl Catalog {
             gender: Index::default(),
             text: TextIndex::build(
                 docs.iter().map(|d| TextDoc {
-                    title: std::iter::once(&d.title).filter(|_| !d.title_is_zh).chain(&d.titles_translated).cloned().collect::<Vec<_>>().join("\n"),
+                    title: std::iter::once(&d.title)
+                        .filter(|_| !d.title_is_zh)
+                        .chain(&d.titles_translated)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join("\n"),
                     title_zh: d.title_zh.clone().unwrap_or_default(),
                     tags: d.booth_tags.join("\n"),
                     tag_words: tag_words.text(&d.booth_tags),
@@ -74,8 +88,20 @@ impl Catalog {
                 fingerprint,
             )?,
             // built from the BOOTH tags below
-            equivalents: Equivalents::build(&Index::default(), &RoaringBitmap::new(), &[], Default::default()),
-            profile: DocProfile::build(&Index::default(), &Index::default(), &Index::default(), &Index::default(), &Index::default(), 0),
+            equivalents: Equivalents::build(
+                &Index::default(),
+                &RoaringBitmap::new(),
+                &[],
+                Default::default(),
+            ),
+            profile: DocProfile::build(
+                &Index::default(),
+                &Index::default(),
+                &Index::default(),
+                &Index::default(),
+                &Index::default(),
+                0,
+            ),
         };
 
         let mut by_title: Vec<(String, u32)> = Vec::with_capacity(n);
@@ -136,11 +162,27 @@ impl Catalog {
         for (rank, (_, i)) in by_title.into_iter().enumerate() {
             c.title_rank[i as usize] = rank as u32;
         }
-        c.profile = DocProfile::build(&c.authors, &c.avatars, &c.cats, &c.smart_tags, &c.booth_tags, n);
-        c.equivalents = Equivalents::build(&c.booth_tags, &c.relisted, c.profile.shop_of_slice(), titled);
+        c.profile = DocProfile::build(
+            &c.authors,
+            &c.avatars,
+            &c.cats,
+            &c.smart_tags,
+            &c.booth_tags,
+            n,
+        );
+        c.equivalents = Equivalents::build(
+            &c.booth_tags,
+            &c.relisted,
+            c.profile.shop_of_slice(),
+            titled,
+        );
         let base_listed = &c.all - &c.relisted;
         for include_avatar_bodies in [false, true] {
-            let base = if include_avatar_bodies { base_listed.clone() } else { &base_listed - &c.avatar_items };
+            let base = if include_avatar_bodies {
+                base_listed.clone()
+            } else {
+                &base_listed - &c.avatar_items
+            };
             let slot = &mut c.adult_allowed[include_avatar_bodies as usize];
             slot[Adult::Safe.key() as usize] = &base - &c.adult_only;
             slot[Adult::Include.key() as usize] = base.clone();

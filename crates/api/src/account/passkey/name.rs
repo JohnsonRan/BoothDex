@@ -18,17 +18,31 @@ const PREFIXES: [(&str, usize, &str); 8] = [
 ];
 
 fn run(s: &[u8], extra: &str) -> usize {
-    s.iter().take_while(|b| b.is_ascii_alphanumeric() || extra.as_bytes().contains(b)).count()
+    s.iter()
+        .take_while(|b| b.is_ascii_alphanumeric() || extra.as_bytes().contains(b))
+        .count()
 }
 
 /// Whether `s` (lowercase ASCII view of the label) holds a token at `at`.
 fn token_at(s: &[u8], at: usize) -> bool {
     let rest = &s[at..];
     PREFIXES.iter().any(|(prefix, min, extra)| {
-        let Some(after) = rest.strip_prefix(prefix.as_bytes()) else { return false };
+        let Some(after) = rest.strip_prefix(prefix.as_bytes()) else {
+            return false;
+        };
         match *prefix {
-            "gh" => after.len() > 1 && b"pousr".contains(&after[0]) && after[1] == b'_' && run(&after[2..], "") >= 16,
-            "xox" => after.len() > 1 && b"baprs".contains(&after[0]) && after[1] == b'-' && run(&after[2..], "-") >= 10,
+            "gh" => {
+                after.len() > 1
+                    && b"pousr".contains(&after[0])
+                    && after[1] == b'_'
+                    && run(&after[2..], "") >= 16
+            }
+            "xox" => {
+                after.len() > 1
+                    && b"baprs".contains(&after[0])
+                    && after[1] == b'-'
+                    && run(&after[2..], "-") >= 10
+            }
             "eyj" => {
                 let body = run(after, "_-");
                 body >= 8 && after[body..].starts_with(b".eyj")
@@ -47,7 +61,8 @@ fn token_at(s: &[u8], at: usize) -> bool {
 pub(crate) fn sensitive(label: &str) -> bool {
     let lower = label.to_ascii_lowercase();
     let s = lower.as_bytes();
-    let token = (0..s.len()).any(|i| (i == 0 || !s[i - 1].is_ascii_alphanumeric()) && token_at(s, i));
+    let token =
+        (0..s.len()).any(|i| (i == 0 || !s[i - 1].is_ascii_alphanumeric()) && token_at(s, i));
     let digits = label.chars().filter(char::is_ascii_digit).count();
     token || (13..=19).contains(&digits)
 }
@@ -55,7 +70,9 @@ pub(crate) fn sensitive(label: &str) -> bool {
 /// The label to store: trimmed, 1 to 64 characters, storable, and not sensitive.
 pub(crate) fn valid(label: &str) -> Option<String> {
     let trimmed = label.trim();
-    let ok = (1..=MAX_CHARS).contains(&trimmed.chars().count()) && crate::error::storable(trimmed) && !sensitive(trimmed);
+    let ok = (1..=MAX_CHARS).contains(&trimmed.chars().count())
+        && crate::error::storable(trimmed)
+        && !sensitive(trimmed);
     ok.then(|| trimmed.to_owned())
 }
 
@@ -85,7 +102,17 @@ pub(crate) mod tests {
         for label in SENSITIVE {
             assert!(valid(label).is_none(), "{label}");
         }
-        for label in ["MacBook Air", "YubiKey 5 NFC", "1Password", "Pixel 9 (2026)", "sk-short", "ghp_", "Bearer", "phone 0912 345 678", "ask-abcdefghijklmnop"] {
+        for label in [
+            "MacBook Air",
+            "YubiKey 5 NFC",
+            "1Password",
+            "Pixel 9 (2026)",
+            "sk-short",
+            "ghp_",
+            "Bearer",
+            "phone 0912 345 678",
+            "ask-abcdefghijklmnop",
+        ] {
             assert_eq!(valid(label).as_deref(), Some(label), "{label}");
         }
         assert_eq!(valid("  laptop  ").as_deref(), Some("laptop"));

@@ -22,7 +22,10 @@ const SHOWN: i64 = 100;
 /// `ENRICH_ATTEMPTS` bound as `$1`; the overview's count (`data_json` in admin.rs) reads it too.
 pub(super) const GIVEN_UP: &str = "needs_enrichment and status = 'ok' and enrich_failures >= $1";
 
-pub(super) async fn list(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
+pub(super) async fn list(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
     require_admin(&s, &headers).await?;
     let body: Value = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "select jsonb_build_object(
@@ -39,7 +42,11 @@ pub(super) async fn list(State(s): State<Arc<AppState>>, headers: HeaderMap) -> 
     Ok(Json(body).into_response())
 }
 
-pub(super) async fn retry(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(id): Path<i64>) -> Result<Response, ApiError> {
+pub(super) async fn retry(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Response, ApiError> {
     let who = require_admin_fresh(&s, &headers).await?;
     let reset = reset(&s.pool, &who, Some(id)).await?;
     // 0 when the item was retried already or is no longer given up: the list is out of date, not the request wrong
@@ -47,7 +54,10 @@ pub(super) async fn retry(State(s): State<Arc<AppState>>, headers: HeaderMap, Pa
     Ok(Json(json!({ "reset": reset })).into_response())
 }
 
-pub(super) async fn retry_all(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
+pub(super) async fn retry_all(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
     let who = require_admin_fresh(&s, &headers).await?;
     let reset = reset(&s.pool, &who, None).await?;
     println!("admin {who} retried AI enrichment of {reset} items");
@@ -86,7 +96,8 @@ mod tests {
 
     async fn body(r: Result<Response, ApiError>) -> Value {
         let r = r.ok().expect("the admin's request succeeds");
-        serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap()
+        serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap())
+            .unwrap()
     }
 
     /// Items 1 and 2 are given up, 3 has failed once, 4 is enriched, 5 is delisted after three failures.
@@ -114,11 +125,17 @@ mod tests {
     }
 
     async fn failures(pool: &PgPool) -> Vec<(i64, i16)> {
-        sqlx::query_as("select id, enrich_failures from items order by id").fetch_all(pool).await.unwrap()
+        sqlx::query_as("select id, enrich_failures from items order by id")
+            .fetch_all(pool)
+            .await
+            .unwrap()
     }
 
     async fn enrich_jobs(pool: &PgPool) -> Vec<String> {
-        sqlx::query_scalar("select created_by from jobs where kind = 'enrich'").fetch_all(pool).await.unwrap()
+        sqlx::query_scalar("select created_by from jobs where kind = 'enrich'")
+            .fetch_all(pool)
+            .await
+            .unwrap()
     }
 
     #[sqlx::test(migrations = "../core/migrations")]
@@ -133,8 +150,14 @@ mod tests {
                 { "id": 1, "title": "given up", "author_name": "shop", "failures": 3 },
             ] })
         );
-        sqlx::query("update items set enrich_failures = 0").execute(&pool).await.unwrap();
-        assert_eq!(body(list(State(s), h).await).await, json!({ "attempts": 3, "total": 0, "items": [] }));
+        sqlx::query("update items set enrich_failures = 0")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            body(list(State(s), h).await).await,
+            json!({ "attempts": 3, "total": 0, "items": [] })
+        );
     }
 
     #[sqlx::test(migrations = "../core/migrations")]
@@ -143,34 +166,62 @@ mod tests {
         let (s, h) = setup(&pool).await;
         // an item that is not given up is left alone, and nothing is queued for it
         for id in [3, 4, 5, 99] {
-            assert_eq!(body(retry(State(s.clone()), h.clone(), Path(id)).await).await, json!({ "reset": 0 }), "item {id}");
+            assert_eq!(
+                body(retry(State(s.clone()), h.clone(), Path(id)).await).await,
+                json!({ "reset": 0 }),
+                "item {id}"
+            );
         }
         assert!(enrich_jobs(&pool).await.is_empty());
 
-        assert_eq!(body(retry(State(s.clone()), h.clone(), Path(1)).await).await, json!({ "reset": 1 }));
-        assert_eq!(failures(&pool).await, [(1, 0), (2, 4), (3, 1), (4, 3), (5, 3)]);
+        assert_eq!(
+            body(retry(State(s.clone()), h.clone(), Path(1)).await).await,
+            json!({ "reset": 1 })
+        );
+        assert_eq!(
+            failures(&pool).await,
+            [(1, 0), (2, 4), (3, 1), (4, 3), (5, 3)]
+        );
         assert_eq!(enrich_jobs(&pool).await, ["admin:boss"]);
 
         // the run queued above is still waiting, so retrying the rest adds no second one
-        assert_eq!(body(retry_all(State(s.clone()), h.clone()).await).await, json!({ "reset": 1 }));
-        assert_eq!(failures(&pool).await, [(1, 0), (2, 0), (3, 1), (4, 3), (5, 3)]);
+        assert_eq!(
+            body(retry_all(State(s.clone()), h.clone()).await).await,
+            json!({ "reset": 1 })
+        );
+        assert_eq!(
+            failures(&pool).await,
+            [(1, 0), (2, 0), (3, 1), (4, 3), (5, 3)]
+        );
         assert_eq!(enrich_jobs(&pool).await, ["admin:boss"]);
-        assert_eq!(body(retry_all(State(s), h).await).await, json!({ "reset": 0 }));
+        assert_eq!(
+            body(retry_all(State(s), h).await).await,
+            json!({ "reset": 0 })
+        );
     }
 
     #[sqlx::test(migrations = "../core/migrations")]
     #[ignore = "requires PostgreSQL with pgvector"]
     async fn members_cannot_list_or_retry(pool: PgPool) {
         let (s, _) = setup(&pool).await;
-        sqlx::query("update users set is_admin = false").execute(&pool).await.unwrap();
+        sqlx::query("update users set is_admin = false")
+            .execute(&pool)
+            .await
+            .unwrap();
         let mut h = HeaderMap::new();
         h.insert(header::COOKIE, "session=tok-boss".parse().unwrap());
         let status = |r: Result<Response, ApiError>| r.into_response().status().as_u16();
         assert_eq!(status(list(State(s.clone()), h.clone()).await), 403);
-        assert_eq!(status(retry(State(s.clone()), h.clone(), Path(1)).await), 403);
+        assert_eq!(
+            status(retry(State(s.clone()), h.clone(), Path(1)).await),
+            403
+        );
         assert_eq!(status(retry_all(State(s.clone()), h).await), 403);
         assert_eq!(status(retry_all(State(s), HeaderMap::new()).await), 401);
-        assert_eq!(failures(&pool).await, [(1, 3), (2, 4), (3, 1), (4, 3), (5, 3)]);
+        assert_eq!(
+            failures(&pool).await,
+            [(1, 3), (2, 4), (3, 1), (4, 3), (5, 3)]
+        );
         assert!(enrich_jobs(&pool).await.is_empty());
     }
 }

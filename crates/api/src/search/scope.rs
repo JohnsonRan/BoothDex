@@ -27,14 +27,18 @@ pub(super) async fn resolve_auth(
 ) -> Result<AuthScope, ApiError> {
     match req.view {
         View::Favourites => {
-            let u = account::current_user(&s.pool, headers).await?.ok_or(Refusal::SignInRequired)?;
+            let u = account::current_user(&s.pool, headers)
+                .await?
+                .ok_or(Refusal::SignInRequired)?;
             let ids = account::favourite_ids(s, u.id).await?;
             let ranks = matches!(req.sort, Sort::Favourited).then(|| snap.catalog.ranks_of(&ids));
             trace.step("favourites");
             Ok(AuthScope::Favourites(snap.catalog.docs_for(&ids), ranks))
         }
         View::ForYou => {
-            let u = account::current_user(&s.pool, headers).await?.ok_or(Refusal::SignInRequired)?;
+            let u = account::current_user(&s.pool, headers)
+                .await?
+                .ok_or(Refusal::SignInRequired)?;
             Ok(AuthScope::ForYou(u.id))
         }
         _ => Ok(AuthScope::None),
@@ -57,12 +61,21 @@ impl SearchScope {
         trace: &mut Trace,
     ) -> Result<Self, ApiError> {
         match auth {
-            AuthScope::None => Ok(Self { favourites: None, rec: None }),
-            AuthScope::Favourites(f, ranks) => Ok(Self { favourites: Some((f, ranks)), rec: None }),
+            AuthScope::None => Ok(Self {
+                favourites: None,
+                rec: None,
+            }),
+            AuthScope::Favourites(f, ranks) => Ok(Self {
+                favourites: Some((f, ranks)),
+                rec: None,
+            }),
             AuthScope::ForYou(uid) => {
                 let rec = recommend::for_user(s, snap, uid, req.adult, now).await?;
                 trace.step("recommend");
-                Ok(Self { favourites: None, rec: Some(rec) })
+                Ok(Self {
+                    favourites: None,
+                    rec: Some(rec),
+                })
             }
         }
     }
@@ -76,10 +89,15 @@ impl SearchScope {
     }
 
     pub(super) fn recommendation_status(&self) -> RecommendationStatus {
-        self.rec.as_ref().map_or(RecommendationStatus::Off, |r| r.status)
+        self.rec
+            .as_ref()
+            .map_or(RecommendationStatus::Off, |r| r.status)
     }
 
     pub(super) fn recommendation_version(&self) -> Option<u64> {
-        self.rec.as_ref().filter(|r| r.version > 0).map(|r| r.version)
+        self.rec
+            .as_ref()
+            .filter(|r| r.version > 0)
+            .map(|r| r.version)
     }
 }

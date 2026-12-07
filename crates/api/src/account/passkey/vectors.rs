@@ -23,11 +23,23 @@ const RS256_4096: &[u8] = include_bytes!("vectors/rs256_4096.bin");
 fn vector(sig_len: usize) -> (PublicKey, &'static [u8]) {
     let ml_dsa = |alg: i64, bytes: &'static [u8]| {
         let split = bytes.len() - super::cose::ml_dsa_sig_len(alg).unwrap();
-        (PublicKey::MlDsa { alg, key: bytes[..split].to_vec() }, &bytes[split..])
+        (
+            PublicKey::MlDsa {
+                alg,
+                key: bytes[..split].to_vec(),
+            },
+            &bytes[split..],
+        )
     };
     let rsa = |bytes: &'static [u8]| {
         let (n, sig) = bytes.split_at(bytes.len() / 2);
-        (PublicKey::Rs256 { n: n.to_vec(), e: vec![1, 0, 1] }, sig)
+        (
+            PublicKey::Rs256 {
+                n: n.to_vec(),
+                e: vec![1, 0, 1],
+            },
+            sig,
+        )
     };
     match sig_len {
         4627 => ml_dsa(ML_DSA_87, ML_DSA_87_VECTOR),
@@ -36,14 +48,20 @@ fn vector(sig_len: usize) -> (PublicKey, &'static [u8]) {
         256..=320 => rsa(RS256_2048),
         321..=448 => rsa(RS256_3072),
         449..=512 => rsa(RS256_4096),
-        _ => (PublicKey::Es384 { point: ES384_VECTOR[..97].to_vec() }, &ES384_VECTOR[97..]),
+        _ => (
+            PublicKey::Es384 {
+                point: ES384_VECTOR[..97].to_vec(),
+            },
+            &ES384_VECTOR[97..],
+        ),
     }
 }
 
 /// The dummy for a signature `sig_len` bytes long, decoded anew for each assertion as a stored key would be.
 pub(crate) fn dummy(sig_len: usize) -> Prepared {
     let (key, sig) = vector(sig_len);
-    key.prepare(sig).expect("the dummy vectors decode (dummy_vectors)")
+    key.prepare(sig)
+        .expect("the dummy vectors decode (dummy_vectors)")
 }
 
 #[cfg(test)]
@@ -69,14 +87,23 @@ mod tests {
                     PublicKey::Es384 { point } => point,
                     PublicKey::Rs256 { n, .. } => n,
                 };
-                std::fs::write(format!("{dir}/{file}"), [public, key.sign(MESSAGE)].concat()).unwrap();
+                std::fs::write(
+                    format!("{dir}/{file}"),
+                    [public, key.sign(MESSAGE)].concat(),
+                )
+                .unwrap();
             }
             return;
         }
         // every shape a signature can have reaches one of them; each verifies its own message and nothing else
-        for len in [4627, 3309, 2420, 256, 320, 321, 448, 449, 512, 0, 96, 104, 5000] {
+        for len in [
+            4627, 3309, 2420, 256, 320, 321, 448, 449, 512, 0, 96, 104, 5000,
+        ] {
             let dummy = dummy(len);
-            assert!(dummy.run(MESSAGE), "the dummy for {len} bytes runs a valid verification");
+            assert!(
+                dummy.run(MESSAGE),
+                "the dummy for {len} bytes runs a valid verification"
+            );
             assert!(!dummy.run(b"an assertion"), "{len}");
         }
     }

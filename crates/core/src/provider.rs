@@ -33,19 +33,29 @@ impl std::error::Error for NotAllowed {}
 /// (`/models`, `/embeddings`, `/chat/completions`) points at: no query, fragment or credentials.
 pub fn base_url(u: &str) -> Option<Url> {
     let url = Url::parse(u).ok()?;
-    let plain = url.username().is_empty() && url.password().is_none() && url.query().is_none() && url.fragment().is_none();
-    (u.len() <= 300 && matches!(url.scheme(), "http" | "https") && url.host().is_some() && plain).then_some(url)
+    let plain = url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none();
+    (u.len() <= 300 && matches!(url.scheme(), "http" | "https") && url.host().is_some() && plain)
+        .then_some(url)
 }
 
 /// The host when it is an address literal. A client connects to one without asking its resolver, so a literal is
 /// checked here instead.
 fn literal(url: &Url) -> Option<IpAddr> {
     // the URL parser has already turned every IPv4 form (`2130706433`) into dotted decimal and bracketed IPv6
-    url.host_str()?.trim_start_matches('[').trim_end_matches(']').parse().ok()
+    url.host_str()?
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .parse()
+        .ok()
 }
 
 fn builder(timeout: Option<Duration>) -> ClientBuilder {
-    let b = Client::builder().redirect(reqwest::redirect::Policy::none()).no_proxy();
+    let b = Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy();
     match timeout {
         Some(t) => b.timeout(t),
         None => b,
@@ -67,7 +77,11 @@ impl Provider {
     }
 
     fn checked(timeout: Option<Duration>, dns: PublicOnly) -> reqwest::Result<Self> {
-        Ok(Self { admin_url: builder(timeout).dns_resolver(dns.clone()).build()?, env_url: builder(timeout).build()?, dns: Some(dns) })
+        Ok(Self {
+            admin_url: builder(timeout).dns_resolver(dns.clone()).build()?,
+            env_url: builder(timeout).build()?,
+            dns: Some(dns),
+        })
     }
 
     /// For tests whose provider is a loopback stand-in: no address check, but the URL shape, redirect and proxy rules
@@ -78,7 +92,11 @@ impl Provider {
             Some(l) => builder(timeout).dns_resolver(Unchecked(l)),
             None => builder(timeout),
         };
-        Ok(Self { admin_url: admin_url.build()?, env_url: builder(timeout).build()?, dns: None })
+        Ok(Self {
+            admin_url: admin_url.build()?,
+            env_url: builder(timeout).build()?,
+            dns: None,
+        })
     }
 
     /// The production checks with names resolved by `lookup`, at save and on every connection.
@@ -92,14 +110,23 @@ impl Provider {
     pub fn destination(&self, c: &AiConfig) -> Result<Destination, NotAllowed> {
         let raw = c.base_url.as_deref().ok_or(NotAllowed)?;
         if c.base_url_from_env {
-            let base = Url::parse(raw).ok().filter(|u| matches!(u.scheme(), "http" | "https")).ok_or(NotAllowed)?;
-            return Ok(Destination { http: self.env_url.clone(), base });
+            let base = Url::parse(raw)
+                .ok()
+                .filter(|u| matches!(u.scheme(), "http" | "https"))
+                .ok_or(NotAllowed)?;
+            return Ok(Destination {
+                http: self.env_url.clone(),
+                base,
+            });
         }
         let base = base_url(raw).ok_or(NotAllowed)?;
         if self.dns.is_some() && literal(&base).is_some_and(|ip| !is_public(ip)) {
             return Err(NotAllowed);
         }
-        Ok(Destination { http: self.admin_url.clone(), base })
+        Ok(Destination {
+            http: self.admin_url.clone(),
+            base,
+        })
     }
 
     /// Whether /admin may save `u` as the base URL: the shape `base_url` takes, and every address of its host public.
@@ -151,7 +178,10 @@ impl reqwest::dns::Resolve for Unchecked {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
         let answer = (self.0)(name.as_str());
         Box::pin(async move {
-            let addrs = answer.await?.into_iter().map(|ip| std::net::SocketAddr::new(ip, 0));
+            let addrs = answer
+                .await?
+                .into_iter()
+                .map(|ip| std::net::SocketAddr::new(ip, 0));
             Ok(Box::new(addrs) as reqwest::dns::Addrs)
         })
     }

@@ -33,7 +33,10 @@ fn loopback_provider() -> Provider {
 }
 
 #[cfg(test)]
-async fn retry_test_server(status: axum::http::StatusCode, retry_after: Option<&'static str>) -> (String, Arc<std::sync::atomic::AtomicU64>) {
+async fn retry_test_server(
+    status: axum::http::StatusCode,
+    retry_after: Option<&'static str>,
+) -> (String, Arc<std::sync::atomic::AtomicU64>) {
     use axum::response::IntoResponse;
     let requests = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let count = requests.clone();
@@ -42,7 +45,9 @@ async fn retry_test_server(status: axum::http::StatusCode, retry_after: Option<&
         async move {
             let mut response = (status, "busy").into_response();
             if let Some(wait) = retry_after {
-                response.headers_mut().insert("retry-after", wait.parse().unwrap());
+                response
+                    .headers_mut()
+                    .insert("retry-after", wait.parse().unwrap());
             }
             response
         }
@@ -59,7 +64,11 @@ async fn heartbeat(pool: PgPool, booth: Arc<Booth>) {
     loop {
         let rss = match (&mut sys, pid) {
             (Some(s), Some(pid)) => {
-                s.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&[pid]), true, sysinfo::ProcessRefreshKind::nothing().with_memory());
+                s.refresh_processes_specifics(
+                    sysinfo::ProcessesToUpdate::Some(&[pid]),
+                    true,
+                    sysinfo::ProcessRefreshKind::nothing().with_memory(),
+                );
                 s.process(pid).map(|p| p.memory() as i64)
             }
             _ => None,
@@ -84,8 +93,14 @@ async fn heartbeat(pool: PgPool, booth: Arc<Booth>) {
 
 /// Deletes rows nothing reads any more: expired login sessions, and job history (with its logs) older than 90 days.
 async fn cleanup(pool: &PgPool) -> Result<(u64, u64)> {
-    let sessions = sqlx::query("delete from sessions where expires_at < now()").execute(pool).await?.rows_affected();
-    let jobs = sqlx::query("delete from jobs where finished_at < now() - interval '90 days'").execute(pool).await?.rows_affected();
+    let sessions = sqlx::query("delete from sessions where expires_at < now()")
+        .execute(pool)
+        .await?
+        .rows_affected();
+    let jobs = sqlx::query("delete from jobs where finished_at < now() - interval '90 days'")
+        .execute(pool)
+        .await?
+        .rows_affected();
     Ok((sessions, jobs))
 }
 
@@ -100,7 +115,15 @@ async fn housekeeping(pool: PgPool) {
     }
 }
 
-async fn execute(pool: &PgPool, booth: &Booth, provider: &Provider, id: i64, kind: &str, params: &Value, chain: bool) -> Result<()> {
+async fn execute(
+    pool: &PgPool,
+    booth: &Booth,
+    provider: &Provider,
+    id: i64,
+    kind: &str,
+    params: &Value,
+    chain: bool,
+) -> Result<()> {
     println!("job {id} {kind} started");
     let mut ctx = jobs::Ctx::new(pool, booth, provider, id);
     let result = jobs::run(&mut ctx, kind, params).await;
@@ -135,7 +158,13 @@ async fn execute(pool: &PgPool, booth: &Booth, provider: &Provider, id: i64, kin
             .await?;
     }
     tx.commit().await?;
-    if let Err(e) = ctx.log(&format!("{status}: {}", summary.or(error).unwrap_or_default())).await {
+    if let Err(e) = ctx
+        .log(&format!(
+            "{status}: {}",
+            summary.or(error).unwrap_or_default()
+        ))
+        .await
+    {
         eprintln!("job {id} {kind} log: {e:#}");
     }
     println!("job {id} {kind} {status}");
@@ -144,7 +173,10 @@ async fn execute(pool: &PgPool, booth: &Booth, provider: &Provider, id: i64, kin
 
 /// Frees the finished job's lane, or stops the daemon if the task panicked or failed to update the `jobs` row
 /// (leaving the row stuck in `'running'`, which `start` clears when the container restarts).
-fn reap_job(busy: &mut Vec<String>, done: Option<std::result::Result<Result<String>, tokio::task::JoinError>>) -> Result<()> {
+fn reap_job(
+    busy: &mut Vec<String>,
+    done: Option<std::result::Result<Result<String>, tokio::task::JoinError>>,
+) -> Result<()> {
     match done {
         Some(Ok(Ok(kind))) => {
             busy.retain(|l| l != lane(&kind));
@@ -159,7 +191,9 @@ fn reap_job(busy: &mut Vec<String>, done: Option<std::result::Result<Result<Stri
 /// Jobs in one lane run one at a time; lanes run side by side. Grouped by the outside service they load.
 fn lane(kind: &str) -> &str {
     match JobKind::parse(kind) {
-        Some(JobKind::Incremental | JobKind::Details | JobKind::Refresh | JobKind::Sweep) => "booth",
+        Some(JobKind::Incremental | JobKind::Details | JobKind::Refresh | JobKind::Sweep) => {
+            "booth"
+        }
         Some(JobKind::Enrich | JobKind::Localize) => "ai",
         Some(JobKind::Embed) | None => kind,
     }
@@ -169,7 +203,10 @@ fn lane(kind: &str) -> &str {
 /// is queued when avatar names were added (relink.rs).
 async fn start(pool: &PgPool) -> Result<()> {
     sqlx::query("update jobs set status = 'failed', finished_at = now(), error = 'worker restarted' where status in ('running', 'cancelling')").execute(pool).await?;
-    sqlx::query("update worker_status set started_at = now(), version = $1").bind(env!("CARGO_PKG_VERSION")).execute(pool).await?;
+    sqlx::query("update worker_status set started_at = now(), version = $1")
+        .bind(env!("CARGO_PKG_VERSION"))
+        .execute(pool)
+        .await?;
     relink::queue(pool).await
 }
 
@@ -230,20 +267,34 @@ async fn daemon(pool: PgPool, booth: Arc<Booth>, provider: Arc<Provider>) -> Res
 /// before anything is written; no options, or `null`, are stored as `{}`.
 fn once_job(kind: &str, params: Option<&str>) -> Result<(JobKind, Value)> {
     let kind = JobKind::parse(kind).with_context(|| format!("unknown job kind {kind}"))?;
-    let params: Value = params.map(serde_json::from_str).transpose().context("options must be JSON")?.unwrap_or(Value::Null);
+    let params: Value = params
+        .map(serde_json::from_str)
+        .transpose()
+        .context("options must be JSON")?
+        .unwrap_or(Value::Null);
     boothdex_core::jobs::check_params(kind, &params).map_err(anyhow::Error::msg)?;
-    Ok((kind, if params.is_null() { serde_json::json!({}) } else { params }))
+    Ok((
+        kind,
+        if params.is_null() {
+            serde_json::json!({})
+        } else {
+            params
+        },
+    ))
 }
 
 /// reqwest is built without a default crypto provider: install ring once, before any client is built.
 fn install_tls() {
-    rustls::crypto::ring::default_provider().install_default().ok();
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .ok();
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
     install_tls();
-    let pool = PgPool::connect(&std::env::var("DATABASE_URL").context("DATABASE_URL not set")?).await?;
+    let pool =
+        PgPool::connect(&std::env::var("DATABASE_URL").context("DATABASE_URL not set")?).await?;
     boothdex_core::MIGRATOR.run(&pool).await?;
     let booth = Arc::new(Booth::new()?);
     let provider = Arc::new(Provider::new(Some(Duration::from_secs(120)))?);
@@ -251,12 +302,18 @@ async fn main() -> Result<()> {
     match args.get(1).map(String::as_str) {
         None | Some("run") => daemon(pool, booth, provider).await,
         Some("once") => {
-            let (kind, params) = once_job(args.get(2).context("usage: worker once <kind> [params-json]")?, args.get(3).map(String::as_str))?;
+            let (kind, params) = once_job(
+                args.get(2)
+                    .context("usage: worker once <kind> [params-json]")?,
+                args.get(3).map(String::as_str),
+            )?;
             let id: i64 = sqlx::query_scalar("insert into jobs (kind, params, created_by, status, started_at) values ($1, $2, 'cli', 'running', now()) returning id")
                 .bind(kind.as_str()).bind(&params).fetch_one(&pool).await.context("could not create job (is one of this kind already running?)")?;
             execute(&pool, &booth, &provider, id, kind.as_str(), &params, false).await
         }
         Some("migrate") => Ok(()), // migrations already ran above
-        Some(other) => anyhow::bail!("unknown command {other}; use `run`, `once <kind>` or `migrate`"),
+        Some(other) => {
+            anyhow::bail!("unknown command {other}; use `run`, `once <kind>` or `migrate`")
+        }
     }
 }

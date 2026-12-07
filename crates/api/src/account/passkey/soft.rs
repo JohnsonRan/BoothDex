@@ -26,7 +26,10 @@ pub(crate) enum Key {
 }
 
 fn hex(s: &str) -> Vec<u8> {
-    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
 }
 
 impl Key {
@@ -46,10 +49,15 @@ impl Key {
 
     /// An RSA key of `bits` from fixtures/rsa_test_primes.txt: 2048, 2304, 3072, 3584 or 4096.
     pub(crate) fn rs256(bits: usize) -> Self {
-        let line = include_str!("fixtures/rsa_test_primes.txt").lines().find(|l| l.starts_with(&format!("{bits} "))).unwrap();
+        let line = include_str!("fixtures/rsa_test_primes.txt")
+            .lines()
+            .find(|l| l.starts_with(&format!("{bits} ")))
+            .unwrap();
         let parts: Vec<&str> = line.split(' ').collect();
         let int = |h: &str| rsa::BoxedUint::from_be_slice_vartime(&hex(h));
-        let private = rsa::PrivateKey::from_p_q(int(parts[1]), int(parts[2]), rsa::BoxedUint::from(65537u32)).unwrap();
+        let private =
+            rsa::PrivateKey::from_p_q(int(parts[1]), int(parts[2]), rsa::BoxedUint::from(65537u32))
+                .unwrap();
         let public = private.to_public_key();
         Self::Rs256(Box::new(rsa::pkcs1v15::SigningKey::new(private)), public)
     }
@@ -66,11 +74,25 @@ impl Key {
     pub(crate) fn public(&self) -> PublicKey {
         use rsa::traits::PublicKeyParts as _;
         match self {
-            Self::MlDsa87(k) => PublicKey::MlDsa { alg: ML_DSA_87, key: k.expanded_key().verifying_key().encode().to_vec() },
-            Self::MlDsa65(k) => PublicKey::MlDsa { alg: ML_DSA_65, key: k.expanded_key().verifying_key().encode().to_vec() },
-            Self::MlDsa44(k) => PublicKey::MlDsa { alg: ML_DSA_44, key: k.expanded_key().verifying_key().encode().to_vec() },
-            Self::Es384(k) => PublicKey::Es384 { point: k.verifying_key().to_sec1_point(false).as_bytes().to_vec() },
-            Self::Rs256(_, public) => PublicKey::Rs256 { n: public.n_bytes().to_vec(), e: public.e_bytes().to_vec() },
+            Self::MlDsa87(k) => PublicKey::MlDsa {
+                alg: ML_DSA_87,
+                key: k.expanded_key().verifying_key().encode().to_vec(),
+            },
+            Self::MlDsa65(k) => PublicKey::MlDsa {
+                alg: ML_DSA_65,
+                key: k.expanded_key().verifying_key().encode().to_vec(),
+            },
+            Self::MlDsa44(k) => PublicKey::MlDsa {
+                alg: ML_DSA_44,
+                key: k.expanded_key().verifying_key().encode().to_vec(),
+            },
+            Self::Es384(k) => PublicKey::Es384 {
+                point: k.verifying_key().to_sec1_point(false).as_bytes().to_vec(),
+            },
+            Self::Rs256(_, public) => PublicKey::Rs256 {
+                n: public.n_bytes().to_vec(),
+                e: public.e_bytes().to_vec(),
+            },
             Self::Es256(_) | Self::Ed25519(_) => panic!("BoothDex accepts no 256-bit curve"),
         }
     }
@@ -92,9 +114,20 @@ impl Key {
             Self::Es256(k) => {
                 let point = k.verifying_key().to_sec1_point(false);
                 let p = point.as_bytes();
-                put(&[(1, Ok(2)), (3, Ok(-7)), (-1, Ok(1)), (-2, Err(&p[1..33])), (-3, Err(&p[33..]))]);
+                put(&[
+                    (1, Ok(2)),
+                    (3, Ok(-7)),
+                    (-1, Ok(1)),
+                    (-2, Err(&p[1..33])),
+                    (-3, Err(&p[33..])),
+                ]);
             }
-            Self::Ed25519(k) => put(&[(1, Ok(1)), (3, Ok(-8)), (-1, Ok(6)), (-2, Err(k.verifying_key().as_bytes()))]),
+            Self::Ed25519(k) => put(&[
+                (1, Ok(1)),
+                (3, Ok(-8)),
+                (-1, Ok(6)),
+                (-2, Err(k.verifying_key().as_bytes())),
+            ]),
             _ => return self.public().canonical(),
         }
         out
@@ -110,9 +143,24 @@ impl Key {
 
     pub(crate) fn sign(&self, msg: &[u8]) -> Vec<u8> {
         match self {
-            Self::MlDsa87(k) => k.expanded_key().sign_deterministic(msg, &[]).unwrap().encode().to_vec(),
-            Self::MlDsa65(k) => k.expanded_key().sign_deterministic(msg, &[]).unwrap().encode().to_vec(),
-            Self::MlDsa44(k) => k.expanded_key().sign_deterministic(msg, &[]).unwrap().encode().to_vec(),
+            Self::MlDsa87(k) => k
+                .expanded_key()
+                .sign_deterministic(msg, &[])
+                .unwrap()
+                .encode()
+                .to_vec(),
+            Self::MlDsa65(k) => k
+                .expanded_key()
+                .sign_deterministic(msg, &[])
+                .unwrap()
+                .encode()
+                .to_vec(),
+            Self::MlDsa44(k) => k
+                .expanded_key()
+                .sign_deterministic(msg, &[])
+                .unwrap()
+                .encode()
+                .to_vec(),
             Self::Es384(k) => {
                 let sig: p384::ecdsa::Signature = p384::ecdsa::signature::Signer::sign(k, msg);
                 sig.to_der().to_bytes().to_vec()
@@ -146,12 +194,29 @@ impl Authenticator {
     pub(crate) fn new(key: Key, origin: &str) -> Self {
         let mut credential_id = vec![0u8; 32];
         getrandom::fill(&mut credential_id).unwrap();
-        let rp_id = origin.split("://").nth(1).unwrap().split(':').next().unwrap().to_owned();
-        Self { key, credential_id, user_handle: Vec::new(), counter: 0, flags: UP | UV | BE | BS, origin: origin.into(), rp_id }
+        let rp_id = origin
+            .split("://")
+            .nth(1)
+            .unwrap()
+            .split(':')
+            .next()
+            .unwrap()
+            .to_owned();
+        Self {
+            key,
+            credential_id,
+            user_handle: Vec::new(),
+            counter: 0,
+            flags: UP | UV | BE | BS,
+            origin: origin.into(),
+            rp_id,
+        }
     }
 
     pub(crate) fn client_data(&self, kind: &str, challenge: &str) -> Vec<u8> {
-        json!({ "type": kind, "challenge": challenge, "origin": self.origin, "crossOrigin": false }).to_string().into_bytes()
+        json!({ "type": kind, "challenge": challenge, "origin": self.origin, "crossOrigin": false })
+            .to_string()
+            .into_bytes()
     }
 
     /// Authenticator data with `flags`, the counter and, when given, the attested credential data and its COSE key.
@@ -185,9 +250,13 @@ impl Authenticator {
     /// attestation.
     pub(crate) fn register(&mut self, options: &Value) -> Value {
         self.user_handle = b64url(options["user"]["id"].as_str().unwrap()).unwrap();
-        let client_data = self.client_data("webauthn.create", options["challenge"].as_str().unwrap());
+        let client_data =
+            self.client_data("webauthn.create", options["challenge"].as_str().unwrap());
         let auth_data = self.auth_data(self.flags | AT, Some(&self.key.cose()));
-        self.registration_json(&client_data, &Self::attestation("none", &[0xa0], &auth_data))
+        self.registration_json(
+            &client_data,
+            &Self::attestation("none", &[0xa0], &auth_data),
+        )
     }
 
     pub(crate) fn registration_json(&self, client_data: &[u8], attestation: &[u8]) -> Value {
@@ -207,7 +276,9 @@ impl Authenticator {
     }
 
     pub(crate) fn assertion_json(&self, client_data: &[u8], auth_data: &[u8]) -> Value {
-        let signature = self.key.sign(&[auth_data, &Sha256::digest(client_data)].concat());
+        let signature = self
+            .key
+            .sign(&[auth_data, &Sha256::digest(client_data)].concat());
         let id = to_b64url(&self.credential_id);
         json!({
             "id": id, "rawId": id, "type": "public-key", "clientExtensionResults": {},

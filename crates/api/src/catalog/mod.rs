@@ -2,13 +2,13 @@
 //! ranges and sorting. Doc index (u32) = position in `ids`. Item payloads stay in Postgres.
 
 mod build;
-mod fusion;
-mod profile;
-mod search;
 #[cfg(test)]
 mod expansion_tests;
+mod fusion;
+mod profile;
 #[cfg(test)]
 mod profile_tests;
+mod search;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -74,11 +74,15 @@ impl Index {
     }
     /// OR over the given keys; unknown keys match nothing
     pub(super) fn any(&self, keys: &[String]) -> RoaringBitmap {
-        keys.iter().filter_map(|k| self.0.get(k)).fold(RoaringBitmap::new(), |acc, b| acc | b)
+        keys.iter()
+            .filter_map(|k| self.0.get(k))
+            .fold(RoaringBitmap::new(), |acc, b| acc | b)
     }
     /// AND over the given keys; an unknown key matches nothing
     pub(super) fn every(&self, keys: &[String], all: &RoaringBitmap) -> RoaringBitmap {
-        keys.iter().fold(all.clone(), |acc, k| self.0.get(k).map_or_else(RoaringBitmap::new, |b| acc & b))
+        keys.iter().fold(all.clone(), |acc, k| {
+            self.0.get(k).map_or_else(RoaringBitmap::new, |b| acc & b)
+        })
     }
     pub fn len(&self, key: &str) -> u64 {
         self.0.get(key).map_or(0, |b| b.len())
@@ -240,9 +244,16 @@ impl Catalog {
         rest: &str,
         expand: Option<&str>,
     ) -> Result<bool> {
-        let semantic = (!models.is_empty()).then_some(Semantic { ids: &[], categories: &[], models, rest });
+        let semantic = (!models.is_empty()).then_some(Semantic {
+            ids: &[],
+            categories: &[],
+            models,
+            rest,
+        });
         let text = self.text_hits(r, semantic, expand)?;
-        Ok(!self.intersect(&self.constraints(r, now, text.as_ref(), None), None).is_empty())
+        Ok(!self
+            .intersect(&self.constraints(r, now, text.as_ref(), None), None)
+            .is_empty())
     }
 
     /// The doc of the item `q` names by itself (`item_reference`): `Some(None)` for a link to an item the catalogue
@@ -261,14 +272,25 @@ impl Catalog {
 
     /// Approximate bitmap memory, for startup logging.
     pub fn bitmap_bytes(&self) -> usize {
-        [&self.avatars, &self.authors, &self.smart_tags, &self.booth_tags, &self.booth_cats, &self.cats, &self.cats_primary, &self.features, &self.gender]
-            .iter()
-            .flat_map(|ix| ix.0.values())
-            .map(|b| b.serialized_size())
-            .sum()
+        [
+            &self.avatars,
+            &self.authors,
+            &self.smart_tags,
+            &self.booth_tags,
+            &self.booth_cats,
+            &self.cats,
+            &self.cats_primary,
+            &self.features,
+            &self.gender,
+        ]
+        .iter()
+        .flat_map(|ix| ix.0.values())
+        .map(|b| b.serialized_size())
+        .sum()
     }
 
     pub(super) fn scan(&self, pred: impl Fn(usize) -> bool) -> RoaringBitmap {
-        RoaringBitmap::from_sorted_iter((0..self.len()).filter(|&i| pred(i)).map(|i| i as u32)).expect("ascending")
+        RoaringBitmap::from_sorted_iter((0..self.len()).filter(|&i| pred(i)).map(|i| i as u32))
+            .expect("ascending")
     }
 }

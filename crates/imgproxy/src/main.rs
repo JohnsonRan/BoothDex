@@ -39,7 +39,10 @@ use routes::{AppState, BODY_BUDGET_KIB, FETCH_WAIT, Stats, miss_limiter};
 use upstream::upstream_client;
 
 fn env_num(key: &str, default: usize) -> usize {
-    std::env::var(key).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var(key)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 fn main() -> Result<()> {
@@ -52,14 +55,22 @@ fn main() -> Result<()> {
         // SAFETY: sets one malloc parameter, before any other thread exists
         unsafe { boothdex_limit_malloc_arenas() };
     }
-    tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(serve())
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(serve())
 }
 
 async fn serve() -> Result<()> {
     let dir = std::env::var("CACHE_DIR").unwrap_or_else(|_| "imgcache".into());
     std::fs::create_dir_all(&dir)?;
-    let (mem_mb, disk_mb) = (env_num("CACHE_MEM_MB", 256), env_num("CACHE_DISK_MB", 10_240));
-    let device = FsDeviceBuilder::new(&dir).with_capacity(disk_mb * 1024 * 1024).build()?;
+    let (mem_mb, disk_mb) = (
+        env_num("CACHE_MEM_MB", 256),
+        env_num("CACHE_DISK_MB", 10_240),
+    );
+    let device = FsDeviceBuilder::new(&dir)
+        .with_capacity(disk_mb * 1024 * 1024)
+        .build()?;
     let cache = HybridCacheBuilder::new()
         .memory(mem_mb * 1024 * 1024)
         .with_weighter(|k: &String, v: &Vec<u8>| k.len() + v.len())

@@ -70,19 +70,40 @@ impl TurnstileConfig {
 }
 
 pub(crate) async fn stored(pool: &PgPool) -> Result<Value, sqlx::Error> {
-    Ok(sqlx::query_scalar("select value from app_settings where key = 'turnstile'").fetch_optional(pool).await?.unwrap_or_else(|| json!({})))
+    Ok(
+        sqlx::query_scalar("select value from app_settings where key = 'turnstile'")
+            .fetch_optional(pool)
+            .await?
+            .unwrap_or_else(|| json!({})),
+    )
 }
 
 /// `env` is injected for testability; callers pass `|k| std::env::var(k).ok()`.
 pub(crate) fn resolve(stored: &Value, env: impl Fn(&str) -> Option<String>) -> TurnstileConfig {
-    let pick = |var: &str, field: &str| match env(var).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()) {
+    let pick = |var: &str, field: &str| match env(var)
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty())
+    {
         Some(v) => (Some(v), true),
-        None => (stored[field].as_str().filter(|v| !v.is_empty()).map(str::to_owned), false),
+        None => (
+            stored[field]
+                .as_str()
+                .filter(|v| !v.is_empty())
+                .map(str::to_owned),
+            false,
+        ),
     };
     let (site_key, site_key_from_env) = pick("TURNSTILE_SITE_KEY", "site_key");
     let (secret, secret_from_env) = pick("TURNSTILE_SECRET_KEY", "secret");
     let on = |field: &str| stored[field].as_bool().unwrap_or(false);
-    TurnstileConfig { site_key, secret, site_key_from_env, secret_from_env, auth: on("auth"), strict_limits: on("strict_limits") }
+    TurnstileConfig {
+        site_key,
+        secret,
+        site_key_from_env,
+        secret_from_env,
+        auth: on("auth"),
+        strict_limits: on("strict_limits"),
+    }
 }
 
 pub(crate) async fn config(pool: &PgPool) -> Result<TurnstileConfig, sqlx::Error> {
@@ -119,13 +140,24 @@ pub(crate) async fn siteverify(
     if let Some(ip) = ip {
         body["remoteip"] = json!(ip.to_string());
     }
-    let r: Siteverify =
-        s.http.post(&s.siteverify_url).json(&body).timeout(Duration::from_secs(5)).send().await?.error_for_status()?.json().await?;
+    let r: Siteverify = s
+        .http
+        .post(&s.siteverify_url)
+        .json(&body)
+        .timeout(Duration::from_secs(5))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
     if r.metadata.result_with_testing_key {
-        eprintln!("warn: turnstile: a testing secret answered, which passes every visitor; set the real keys before going live");
+        eprintln!(
+            "warn: turnstile: a testing secret answered, which passes every visitor; set the real keys before going live"
+        );
     }
     // a token minted for another form's widget does not open this one; a testing secret's answer names no action
-    let passed = r.success && (r.action.as_deref() == Some(action) || r.metadata.result_with_testing_key);
+    let passed =
+        r.success && (r.action.as_deref() == Some(action) || r.metadata.result_with_testing_key);
     Ok((passed, r.error_codes))
 }
 
@@ -148,7 +180,13 @@ const INTERNAL_ERROR: &str = "internal-error";
 /// The longest token Cloudflare issues (the same page, "Token characteristics").
 const TOKEN_MAX: usize = 2048;
 
-pub(crate) async fn verdict(s: &AppState, secret: &str, token: &str, ip: IpAddr, action: &str) -> Verdict {
+pub(crate) async fn verdict(
+    s: &AppState,
+    secret: &str,
+    token: &str,
+    ip: IpAddr,
+    action: &str,
+) -> Verdict {
     // no widget made it, and the visitor chose its size: it is not sent on
     if token.len() > TOKEN_MAX {
         return Verdict::Refused;
@@ -159,7 +197,9 @@ pub(crate) async fn verdict(s: &AppState, secret: &str, token: &str, ip: IpAddr,
         Ok((true, _)) => Verdict::Passed,
         // a wrong secret fails every visitor; anything else is one visitor's token
         Ok((false, codes)) if codes.iter().any(|c| SECRET_REFUSED.contains(&c.as_str())) => {
-            eprintln!("error: turnstile: siteverify refused the secret key; check it in the admin console");
+            eprintln!(
+                "error: turnstile: siteverify refused the secret key; check it in the admin console"
+            );
             Verdict::Unjudged
         }
         Ok((false, codes)) if codes.iter().any(|c| c == INTERNAL_ERROR) => {
@@ -169,7 +209,11 @@ pub(crate) async fn verdict(s: &AppState, secret: &str, token: &str, ip: IpAddr,
         Ok((false, _)) => Verdict::Refused,
         // siteverify turned this request down, and the token is the one part of it a visitor writes: only a failure
         // of siteverify's own, or not reaching it, leaves the token unjudged
-        Err(e) if e.downcast_ref::<reqwest::Error>().and_then(reqwest::Error::status).is_some_and(|status| status.is_client_error()) => {
+        Err(e)
+            if e.downcast_ref::<reqwest::Error>()
+                .and_then(reqwest::Error::status)
+                .is_some_and(|status| status.is_client_error()) =>
+        {
             eprintln!("warn: turnstile: siteverify refused the request: {e:#}");
             Verdict::Refused
         }
@@ -182,9 +226,16 @@ pub(crate) async fn verdict(s: &AppState, secret: &str, token: &str, ip: IpAddr,
 
 /// Refuses the request unless `token` passes a check for `action`. With either key unset the form is closed; when
 /// siteverify cannot judge the token the request is refused too, and the operator reads why in the log.
-pub(crate) async fn require(s: &AppState, token: &str, ip: IpAddr, action: &str) -> Result<(), ApiError> {
+pub(crate) async fn require(
+    s: &AppState,
+    token: &str,
+    ip: IpAddr,
+    action: &str,
+) -> Result<(), ApiError> {
     let config = s.turnstile_config().await?;
-    let Some((_, secret)) = config.keys() else { return Err(Refusal::VerificationUnavailable.into()) };
+    let Some((_, secret)) = config.keys() else {
+        return Err(Refusal::VerificationUnavailable.into());
+    };
     match verdict(s, secret, token, ip, action).await {
         Verdict::Passed => Ok(()),
         Verdict::Refused | Verdict::Unjudged => Err(Refusal::VerificationFailed.into()),
@@ -197,10 +248,17 @@ pub(crate) async fn require(s: &AppState, token: &str, ip: IpAddr, action: &str)
 /// not load the widget during a Cloudflare outage has none, and only siteverify's own silence lets it through.
 /// Answers whether the token passed: only then does the session the request makes count toward today's rate limits
 /// (pass.rs).
-pub(crate) async fn require_for_account(s: &AppState, token: &str, ip: IpAddr, action: &str) -> Result<bool, ApiError> {
+pub(crate) async fn require_for_account(
+    s: &AppState,
+    token: &str,
+    ip: IpAddr,
+    action: &str,
+) -> Result<bool, ApiError> {
     // the row, not the process's copy: docs/DEPLOY.md turns the switch off with SQL for a locked-out admin, no restart
     let config = config(&s.pool).await?;
-    let Some((_, secret)) = config.auth_keys() else { return Ok(false) };
+    let Some((_, secret)) = config.auth_keys() else {
+        return Ok(false);
+    };
     match verdict(s, secret, token, ip, action).await {
         Verdict::Passed => Ok(true),
         Verdict::Refused => Err(Refusal::VerificationFailed.into()),
@@ -221,22 +279,52 @@ mod tests {
         let db = resolve(&stored, |_| None);
         assert_eq!(db.keys(), Some(("0x-db", "0x-db-secret")));
         assert!(!db.site_key_from_env && !db.secret_from_env);
-        let env = resolve(&stored, |k| (k == "TURNSTILE_SECRET_KEY").then(|| " 0x-env-secret ".into()));
+        let env = resolve(&stored, |k| {
+            (k == "TURNSTILE_SECRET_KEY").then(|| " 0x-env-secret ".into())
+        });
         assert_eq!(env.keys(), Some(("0x-db", "0x-env-secret")));
         assert!(env.secret_from_env && !env.site_key_from_env);
-        assert!(!format!("{env:?}{db:?}").contains("0x-env-secret") && !format!("{db:?}").contains("0x-db-secret"));
+        assert!(
+            !format!("{env:?}{db:?}").contains("0x-env-secret")
+                && !format!("{db:?}").contains("0x-db-secret")
+        );
         // the switch is the stored row's, off unless set, and does nothing without both keys
         assert_eq!((db.auth, db.auth_keys()), (false, None));
-        let on = resolve(&json!({ "site_key": "0x-db", "secret": "0x-db-secret", "auth": true }), |_| None);
+        let on = resolve(
+            &json!({ "site_key": "0x-db", "secret": "0x-db-secret", "auth": true }),
+            |_| None,
+        );
         assert_eq!(on.auth_keys(), Some(("0x-db", "0x-db-secret")));
-        assert_eq!(resolve(&json!({ "site_key": "0x-db", "auth": true }), |_| None).auth_keys(), None);
+        assert_eq!(
+            resolve(&json!({ "site_key": "0x-db", "auth": true }), |_| None).auth_keys(),
+            None
+        );
         // so is the switch for stricter limits, apart from the other one
         assert_eq!((on.strict_limits, on.strict_keys()), (false, None));
-        let strict = resolve(&json!({ "site_key": "0x-db", "secret": "0x-db-secret", "strict_limits": true }), |_| None);
-        assert_eq!((strict.strict_keys(), strict.auth_keys()), (Some(("0x-db", "0x-db-secret")), None));
-        assert_eq!(resolve(&json!({ "secret": "0x-db-secret", "strict_limits": true }), |_| None).strict_keys(), None);
+        let strict = resolve(
+            &json!({ "site_key": "0x-db", "secret": "0x-db-secret", "strict_limits": true }),
+            |_| None,
+        );
+        assert_eq!(
+            (strict.strict_keys(), strict.auth_keys()),
+            (Some(("0x-db", "0x-db-secret")), None)
+        );
+        assert_eq!(
+            resolve(
+                &json!({ "secret": "0x-db-secret", "strict_limits": true }),
+                |_| None
+            )
+            .strict_keys(),
+            None
+        );
         // one key alone keeps the form closed
-        assert_eq!(resolve(&json!({ "site_key": "0x-db" }), |_| None).keys(), None);
-        assert_eq!(resolve(&json!({ "site_key": "", "secret": "s" }), |_| None).keys(), None);
+        assert_eq!(
+            resolve(&json!({ "site_key": "0x-db" }), |_| None).keys(),
+            None
+        );
+        assert_eq!(
+            resolve(&json!({ "site_key": "", "secret": "s" }), |_| None).keys(),
+            None
+        );
     }
 }

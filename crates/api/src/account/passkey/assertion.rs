@@ -77,17 +77,32 @@ fn ensure(ok: bool) -> Result<(), Rejected> {
 }
 
 /// Phase 1: the response's public parts against the ceremony's `challenge`.
-pub(crate) fn check(rp: &RelyingParty, challenge: &[u8], json: &AssertionJson, handle: Handle<'_>) -> Result<Assertion, Rejected> {
+pub(crate) fn check(
+    rp: &RelyingParty,
+    challenge: &[u8],
+    json: &AssertionJson,
+    handle: Handle<'_>,
+) -> Result<Assertion, Rejected> {
     ensure(json.kind == "public-key" && json.raw_id.as_ref().is_none_or(|raw| *raw == json.id))?;
     let credential_id = credential_id(&json.id).ok_or(Rejected)?;
     let r = &json.response;
 
-    let client_data = b64url(&r.client_data_json).filter(|c| c.len() <= MAX_CLIENT_DATA).ok_or(Rejected)?;
+    let client_data = b64url(&r.client_data_json)
+        .filter(|c| c.len() <= MAX_CLIENT_DATA)
+        .ok_or(Rejected)?;
     let fields: Value = serde_json::from_slice(&client_data).map_err(|_| Rejected)?;
     ensure(fields["type"] == "webauthn.get")?;
-    ensure(fields["challenge"].as_str().and_then(b64url).is_some_and(|c| c == challenge))?;
+    ensure(
+        fields["challenge"]
+            .as_str()
+            .and_then(b64url)
+            .is_some_and(|c| c == challenge),
+    )?;
     ensure(fields["origin"] == rp.origin.as_str())?;
-    ensure(matches!(fields.get("crossOrigin"), None | Some(Value::Bool(false))) && fields.get("topOrigin").is_none())?;
+    ensure(
+        matches!(fields.get("crossOrigin"), None | Some(Value::Bool(false)))
+            && fields.get("topOrigin").is_none(),
+    )?;
 
     let auth_data = b64url(&r.authenticator_data).ok_or(Rejected)?;
     ensure(auth_data.len() >= 37 && auth_data[..32] == rp.rp_id_hash)?;
@@ -96,10 +111,19 @@ pub(crate) fn check(rp: &RelyingParty, challenge: &[u8], json: &AssertionJson, h
     ensure(flags & BS == 0 || flags & BE != 0)?;
     // extensions, when flagged, are one CBOR map and the end of the data; nothing else may follow the 37 bytes
     let rest = &auth_data[37..];
-    ensure(if flags & ED != 0 { matches!(super::cbor::decode_all(rest), Ok(super::cbor::Value::Map(_))) } else { rest.is_empty() })?;
+    ensure(if flags & ED != 0 {
+        matches!(
+            super::cbor::decode_all(rest),
+            Ok(super::cbor::Value::Map(_))
+        )
+    } else {
+        rest.is_empty()
+    })?;
     let sign_count = u32::from_be_bytes(auth_data[33..37].try_into().unwrap());
 
-    let signature = b64url(&r.signature).filter(|s| (1..=MAX_SIGNATURE).contains(&s.len())).ok_or(Rejected)?;
+    let signature = b64url(&r.signature)
+        .filter(|s| (1..=MAX_SIGNATURE).contains(&s.len()))
+        .ok_or(Rejected)?;
     let user_handle = match &r.user_handle {
         Some(h) => Some(b64url(h).ok_or(Rejected)?),
         None => None,
@@ -110,7 +134,15 @@ pub(crate) fn check(rp: &RelyingParty, challenge: &[u8], json: &AssertionJson, h
     }
 
     let signed = [&auth_data[..], &Sha256::digest(&client_data)[..]].concat();
-    Ok(Assertion { credential_id, user_handle, signed, signature, sign_count, backup_eligible: flags & BE != 0, backup_state: flags & BS != 0 })
+    Ok(Assertion {
+        credential_id,
+        user_handle,
+        signed,
+        signature,
+        sign_count,
+        backup_eligible: flags & BE != 0,
+        backup_state: flags & BS != 0,
+    })
 }
 
 /// What a verified assertion changes in the stored passkey.
@@ -125,7 +157,9 @@ pub(crate) struct Verified {
 /// one that fails a pre-arithmetic check) runs the dummy instead and fails.
 pub(crate) fn verify_once(a: &Assertion, row: Option<&Row>) -> Result<Verified, Rejected> {
     let stored = row.and_then(|row| row.passkey.as_ref().map(|p| (row, p)));
-    let real = stored.and_then(|(row, p)| p.key(row.algorithm)).and_then(|key| key.prepare(&a.signature));
+    let real = stored
+        .and_then(|(row, p)| p.key(row.algorithm))
+        .and_then(|key| key.prepare(&a.signature));
     let Some(real) = real else {
         super::vectors::dummy(a.signature.len()).run(&a.signed);
         return Err(Rejected);
@@ -135,7 +169,10 @@ pub(crate) fn verify_once(a: &Assertion, row: Option<&Row>) -> Result<Verified, 
     // WebAuthn-3 §7.2 steps 17 and 22: BE never changes; a counter that either side reports must grow
     ensure(a.backup_eligible == stored.backup_eligible)?;
     ensure((a.sign_count == 0 && stored.counter == 0) || a.sign_count > stored.counter)?;
-    Ok(Verified { counter: a.sign_count, backup_state: a.backup_state })
+    Ok(Verified {
+        counter: a.sign_count,
+        backup_state: a.backup_state,
+    })
 }
 
 #[cfg(test)]

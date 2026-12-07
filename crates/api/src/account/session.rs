@@ -1,7 +1,7 @@
-use std::net::IpAddr;
 use axum::http::{HeaderMap, header};
 use serde_json::Value;
 use sqlx::{PgConnection, PgPool};
+use std::net::IpAddr;
 
 use super::{cookie_token, require_user, token_hash};
 use crate::limit::is_internal;
@@ -13,7 +13,11 @@ const KEEP_DAYS: i64 = 30;
 pub(super) const SHORT_HOURS: i64 = 12;
 
 pub(crate) fn secure_flag() -> &'static str {
-    if std::env::var("COOKIE_SECURE").as_deref() == Ok("0") { "" } else { "; Secure" }
+    if std::env::var("COOKIE_SECURE").as_deref() == Ok("0") {
+        ""
+    } else {
+        "; Secure"
+    }
 }
 
 /// Inserts the session ($1-$6) and stamps the account's last sign-in.
@@ -29,8 +33,13 @@ pub(super) fn new_token() -> Result<String, ApiError> {
 
 /// The Set-Cookie value for `token`: a browser-session cookie, or one kept for `max_age` seconds.
 pub(super) fn session_cookie(token: &str, max_age: Option<i64>) -> String {
-    let max_age = max_age.map(|s| format!("; Max-Age={s}")).unwrap_or_default();
-    format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax{}{max_age}", secure_flag())
+    let max_age = max_age
+        .map(|s| format!("; Max-Age={s}"))
+        .unwrap_or_default();
+    format!(
+        "{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax{}{max_age}",
+        secure_flag()
+    )
 }
 
 /// Inserts a session for `token` on `conn` and returns its Set-Cookie value. `ip` is the limiter's client IP; an
@@ -45,9 +54,18 @@ pub(super) async fn insert_session(
     ip: IpAddr,
     turnstile_passed: bool,
 ) -> Result<String, ApiError> {
-    let ttl = if keep { chrono::Duration::days(KEEP_DAYS) } else { chrono::Duration::hours(SHORT_HOURS) };
-    let ua = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).map(|s| s.chars().take(300).collect::<String>());
-    let ip = Some(ip).filter(|ip| !is_internal(*ip)).map(|ip| ip.to_string());
+    let ttl = if keep {
+        chrono::Duration::days(KEEP_DAYS)
+    } else {
+        chrono::Duration::hours(SHORT_HOURS)
+    };
+    let ua = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.chars().take(300).collect::<String>());
+    let ip = Some(ip)
+        .filter(|ip| !is_internal(*ip))
+        .map(|ip| ip.to_string());
     sqlx::query(INSERT_SESSION)
         .bind(token_hash(token))
         .bind(user_id)
@@ -78,25 +96,43 @@ pub(super) async fn start_session(
     // if login locks first, the admin's lock waits until login commits, and then its DELETE removes this session.
     let mut tx = pool.begin().await?;
     if let Some(expected_hash) = verified_hash {
-        let current_hash: Option<String> = sqlx::query_scalar("select password_hash from users where id = $1 and disabled_at is null for update")
-            .bind(user_id)
-            .fetch_optional(&mut *tx)
-            .await?;
+        let current_hash: Option<String> = sqlx::query_scalar(
+            "select password_hash from users where id = $1 and disabled_at is null for update",
+        )
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await?;
         if current_hash.as_deref() != Some(expected_hash) {
             return Ok(None);
         }
     }
-    let cookie = insert_session(&mut tx, &token, user_id, keep, headers, ip, turnstile_passed).await?;
+    let cookie = insert_session(
+        &mut tx,
+        &token,
+        user_id,
+        keep,
+        headers,
+        ip,
+        turnstile_passed,
+    )
+    .await?;
     tx.commit().await?;
     Ok(Some(cookie))
 }
 
 pub(crate) fn clear_cookie() -> String {
-    format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Lax{}; Max-Age=0", secure_flag())
+    format!(
+        "{COOKIE}=; Path=/; HttpOnly; SameSite=Lax{}; Max-Age=0",
+        secure_flag()
+    )
 }
 
 /// The account's live sessions: the one making the request first (`current`), then newest first.
-pub async fn sessions_json(pool: &PgPool, user_id: i64, current: Option<Vec<u8>>) -> Result<Value, sqlx::Error> {
+pub async fn sessions_json(
+    pool: &PgPool,
+    user_id: i64,
+    current: Option<Vec<u8>>,
+) -> Result<Value, sqlx::Error> {
     sqlx::query_scalar(
         "select coalesce(jsonb_agg(jsonb_build_object('id', id, 'created_at', created_at, 'expires_at', expires_at,
                   'user_agent', user_agent, 'ip', ip, 'current', coalesce(token_hash = $2, false))
@@ -112,7 +148,10 @@ pub async fn sessions_json(pool: &PgPool, user_id: i64, current: Option<Vec<u8>>
 /// Ends the request's session, if any; the caller clears the cookie.
 pub(crate) async fn end_session(s: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
     if let Some(token) = cookie_token(headers) {
-        sqlx::query("delete from sessions where token_hash = $1").bind(token_hash(&token)).execute(&s.pool).await?;
+        sqlx::query("delete from sessions where token_hash = $1")
+            .bind(token_hash(&token))
+            .execute(&s.pool)
+            .await?;
     }
     Ok(())
 }
@@ -125,9 +164,17 @@ pub(crate) async fn own_sessions(s: &AppState, headers: &HeaderMap) -> Result<Va
 }
 
 /// Signs out the signed-in account's session `id`; another account's is left alone.
-pub(crate) async fn sign_out_session(s: &AppState, headers: &HeaderMap, id: i64) -> Result<(), ApiError> {
+pub(crate) async fn sign_out_session(
+    s: &AppState,
+    headers: &HeaderMap,
+    id: i64,
+) -> Result<(), ApiError> {
     let u = require_user(s, headers).await?;
-    sqlx::query("delete from sessions where id = $1 and user_id = $2").bind(id).bind(u.id).execute(&s.pool).await?;
+    sqlx::query("delete from sessions where id = $1 and user_id = $2")
+        .bind(id)
+        .bind(u.id)
+        .execute(&s.pool)
+        .await?;
     Ok(())
 }
 
@@ -164,19 +211,41 @@ mod tests {
         .await
         .unwrap();
         // this device signed in before the other one, and is still listed first
-        sqlx::query("update sessions set created_at = now() - interval '1 hour' where id = $1").bind(ids[0]).execute(&pool).await.unwrap();
+        sqlx::query("update sessions set created_at = now() - interval '1 hour' where id = $1")
+            .bind(ids[0])
+            .execute(&pool)
+            .await
+            .unwrap();
         let state = test_state(pool.clone());
         let mut a = HeaderMap::new();
         a.insert(header::COOKIE, "session=tok-a".parse().unwrap());
 
-        let body = sessions(State(state.clone()), a.clone()).await.ok().unwrap().0;
-        let current: Vec<bool> = body["items"].as_array().unwrap().iter().map(|s| s["current"].as_bool().unwrap()).collect();
+        let body = sessions(State(state.clone()), a.clone())
+            .await
+            .ok()
+            .unwrap()
+            .0;
+        let current: Vec<bool> = body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["current"].as_bool().unwrap())
+            .collect();
         assert_eq!(current, [true, false]);
 
         // b's session is left alone; a's other one goes
-        remove_session(State(state.clone()), a.clone(), Path(ids[2])).await.ok().unwrap();
-        remove_session(State(state.clone()), a.clone(), Path(ids[1])).await.ok().unwrap();
-        let left: Vec<i64> = sqlx::query_scalar("select id from sessions order by id").fetch_all(&pool).await.unwrap();
+        remove_session(State(state.clone()), a.clone(), Path(ids[2]))
+            .await
+            .ok()
+            .unwrap();
+        remove_session(State(state.clone()), a.clone(), Path(ids[1]))
+            .await
+            .ok()
+            .unwrap();
+        let left: Vec<i64> = sqlx::query_scalar("select id from sessions order by id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
         assert_eq!(left, [ids[0], ids[2]]);
     }
 
@@ -203,19 +272,65 @@ mod tests {
             (ClientIp(client_ip(&h, Some(peer.into()))), h)
         };
         let sign_in = |(ip, h): (ClientIp, HeaderMap)| {
-            login(State(state.clone()), ip, h, Json(Login { login: "ann".into(), password: "0123456789".into(), keep: false, token: String::new() }))
+            login(
+                State(state.clone()),
+                ip,
+                h,
+                Json(Login {
+                    login: "ann".into(),
+                    password: "0123456789".into(),
+                    keep: false,
+                    token: String::new(),
+                }),
+            )
         };
-        let ok = |r: Result<axum::response::Response, ApiError>| assert!(r.into_response().status().is_success());
+        let ok = |r: Result<axum::response::Response, ApiError>| {
+            assert!(r.into_response().status().is_success())
+        };
 
         // behind Caddy or nginx: the proxy appended the visitor's address last; the header is forged
-        ok(sign_in(request(&[("x-forwarded-for", "198.51.100.7, 203.0.113.42"), ("cf-connecting-ip", "8.8.8.8")], [172, 18, 0, 5])).await);
-        let (ip, h) = request(&[("x-forwarded-for", "2001:DB8::1"), ("cf-connecting-ip", "8.8.8.8")], [10, 89, 0, 5]);
-        let form = Register { display_name: "Bob".into(), username: "bob".into(), email: "bob@example.test".into(), password: "0123456789".into(), keep: false, token: String::new() };
+        ok(sign_in(request(
+            &[
+                ("x-forwarded-for", "198.51.100.7, 203.0.113.42"),
+                ("cf-connecting-ip", "8.8.8.8"),
+            ],
+            [172, 18, 0, 5],
+        ))
+        .await);
+        let (ip, h) = request(
+            &[
+                ("x-forwarded-for", "2001:DB8::1"),
+                ("cf-connecting-ip", "8.8.8.8"),
+            ],
+            [10, 89, 0, 5],
+        );
+        let form = Register {
+            display_name: "Bob".into(),
+            username: "bob".into(),
+            email: "bob@example.test".into(),
+            password: "0123456789".into(),
+            keep: false,
+            token: String::new(),
+        };
         ok(register(State(state.clone()), ip, h, Json(form)).await);
         // a LAN visitor: client_ip answers web's container address, which is not stored
-        ok(sign_in(request(&[("x-forwarded-for", "192.168.1.20")], [172, 18, 0, 5])).await);
+        ok(sign_in(request(
+            &[("x-forwarded-for", "192.168.1.20")],
+            [172, 18, 0, 5],
+        ))
+        .await);
 
-        let ips: Vec<Option<String>> = sqlx::query_scalar("select ip from sessions order by id").fetch_all(&pool).await.unwrap();
-        assert_eq!(ips, [Some("203.0.113.42".into()), Some("2001:db8::1".into()), None]);
+        let ips: Vec<Option<String>> = sqlx::query_scalar("select ip from sessions order by id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            ips,
+            [
+                Some("203.0.113.42".into()),
+                Some("2001:db8::1".into()),
+                None
+            ]
+        );
     }
 }

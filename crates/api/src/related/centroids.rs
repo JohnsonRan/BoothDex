@@ -29,21 +29,39 @@ impl TagCentroids {
     /// The centroids a new snapshot of `catalog` uses: `previous` while it is non-empty, from the current embedding
     /// model and younger than `REBUILD_AFTER`, else built again from every item embedding (in production, 2026-11-20,
     /// about 212k of them, 435 MB as halfvec). `None` when no item has been embedded.
-    pub(crate) async fn current(pool: &PgPool, catalog: &Catalog, previous: Option<Arc<Self>>) -> Result<Option<Arc<Self>>> {
+    pub(crate) async fn current(
+        pool: &PgPool,
+        catalog: &Catalog,
+        previous: Option<Arc<Self>>,
+    ) -> Result<Option<Arc<Self>>> {
         // one view of the database: the worker clears the embeddings when the model changes, then records the model
         let mut tx = pool.begin().await?;
-        sqlx::query("set transaction isolation level repeatable read, read only").execute(&mut *tx).await?;
-        let model: Option<String> =
-            sqlx::query_scalar("select value->>'model' from app_settings where key = 'embed_state'").fetch_optional(&mut *tx).await?.flatten();
+        sqlx::query("set transaction isolation level repeatable read, read only")
+            .execute(&mut *tx)
+            .await?;
+        let model: Option<String> = sqlx::query_scalar(
+            "select value->>'model' from app_settings where key = 'embed_state'",
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .flatten();
         let Some(model) = model else { return Ok(None) };
         // never cache an empty build (e.g. a snapshot loaded right after a model switch while items are still being embedded)
-        if let Some(p) = previous.filter(|p| !p.keys.is_empty() && p.model == model && chrono::Utc::now() - p.built < REBUILD_AFTER) {
+        if let Some(p) = previous.filter(|p| {
+            !p.keys.is_empty() && p.model == model && chrono::Utc::now() - p.built < REBUILD_AFTER
+        }) {
             return Ok(Some(p));
         }
         // which tags get a centroid first, from the ids alone, so the sums take no memory for the others
-        let embedded: Vec<i64> = sqlx::query_scalar("select id from items where embedding is not null").fetch_all(&mut *tx).await?;
+        let embedded: Vec<i64> =
+            sqlx::query_scalar("select id from items where embedding is not null")
+                .fetch_all(&mut *tx)
+                .await?;
         let mut sums = Sums::new(catalog, embedded);
-        let mut rows = sqlx::query_as::<_, (i64, HalfVector)>("select id, embedding from items where embedding is not null").fetch(&mut *tx);
+        let mut rows = sqlx::query_as::<_, (i64, HalfVector)>(
+            "select id, embedding from items where embedding is not null",
+        )
+        .fetch(&mut *tx);
         while let Some((id, v)) = rows.try_next().await? {
             sums.add(id, v.as_slice().iter().map(|x| x.to_f32()));
         }
@@ -60,14 +78,29 @@ impl TagCentroids {
 
     /// Heap memory, for the startup log.
     pub(crate) fn bytes(&self) -> usize {
-        self.vectors.len() * size_of::<f32>() + self.keys.iter().map(|k| k.len() + size_of::<String>()).sum::<usize>()
+        self.vectors.len() * size_of::<f32>()
+            + self
+                .keys
+                .iter()
+                .map(|k| k.len() + size_of::<String>())
+                .sum::<usize>()
     }
 
     /// The tags nearest to `v` by cosine similarity first (the centroids are unit length, so the dot product orders
     /// them); ties by the tag.
     pub(super) fn ranked(&self, v: &[f32]) -> impl Iterator<Item = &str> {
-        let mut order: Vec<(f32, usize)> = self.vectors.as_chunks::<DIMS>().0.iter().map(|c| dot(c, v)).zip(0..).collect();
-        order.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then_with(|| self.keys[a.1].cmp(&self.keys[b.1])));
+        let mut order: Vec<(f32, usize)> = self
+            .vectors
+            .as_chunks::<DIMS>()
+            .0
+            .iter()
+            .map(|c| dot(c, v))
+            .zip(0..)
+            .collect();
+        order.sort_unstable_by(|a, b| {
+            b.0.total_cmp(&a.0)
+                .then_with(|| self.keys[a.1].cmp(&self.keys[b.1]))
+        });
         order.into_iter().map(|(_, i)| self.keys[i].as_str())
     }
 }
@@ -87,7 +120,9 @@ impl<'a> Sums<'a> {
         let tags = catalog.tags();
         let mut counts = vec![0u32; tags.len()];
         for d in embedded.into_iter().filter_map(|id| catalog.doc(id)) {
-            tags.tags_of(d).iter().for_each(|&t| counts[t as usize] += 1);
+            tags.tags_of(d)
+                .iter()
+                .for_each(|&t| counts[t as usize] += 1);
         }
         let mut n = 0;
         let rows = counts
@@ -99,21 +134,45 @@ impl<'a> Sums<'a> {
                 })
             })
             .collect();
-        Self { catalog, rows, sums: vec![0.0; n as usize * DIMS], v: vec![0.0; DIMS] }
+        Self {
+            catalog,
+            rows,
+            sums: vec![0.0; n as usize * DIMS],
+            v: vec![0.0; DIMS],
+        }
     }
 
     pub(super) fn add(&mut self, id: i64, embedding: impl Iterator<Item = f32>) {
-        let Some(tags) = self.catalog.doc(id).map(|d| self.catalog.tags().tags_of(d)).filter(|t| !t.is_empty()) else { return };
+        let Some(tags) = self
+            .catalog
+            .doc(id)
+            .map(|d| self.catalog.tags().tags_of(d))
+            .filter(|t| !t.is_empty())
+        else {
+            return;
+        };
         self.v.iter_mut().zip(embedding).for_each(|(x, e)| *x = e);
         normalize(&mut self.v);
         for row in tags.iter().filter_map(|&t| self.rows[t as usize]) {
-            self.sums[row as usize * DIMS..][..DIMS].iter_mut().zip(&self.v).for_each(|(s, x)| *s += x);
+            self.sums[row as usize * DIMS..][..DIMS]
+                .iter_mut()
+                .zip(&self.v)
+                .for_each(|(s, x)| *s += x);
         }
     }
 
     /// The sums made unit length.
-    pub(super) fn finish(self, model: String, built: chrono::DateTime<chrono::Utc>) -> TagCentroids {
-        let Self { catalog, rows, mut sums, .. } = self;
+    pub(super) fn finish(
+        self,
+        model: String,
+        built: chrono::DateTime<chrono::Utc>,
+    ) -> TagCentroids {
+        let Self {
+            catalog,
+            rows,
+            mut sums,
+            ..
+        } = self;
         let mut keys = vec![String::new(); sums.len() / DIMS];
         for (key, t) in catalog.tags().keys() {
             if let Some(row) = rows[t as usize] {
@@ -121,7 +180,12 @@ impl<'a> Sums<'a> {
             }
         }
         sums.chunks_mut(DIMS).for_each(normalize);
-        TagCentroids { model, built, keys, vectors: sums }
+        TagCentroids {
+            model,
+            built,
+            keys,
+            vectors: sums,
+        }
     }
 }
 

@@ -32,7 +32,9 @@ impl ViewCounts {
 
     /// Writes the counts so far in one statement; if that fails they are kept for the next try.
     pub async fn flush(&self, pool: &PgPool) -> Result<(), sqlx::Error> {
-        let mut counts: Vec<(i64, i64)> = std::mem::take(&mut *self.0.lock().unwrap()).into_iter().collect();
+        let mut counts: Vec<(i64, i64)> = std::mem::take(&mut *self.0.lock().unwrap())
+            .into_iter()
+            .collect();
         if counts.is_empty() {
             return Ok(());
         }
@@ -76,7 +78,10 @@ pub struct Fetcher {
 impl Fetcher {
     pub fn new() -> anyhow::Result<Self> {
         // a visitor is waiting: one try, and stored data is served if Booth is busy
-        Ok(Self { booth: BoothClient::new(1, Duration::from_secs(15))?, permits: Semaphore::new(4) })
+        Ok(Self {
+            booth: BoothClient::new(1, Duration::from_secs(15))?,
+            permits: Semaphore::new(4),
+        })
     }
 
     /// `Ok(None)` = Booth says the item is gone.
@@ -109,13 +114,23 @@ pub async fn gallery(
     let stored = images.clone().unwrap_or_default();
     // delisted items keep their archived images; nothing to fetch
     if !listed || (complete == Some(true) && fresh) {
-        return Ok(Json(json!({ "images": stored, "complete": complete == Some(true), "refreshed": false })).into_response());
+        return Ok(Json(
+            json!({ "images": stored, "complete": complete == Some(true), "refreshed": false }),
+        )
+        .into_response());
     }
     match s.gallery.fetch(id).await {
         Ok(Some(v)) => {
             store_item(&s.pool, &v).await?;
-            let images: Vec<String> = sqlx::query_scalar("select images from booth_images where item_id = $1").bind(id).fetch_one(&s.pool).await?;
-            Ok(Json(json!({ "images": images, "complete": true, "refreshed": true })).into_response())
+            let images: Vec<String> =
+                sqlx::query_scalar("select images from booth_images where item_id = $1")
+                    .bind(id)
+                    .fetch_one(&s.pool)
+                    .await?;
+            Ok(
+                Json(json!({ "images": images, "complete": true, "refreshed": true }))
+                    .into_response(),
+            )
         }
         Ok(None) => {
             mark_delisted(&s.pool, id).await?;
@@ -124,7 +139,10 @@ pub async fn gallery(
         // Booth unreachable: serve what we have
         Err(e) => {
             eprintln!("gallery {id}: {e:#}");
-            Ok(Json(json!({ "images": stored, "complete": complete == Some(true), "refreshed": false })).into_response())
+            Ok(Json(
+                json!({ "images": stored, "complete": complete == Some(true), "refreshed": false }),
+            )
+            .into_response())
         }
     }
 }
@@ -149,14 +167,20 @@ mod tests {
         counts.add(1);
         counts.flush(&pool).await.unwrap();
         counts.flush(&pool).await.unwrap();
-        let views: i64 = sqlx::query_scalar("select views from item_stats where item_id = 1").fetch_one(&pool).await.unwrap();
+        let views: i64 = sqlx::query_scalar("select views from item_stats where item_id = 1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert_eq!(views, 5);
         assert!(counts.0.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
     async fn view_counts_survive_a_failed_flush() {
-        let pool = sqlx::postgres::PgPoolOptions::new().acquire_timeout(Duration::from_secs(1)).connect_lazy("postgres://127.0.0.1:1/none").unwrap();
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(Duration::from_secs(1))
+            .connect_lazy("postgres://127.0.0.1:1/none")
+            .unwrap();
         let counts = ViewCounts::default();
         counts.add(1);
         counts.add(1);

@@ -99,11 +99,18 @@ impl RecommendationCache {
     pub(crate) fn invalidate(&self, user_id: i64) {
         let mut w = self.writes.lock().unwrap();
         w.advance(user_id);
-        let _ = self.entries.invalidate_entries_if(move |&(uid, _, _), _| uid == user_id);
+        let _ = self
+            .entries
+            .invalidate_entries_if(move |&(uid, _, _), _| uid == user_id);
     }
 
     /// Caches `rec` when `writes` still matches `user_id` and `rec` is not a cold-start `Empty` result.
-    pub(super) fn keep(&self, key @ (user_id, _, _): (i64, i64, u8), rec: Arc<Recommended>, writes: u64) {
+    pub(super) fn keep(
+        &self,
+        key @ (user_id, _, _): (i64, i64, u8),
+        rec: Arc<Recommended>,
+        writes: u64,
+    ) {
         if rec.status == RecommendationStatus::Empty {
             return;
         }
@@ -115,13 +122,20 @@ impl RecommendationCache {
 
     /// Advances write generation for `user_id`, drops `doc` from warm entries of `user_id` on `snap_version`,
     /// and returns `(key, epoch)` pairs needing background refresh.
-    pub(super) fn exclude_doc(&self, user_id: i64, snap_version: i64, doc: Option<u32>) -> Vec<((i64, i64, u8), u64)> {
+    pub(super) fn exclude_doc(
+        &self,
+        user_id: i64,
+        snap_version: i64,
+        doc: Option<u32>,
+    ) -> Vec<((i64, i64, u8), u64)> {
         let mut w = self.writes.lock().unwrap();
         let epoch = w.advance(user_id);
         let mut targets = Vec::new();
         for ak in ADULT_KEYS {
             let key = (user_id, snap_version, ak);
-            let Some(cur) = self.entries.get(&key) else { continue };
+            let Some(cur) = self.entries.get(&key) else {
+                continue;
+            };
             if cur.status == RecommendationStatus::Empty {
                 continue;
             }
@@ -162,9 +176,13 @@ pub(crate) fn on_favourite_added(s: &Arc<AppState>, user_id: i64, item_id: i64) 
     }
     let state = Arc::clone(s);
     tokio::spawn(async move {
-        let Ok(_permit) = state.search_permits.try_acquire() else { return };
+        let Ok(_permit) = state.search_permits.try_acquire() else {
+            return;
+        };
         for (key @ (uid, ver, adult_key), epoch) in targets {
-            let Some(adult) = Adult::from_key(adult_key) else { continue };
+            let Some(adult) = Adult::from_key(adult_key) else {
+                continue;
+            };
             if state.recommendations.writes(uid) != epoch || state.snap.load().version != ver {
                 return;
             }

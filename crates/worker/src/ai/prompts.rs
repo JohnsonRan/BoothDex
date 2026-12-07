@@ -52,7 +52,10 @@ pub fn tag_id(i: usize) -> String {
 /// checks the 1..=60 bound on every reply.
 pub fn tag_schema(n: usize) -> Value {
     let value = json!({ "type": "string" });
-    let mut properties: serde_json::Map<String, Value> = TAG_LANGUAGES.iter().map(|k| (k.to_string(), value.clone())).collect();
+    let mut properties: serde_json::Map<String, Value> = TAG_LANGUAGES
+        .iter()
+        .map(|k| (k.to_string(), value.clone()))
+        .collect();
     properties.insert("tag".into(), value);
     let tag = json!({
         "type": "object",
@@ -103,15 +106,25 @@ Before replying, check that the JSON is syntactically valid, every required key 
 /// found in the listing (avatars.rs), named so the model keeps their names as written.
 pub fn enrich_prompt(item: &EnrichItem, category_list: &str, avatars: &[&AvatarName]) -> String {
     let bio: String = item.bio.chars().take(2500).collect();
-    let variations: Vec<String> = item.variations.0.iter().map(|v| format!("- {} (¥{})", v.name, v.price_jpy)).collect();
+    let variations: Vec<String> = item
+        .variations
+        .0
+        .iter()
+        .map(|v| format!("- {} (¥{})", v.name, v.price_jpy))
+        .collect();
     let avatars = avatar_names_line(avatars);
     format!(
         "Categories (slug: meaning):\n{category_list}\n\nListing\nTitle: {}\nBooth category: {}\nListed price: ¥{}\nTags: {}\nVariations:\n{}\n{avatars}Description:\n{bio}",
         item.title,
         item.booth_category.as_deref().unwrap_or_default(),
-        item.price_jpy.map_or_else(|| "null".to_owned(), |p| p.to_string()),
+        item.price_jpy
+            .map_or_else(|| "null".to_owned(), |p| p.to_string()),
         item.booth_tags.join(", "),
-        if variations.is_empty() { "(none)".to_owned() } else { variations.join("\n") },
+        if variations.is_empty() {
+            "(none)".to_owned()
+        } else {
+            variations.join("\n")
+        },
     )
 }
 
@@ -137,7 +150,11 @@ pub struct Variation {
 
 impl EnrichItem {
     pub fn match_text(&self) -> String {
-        crate::avatars::match_text(&self.title, &self.booth_tags, self.variations.0.iter().map(|v| v.name.as_str()))
+        crate::avatars::match_text(
+            &self.title,
+            &self.booth_tags,
+            self.variations.0.iter().map(|v| v.name.as_str()),
+        )
     }
 }
 
@@ -173,8 +190,17 @@ pub(crate) fn resolve_category<'a>(s: &str, known: &'a [String]) -> Option<&'a s
 /// Keeps only well-formed values; unknown category slugs are dropped rather than trusted.
 /// Requires the essentials (categories, rating, features, price, en/ja/ko titles); incomplete replies return Err.
 /// A missing zh title or original_language keeps the value from `existing` (the item's current translations).
-pub fn validate_enrichment(v: &Value, known_categories: &[String], existing: &Value) -> Result<Enrichment> {
-    let pick = |key: &str, allowed: &[&str]| v[key].as_str().filter(|s| allowed.contains(s)).map(str::to_owned);
+pub fn validate_enrichment(
+    v: &Value,
+    known_categories: &[String],
+    existing: &Value,
+) -> Result<Enrichment> {
+    let pick = |key: &str, allowed: &[&str]| {
+        v[key]
+            .as_str()
+            .filter(|s| allowed.contains(s))
+            .map(str::to_owned)
+    };
     let categories: Vec<String> = v["categories"]
         .as_array()
         .into_iter()
@@ -198,7 +224,10 @@ pub fn validate_enrichment(v: &Value, known_categories: &[String], existing: &Va
     let content_rating = pick("content_rating", &["SFW", "Suggestive", "NSFW"])
         .ok_or_else(|| anyhow::anyhow!("missing or invalid content_rating in AI reply"))?;
 
-    let features_arr = v.get("features").and_then(Value::as_array).ok_or_else(|| anyhow::anyhow!("missing features array in AI reply"))?;
+    let features_arr = v
+        .get("features")
+        .and_then(Value::as_array)
+        .ok_or_else(|| anyhow::anyhow!("missing features array in AI reply"))?;
     let features: Vec<String> = features_arr
         .iter()
         .filter_map(Value::as_str)
@@ -230,14 +259,20 @@ pub fn validate_enrichment(v: &Value, known_categories: &[String], existing: &Va
     for lang in TAG_LANGUAGES {
         let t = &v["translations"][lang];
         let old = &existing[lang];
-        if lang == "zh" && !t["title"].as_str().is_some_and(|s| !s.is_empty() && s.chars().count() <= 300) {
+        if lang == "zh"
+            && !t["title"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty() && s.chars().count() <= 300)
+        {
             // zh came after en/ja/ko: optional, so a reply without it doesn't fail the rest (an earlier zh is kept)
             if let Some(title) = old["title"].as_str() {
                 translations[lang] = json!({ "title": title });
             }
             continue;
         }
-        let title_str = t["title"].as_str().ok_or_else(|| anyhow::anyhow!("missing translations.{lang}.title string in AI reply"))?;
+        let title_str = t["title"].as_str().ok_or_else(|| {
+            anyhow::anyhow!("missing translations.{lang}.title string in AI reply")
+        })?;
         if title_str.is_empty() || title_str.chars().count() > 300 {
             bail!("translations.{lang}.title must be between 1 and 300 characters");
         }

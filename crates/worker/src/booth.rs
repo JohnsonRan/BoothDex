@@ -30,16 +30,27 @@ impl Booth {
     fn with_http(http: BoothClient) -> Result<Self> {
         Ok(Self {
             http,
-            img: Regex::new(r#"https://booth\.pximg\.net/(?:c/[^/"'\s]+/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i/(\d+)/([^"'\s)?]+)"#)?,
+            img: Regex::new(
+                r#"https://booth\.pximg\.net/(?:c/[^/"'\s]+/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i/(\d+)/([^"'\s)?]+)"#,
+            )?,
             pager: Regex::new(r"[?&]page=(\d+)")?,
         })
     }
 
     /// One newest-first search page as raw HTML, plus the last page number.
     pub async fn listing_html(&self, tag: &str, page: u32) -> Result<(String, u32)> {
-        let url = format!("{}/ja/items?tags%5B%5D={}&sort=new&page={page}", self.http.origin(), urlencode(tag));
+        let url = format!(
+            "{}/ja/items?tags%5B%5D={}&sort=new&page={page}",
+            self.http.origin(),
+            urlencode(tag)
+        );
         let html = self.http.get(&url).await?.unwrap_or_default();
-        let last = self.pager.captures_iter(&html).filter_map(|c| c[1].parse::<u32>().ok()).max().unwrap_or(page);
+        let last = self
+            .pager
+            .captures_iter(&html)
+            .filter_map(|c| c[1].parse::<u32>().ok())
+            .max()
+            .unwrap_or(page);
         Ok((html, last))
     }
 
@@ -58,20 +69,25 @@ impl Booth {
 pub fn parse_cards(html: &str) -> Vec<(i64, Option<i32>)> {
     let document = Html::parse_document(html);
     let selector = Selector::parse("li.item-card").expect("valid item-card selector");
-    document.select(&selector)
+    document
+        .select(&selector)
         .filter_map(|card| {
             let card = card.value();
-            Some((card.attr("data-product-id")?.parse().ok()?, card.attr("data-product-price").and_then(|p| p.parse().ok())))
+            Some((
+                card.attr("data-product-id")?.parse().ok()?,
+                card.attr("data-product-price").and_then(|p| p.parse().ok()),
+            ))
         })
         .collect()
 }
-
 
 /// Item id -> canonical image URLs (size prefix stripped), in page order.
 pub fn parse_listing(html: &str, img: &Regex) -> Vec<(i64, Vec<String>)> {
     let mut out: Vec<(i64, Vec<String>)> = Vec::new();
     for c in img.captures_iter(html) {
-        let Ok(id) = c[2].parse::<i64>() else { continue };
+        let Ok(id) = c[2].parse::<i64>() else {
+            continue;
+        };
         let url = format!("https://booth.pximg.net/{}/i/{}/{}", &c[1], &c[2], &c[3]);
         let pos = out.iter().position(|(i, _)| *i == id).unwrap_or_else(|| {
             out.push((id, Vec::new()));
@@ -93,14 +109,35 @@ mod tests {
     async fn exhausted_retries_do_not_sleep_and_keep_retry_after() {
         crate::install_tls();
         for (status, retry_after, seconds) in [(429, Some("3"), 15), (503, None, 62)] {
-            let (url, requests) = crate::retry_test_server(status.try_into().unwrap(), retry_after).await;
-            let booth = BoothClient::from_reqwest(reqwest::Client::builder().no_proxy().pool_max_idle_per_host(0).build().unwrap(), 6);
+            let (url, requests) =
+                crate::retry_test_server(status.try_into().unwrap(), retry_after).await;
+            let booth = BoothClient::from_reqwest(
+                reqwest::Client::builder()
+                    .no_proxy()
+                    .pool_max_idle_per_host(0)
+                    .build()
+                    .unwrap(),
+                6,
+            );
             let start = tokio::time::Instant::now();
-            assert!(booth.get(&url).await.unwrap_err().to_string().contains("giving up"));
+            assert!(
+                booth
+                    .get(&url)
+                    .await
+                    .unwrap_err()
+                    .to_string()
+                    .contains("giving up")
+            );
             assert_eq!(requests.load(Ordering::Relaxed), 6);
             assert_eq!(booth.counters.requests.load(Ordering::Relaxed), 6);
-            assert_eq!(booth.counters.rate_limited.load(Ordering::Relaxed), if status == 429 { 6 } else { 0 });
-            assert_eq!(booth.counters.errors.load(Ordering::Relaxed), if status == 503 { 6 } else { 0 });
+            assert_eq!(
+                booth.counters.rate_limited.load(Ordering::Relaxed),
+                if status == 429 { 6 } else { 0 }
+            );
+            assert_eq!(
+                booth.counters.errors.load(Ordering::Relaxed),
+                if status == 503 { 6 } else { 0 }
+            );
             assert_eq!(start.elapsed(), Duration::from_secs(seconds));
         }
     }
@@ -116,7 +153,12 @@ mod tests {
         let rows = parse_listing(html, &b.img);
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].1.len(), 2);
-        assert_eq!(rows[1].1, ["https://booth.pximg.net/20f6879b-5d59-4056-9dc4-b98220aaf8c5/i/8823199/ccc_base_resized.png"]);
+        assert_eq!(
+            rows[1].1,
+            [
+                "https://booth.pximg.net/20f6879b-5d59-4056-9dc4-b98220aaf8c5/i/8823199/ccc_base_resized.png"
+            ]
+        );
     }
 
     #[test]
@@ -133,7 +175,14 @@ mod tests {
             <li data-product-id=9070053 class=item-card data-product-price=0>
             <li class="item-card" data-product-price="&#49;200" data-product-id="9070054">
             </ul>"#;
-        assert_eq!(parse_cards(html), [(9070052, Some(1300)), (9070053, Some(0)), (9070054, Some(1200))]);
+        assert_eq!(
+            parse_cards(html),
+            [
+                (9070052, Some(1300)),
+                (9070053, Some(0)),
+                (9070054, Some(1200))
+            ]
+        );
     }
 
     #[test]

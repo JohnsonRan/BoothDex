@@ -149,10 +149,18 @@ pub(super) fn request(query: &Query, over: Over) -> SearchRequest {
 /// A page reads the order, the page and `head`; the facets read `without` instead.
 fn input(query: &Query, over: Over, facets: bool) -> SearchInput {
     let (req, head, wider) = if facets {
-        let wider = query.without_groups().iter().map(|group| scoped(query.without(group).filters(), over)).collect();
+        let wider = query
+            .without_groups()
+            .iter()
+            .map(|group| scoped(query.without(group).filters(), over))
+            .collect();
         (scoped(query.filters(), over), None, wider)
     } else {
-        (request(query, over), query.num("head").filter(|&n: &usize| n > 0), Vec::new())
+        (
+            request(query, over),
+            query.num("head").filter(|&n: &usize| n > 0),
+            Vec::new(),
+        )
     };
     SearchInput {
         req,
@@ -166,39 +174,111 @@ fn input(query: &Query, over: Over, facets: bool) -> SearchInput {
     }
 }
 
-async fn page(s: Arc<AppState>, ip: limit::ClientIp, tier: limit::Tier, headers: HeaderMap, q: RawQuery, over: Over) -> Result<Response, ApiError> {
-    let input = input(&Query::parse(q.0.as_deref().unwrap_or_default()), over, false);
-    s.limits.search.check_records(ip.0, &tier, Some((&s.limits.records, input.records_charged()))).await?;
+async fn page(
+    s: Arc<AppState>,
+    ip: limit::ClientIp,
+    tier: limit::Tier,
+    headers: HeaderMap,
+    q: RawQuery,
+    over: Over,
+) -> Result<Response, ApiError> {
+    let input = input(
+        &Query::parse(q.0.as_deref().unwrap_or_default()),
+        over,
+        false,
+    );
+    s.limits
+        .search
+        .check_records(
+            ip.0,
+            &tier,
+            Some((&s.limits.records, input.records_charged())),
+        )
+        .await?;
     let found = search::run(&s, ip.0, &headers, input).await?;
-    let timing = format!("search;dur={:.1}, total;dur={:.1}", found.timing.search_ms, found.timing.total_ms);
-    Ok(([(header::HeaderName::from_static("server-timing"), timing)], Json(ItemPage::from(found))).into_response())
+    let timing = format!(
+        "search;dur={:.1}, total;dur={:.1}",
+        found.timing.search_ms, found.timing.total_ms
+    );
+    Ok((
+        [(header::HeaderName::from_static("server-timing"), timing)],
+        Json(ItemPage::from(found)),
+    )
+        .into_response())
 }
 
-async fn facets(s: Arc<AppState>, ip: limit::ClientIp, tier: limit::Tier, headers: HeaderMap, q: RawQuery, over: Over) -> Result<Response, ApiError> {
-    let input = input(&Query::parse(q.0.as_deref().unwrap_or_default()), over, true);
+async fn facets(
+    s: Arc<AppState>,
+    ip: limit::ClientIp,
+    tier: limit::Tier,
+    headers: HeaderMap,
+    q: RawQuery,
+    over: Over,
+) -> Result<Response, ApiError> {
+    let input = input(
+        &Query::parse(q.0.as_deref().unwrap_or_default()),
+        over,
+        true,
+    );
     s.limits.search.check(ip.0, &tier).await?;
     let found = search::run(&s, ip.0, &headers, input).await?;
     let counts = found.result.facets;
-    Ok(Json(Facets { booth_categories: counts.booth, categories: counts.smart, features: counts.features, wider_counts: found.wider_counts }).into_response())
+    Ok(Json(Facets {
+        booth_categories: counts.booth,
+        categories: counts.smart,
+        features: counts.features,
+        wider_counts: found.wider_counts,
+    })
+    .into_response())
 }
 
-pub(crate) async fn list(State(s): State<Arc<AppState>>, ip: limit::ClientIp, tier: limit::Tier, headers: HeaderMap, q: RawQuery) -> Result<Response, ApiError> {
+pub(crate) async fn list(
+    State(s): State<Arc<AppState>>,
+    ip: limit::ClientIp,
+    tier: limit::Tier,
+    headers: HeaderMap,
+    q: RawQuery,
+) -> Result<Response, ApiError> {
     page(s, ip, tier, headers, q, Over::Catalogue).await
 }
 
-pub(crate) async fn list_facets(State(s): State<Arc<AppState>>, ip: limit::ClientIp, tier: limit::Tier, headers: HeaderMap, q: RawQuery) -> Result<Response, ApiError> {
+pub(crate) async fn list_facets(
+    State(s): State<Arc<AppState>>,
+    ip: limit::ClientIp,
+    tier: limit::Tier,
+    headers: HeaderMap,
+    q: RawQuery,
+) -> Result<Response, ApiError> {
     facets(s, ip, tier, headers, q, Over::Catalogue).await
 }
 
-pub(crate) async fn favourites(State(s): State<Arc<AppState>>, ip: limit::ClientIp, tier: limit::Tier, headers: HeaderMap, q: RawQuery) -> Result<Response, ApiError> {
+pub(crate) async fn favourites(
+    State(s): State<Arc<AppState>>,
+    ip: limit::ClientIp,
+    tier: limit::Tier,
+    headers: HeaderMap,
+    q: RawQuery,
+) -> Result<Response, ApiError> {
     page(s, ip, tier, headers, q, Over::Favourites).await
 }
 
-pub(crate) async fn favourite_facets(State(s): State<Arc<AppState>>, ip: limit::ClientIp, tier: limit::Tier, headers: HeaderMap, q: RawQuery) -> Result<Response, ApiError> {
+pub(crate) async fn favourite_facets(
+    State(s): State<Arc<AppState>>,
+    ip: limit::ClientIp,
+    tier: limit::Tier,
+    headers: HeaderMap,
+    q: RawQuery,
+) -> Result<Response, ApiError> {
     facets(s, ip, tier, headers, q, Over::Favourites).await
 }
 
-pub(crate) async fn recommendations(State(s): State<Arc<AppState>>, ip: limit::ClientIp, tier: limit::Tier, headers: HeaderMap, q: RawQuery) -> Result<Response, ApiError> {
+pub(crate) async fn recommendations(
+    State(s): State<Arc<AppState>>,
+    ip: limit::ClientIp,
+    tier: limit::Tier,
+    headers: HeaderMap,
+    q: RawQuery,
+) -> Result<Response, ApiError> {
     page(s, ip, tier, headers, q, Over::Recommendations).await
 }
 
@@ -213,7 +293,12 @@ pub(crate) async fn recommendation_facets(
 }
 
 /// `/items/batch`: one id is the item dialog's record and draws from its bucket, any other count from the list's.
-pub(crate) async fn batch(State(s): State<Arc<AppState>>, limit::ClientIp(ip): limit::ClientIp, tier: limit::Tier, RawQuery(q): RawQuery) -> Result<Response, ApiError> {
+pub(crate) async fn batch(
+    State(s): State<Arc<AppState>>,
+    limit::ClientIp(ip): limit::ClientIp,
+    tier: limit::Tier,
+    RawQuery(q): RawQuery,
+) -> Result<Response, ApiError> {
     let ids = Query::parse(q.as_deref().unwrap_or_default()).ids();
     if ids.is_empty() {
         return Err(Refusal::BadRequest.with("`id` is required: at least one item id."));
@@ -222,12 +307,25 @@ pub(crate) async fn batch(State(s): State<Arc<AppState>>, limit::ClientIp(ip): l
     Ok(items::listed(found, ids.len()))
 }
 
-pub(crate) async fn one(State(s): State<Arc<AppState>>, limit::ClientIp(ip): limit::ClientIp, tier: limit::Tier, Path(id): Path<i64>) -> Result<Response, ApiError> {
-    let item = items::records(&s, ip, &tier, &[id]).await?.pop().ok_or(Refusal::UnknownItem)?;
+pub(crate) async fn one(
+    State(s): State<Arc<AppState>>,
+    limit::ClientIp(ip): limit::ClientIp,
+    tier: limit::Tier,
+    Path(id): Path<i64>,
+) -> Result<Response, ApiError> {
+    let item = items::records(&s, ip, &tier, &[id])
+        .await?
+        .pop()
+        .ok_or(Refusal::UnknownItem)?;
     Ok(([(header::CACHE_CONTROL, items::ITEMS_CACHE)], Json(item)).into_response())
 }
 
-pub(crate) async fn feed(State(s): State<Arc<AppState>>, limit::ClientIp(ip): limit::ClientIp, tier: limit::Tier, RawQuery(q): RawQuery) -> Result<Response, ApiError> {
+pub(crate) async fn feed(
+    State(s): State<Arc<AppState>>,
+    limit::ClientIp(ip): limit::ClientIp,
+    tier: limit::Tier,
+    RawQuery(q): RawQuery,
+) -> Result<Response, ApiError> {
     let raw = q.unwrap_or_default();
     rss::respond(&s, ip, &tier, Query::parse(&raw).filters(), &raw).await
 }

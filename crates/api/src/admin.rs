@@ -25,23 +25,38 @@ pub struct SysMetrics(Mutex<Option<(sysinfo::System, sysinfo::Disks)>>);
 
 impl SysMetrics {
     pub fn new() -> Self {
-        Self(Mutex::new(sysinfo::System::new().ok().zip(sysinfo::Disks::new_with_refreshed_list().ok())))
+        Self(Mutex::new(
+            sysinfo::System::new()
+                .ok()
+                .zip(sysinfo::Disks::new_with_refreshed_list().ok()),
+        ))
     }
 
     fn snapshot(&self) -> Value {
         let mut guard = self.0.lock().unwrap();
-        let Some((sys, disks)) = guard.as_mut() else { return Value::Null };
+        let Some((sys, disks)) = guard.as_mut() else {
+            return Value::Null;
+        };
         sys.refresh_memory();
         sys.refresh_cpu_usage();
         let pid = sysinfo::get_current_pid().ok();
         if let Some(pid) = pid {
-            sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&[pid]), true, sysinfo::ProcessRefreshKind::nothing().with_memory().with_cpu());
+            sys.refresh_processes_specifics(
+                sysinfo::ProcessesToUpdate::Some(&[pid]),
+                true,
+                sysinfo::ProcessRefreshKind::nothing()
+                    .with_memory()
+                    .with_cpu(),
+            );
         }
         let proc = pid.and_then(|p| sys.process(p));
         disks.refresh(true);
         let cwd = std::env::current_dir().unwrap_or_default();
         // the disk holding the working directory (longest matching mount point)
-        let disk = disks.iter().filter(|d| cwd.starts_with(d.mount_point())).max_by_key(|d| d.mount_point().as_os_str().len());
+        let disk = disks
+            .iter()
+            .filter(|d| cwd.starts_with(d.mount_point()))
+            .max_by_key(|d| d.mount_point().as_os_str().len());
         json!({
             "cpu_percent": sys.global_cpu_usage(),
             "cpu_count": sys.cpus().len(),
@@ -61,9 +76,18 @@ pub use sync::{admin_names, sync_admins};
 
 /// The admin's username; every read of `routes()` starts here, and every write through `require_admin_fresh`.
 async fn require_admin(s: &AppState, headers: &HeaderMap) -> Result<String, ApiError> {
-    let Some(u) = account::current_user(&s.pool, headers).await? else { return Err(Refusal::SignInRequired.into()) };
-    let row: (bool, String) = sqlx::query_as("select is_admin, username from users where id = $1").bind(u.id).fetch_one(&s.pool).await?;
-    if row.0 { Ok(row.1) } else { Err(Refusal::AdminsOnly.into()) }
+    let Some(u) = account::current_user(&s.pool, headers).await? else {
+        return Err(Refusal::SignInRequired.into());
+    };
+    let row: (bool, String) = sqlx::query_as("select is_admin, username from users where id = $1")
+        .bind(u.id)
+        .fetch_one(&s.pool)
+        .await?;
+    if row.0 {
+        Ok(row.1)
+    } else {
+        Err(Refusal::AdminsOnly.into())
+    }
 }
 
 /// The admin's username when the session stepped up within 10 minutes, by passkey once the admin has one (security
@@ -131,10 +155,18 @@ async fn overview_json(s: &AppState) -> anyhow::Result<Value> {
     )
     .fetch_one(&s.pool)
     .await?;
-    let db_version: i64 = sqlx::query_scalar("select version from catalog_meta").fetch_one(&s.pool).await?;
+    let db_version: i64 = sqlx::query_scalar("select version from catalog_meta")
+        .fetch_one(&s.pool)
+        .await?;
     let snap = s.snap();
     let imgproxy = match &s.imgproxy_url {
-        Some(url) => match s.http.get(format!("{url}/stats")).timeout(Duration::from_secs(1)).send().await {
+        Some(url) => match s
+            .http
+            .get(format!("{url}/stats"))
+            .timeout(Duration::from_secs(1))
+            .send()
+            .await
+        {
             Ok(r) => r.json::<Value>().await.unwrap_or(Value::Null),
             Err(_) => json!({ "reachable": false }),
         },
@@ -154,7 +186,10 @@ async fn overview_json(s: &AppState) -> anyhow::Result<Value> {
     }))
 }
 
-async fn overview(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
+async fn overview(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
     require_admin(&s, &headers).await?;
     Ok(Json(overview_json(&s).await?).into_response())
 }
@@ -162,29 +197,36 @@ async fn overview(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<
 /// Server-sent events: the overview every 2 s (the worker's progress writes are throttled to the same cadence).
 async fn stream(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
     require_admin(&s, &headers).await?;
-    let events = futures_util::stream::unfold((s, headers, true), |(s, headers, first)| async move {
-        if !first {
-            tokio::time::sleep(Duration::from_secs(2)).await;
-            // The session can end or lose admin while the stream is open. A failed check also ends it (never "still
-            // admin"); the client reconnects and is answered by the check at the top.
-            match require_admin(&s, &headers).await {
-                Ok(_) => {}
-                Err(ApiError::Internal(cause)) => {
-                    eprintln!("error: admin stream ended, the session check failed: {cause:#}");
-                    return None;
+    let events =
+        futures_util::stream::unfold((s, headers, true), |(s, headers, first)| async move {
+            if !first {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                // The session can end or lose admin while the stream is open. A failed check also ends it (never "still
+                // admin"); the client reconnects and is answered by the check at the top.
+                match require_admin(&s, &headers).await {
+                    Ok(_) => {}
+                    Err(ApiError::Internal(cause)) => {
+                        eprintln!("error: admin stream ended, the session check failed: {cause:#}");
+                        return None;
+                    }
+                    Err(_) => return None,
                 }
-                Err(_) => return None,
             }
-        }
-        let ev = match overview_json(&s).await {
-            Ok(v) => Event::default().event("overview").data(v.to_string()),
-            Err(e) => Event::default().event("error").data(format!("{e:#}")),
-        };
-        Some((Ok::<_, Infallible>(ev), (s, headers, false)))
-    });
+            let ev = match overview_json(&s).await {
+                Ok(v) => Event::default().event("overview").data(v.to_string()),
+                Err(e) => Event::default().event("error").data(format!("{e:#}")),
+            };
+            Some((Ok::<_, Infallible>(ev), (s, headers, false)))
+        });
     // no-transform stops intermediaries (Next.js dev proxy, CDNs) from gzipping and therefore buffering the stream
     Ok((
-        [(axum::http::header::CACHE_CONTROL, "no-cache, no-transform"), (axum::http::HeaderName::from_static("x-accel-buffering"), "no")],
+        [
+            (axum::http::header::CACHE_CONTROL, "no-cache, no-transform"),
+            (
+                axum::http::HeaderName::from_static("x-accel-buffering"),
+                "no",
+            ),
+        ],
         Sse::new(events).keep_alive(KeepAlive::default()),
     )
         .into_response())
@@ -201,12 +243,22 @@ struct JobsQuery {
     unresolved: bool,
 }
 
-async fn list_jobs(State(s): State<Arc<AppState>>, headers: HeaderMap, Query(q): Query<JobsQuery>) -> Result<Response, ApiError> {
+async fn list_jobs(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(q): Query<JobsQuery>,
+) -> Result<Response, ApiError> {
     require_admin(&s, &headers).await?;
-    let schedules: Value = sqlx::query_scalar("select coalesce(jsonb_agg(to_jsonb(s) order by s.kind), '[]') from job_schedules s").fetch_one(&s.pool).await?;
+    let schedules: Value = sqlx::query_scalar(
+        "select coalesce(jsonb_agg(to_jsonb(s) order by s.kind), '[]') from job_schedules s",
+    )
+    .fetch_one(&s.pool)
+    .await?;
     if q.unresolved {
         let (jobs, total) = trends::unresolved_jobs(&s.pool, trends::DAYS, JOBS_SHOWN).await?;
-        return Ok(Json(json!({ "jobs": jobs, "total": total, "schedules": schedules })).into_response());
+        return Ok(
+            Json(json!({ "jobs": jobs, "total": total, "schedules": schedules })).into_response(),
+        );
     }
     let jobs: Value = sqlx::query_scalar(
         "select coalesce(jsonb_agg(to_jsonb(j) order by j.id desc), '[]') from (select id, kind, status, params, done, total, message, error, created_by, created_at, started_at, finished_at from jobs order by id desc limit $1) j",
@@ -217,9 +269,16 @@ async fn list_jobs(State(s): State<Arc<AppState>>, headers: HeaderMap, Query(q):
     Ok(Json(json!({ "jobs": jobs, "schedules": schedules })).into_response())
 }
 
-async fn get_job(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(id): Path<i64>) -> Result<Response, ApiError> {
+async fn get_job(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Response, ApiError> {
     require_admin(&s, &headers).await?;
-    let job: Option<Value> = sqlx::query_scalar("select to_jsonb(j) from jobs j where id = $1").bind(id).fetch_optional(&s.pool).await?;
+    let job: Option<Value> = sqlx::query_scalar("select to_jsonb(j) from jobs j where id = $1")
+        .bind(id)
+        .fetch_optional(&s.pool)
+        .await?;
     match job {
         Some(j) => Ok(Json(j).into_response()),
         None => Err(Refusal::NoSuchJob.into()),
@@ -235,11 +294,21 @@ struct NewJob {
 
 /// Options are only the kind's listed keys with scalar values (`jobs::check_params`), so no NUL and nothing large
 /// reaches the database.
-async fn create_job(State(s): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<NewJob>) -> Result<Response, ApiError> {
+async fn create_job(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(b): Json<NewJob>,
+) -> Result<Response, ApiError> {
     let who = require_admin_fresh(&s, &headers).await?;
-    let Some(kind) = boothdex_core::jobs::JobKind::parse(&b.kind) else { return Err(Refusal::BadJob.into()) };
+    let Some(kind) = boothdex_core::jobs::JobKind::parse(&b.kind) else {
+        return Err(Refusal::BadJob.into());
+    };
     boothdex_core::jobs::check_params(kind, &b.params).map_err(|m| Refusal::BadJob.with(m))?;
-    let params = if b.params.is_null() { json!({}) } else { b.params };
+    let params = if b.params.is_null() {
+        json!({})
+    } else {
+        b.params
+    };
     let id: Option<i64> = sqlx::query_scalar("insert into jobs (kind, params, created_by) values ($1, $2, $3) on conflict do nothing returning id")
         .bind(&b.kind)
         .bind(&params)
@@ -252,7 +321,11 @@ async fn create_job(State(s): State<Arc<AppState>>, headers: HeaderMap, Json(b):
     }
 }
 
-async fn cancel_job(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(id): Path<i64>) -> Result<Response, ApiError> {
+async fn cancel_job(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Response, ApiError> {
     require_admin_fresh(&s, &headers).await?;
     // queued jobs are dropped at once; running ones stop at their next progress check
     let status: Option<String> = sqlx::query_scalar(
@@ -276,10 +349,19 @@ struct ScheduleUpdate {
     params: Option<Value>,
 }
 
-async fn update_schedule(State(s): State<Arc<AppState>>, headers: HeaderMap, Path(kind): Path<String>, Json(b): Json<ScheduleUpdate>) -> Result<Response, ApiError> {
+async fn update_schedule(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(kind): Path<String>,
+    Json(b): Json<ScheduleUpdate>,
+) -> Result<Response, ApiError> {
     require_admin_fresh(&s, &headers).await?;
-    let Some(job) = boothdex_core::jobs::JobKind::parse(&kind) else { return Err(Refusal::NoSuchSchedule.into()) };
-    if b.interval_minutes.is_some_and(|m| !(5..=10080).contains(&m)) {
+    let Some(job) = boothdex_core::jobs::JobKind::parse(&kind) else {
+        return Err(Refusal::NoSuchSchedule.into());
+    };
+    if b.interval_minutes
+        .is_some_and(|m| !(5..=10080).contains(&m))
+    {
         return Err(Refusal::BadSchedule.into());
     }
     // a missing or null `params` keeps the stored ones
@@ -325,7 +407,15 @@ struct AiSettings {
 
 fn key_hint(k: &str) -> String {
     let n = k.chars().count();
-    if n <= 8 { "••••".into() } else { format!("{}…{}", k.chars().take(3).collect::<String>(), k.chars().skip(n - 4).collect::<String>()) }
+    if n <= 8 {
+        "••••".into()
+    } else {
+        format!(
+            "{}…{}",
+            k.chars().take(3).collect::<String>(),
+            k.chars().skip(n - 4).collect::<String>()
+        )
+    }
 }
 
 use boothdex_core::settings::{self, AiConfig};
@@ -341,7 +431,10 @@ fn public_ai(c: &AiConfig) -> Value {
     })
 }
 
-async fn get_settings(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
+async fn get_settings(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
     require_admin(&s, &headers).await?;
     Ok(Json(json!({
         "ai": public_ai(&settings::ai(&s.pool).await?),
@@ -356,17 +449,28 @@ struct Registration {
     open: bool,
 }
 
-async fn put_registration(State(s): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<Registration>) -> Result<Response, ApiError> {
+async fn put_registration(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(b): Json<Registration>,
+) -> Result<Response, ApiError> {
     let who = require_admin_fresh(&s, &headers).await?;
     sqlx::query("insert into app_settings (key, value) values ('registration', $1) on conflict (key) do update set value = excluded.value, updated_at = now()")
         .bind(json!({ "open": b.open }))
         .execute(&s.pool)
         .await?;
-    println!("admin {who} {} registration", if b.open { "opened" } else { "closed" });
+    println!(
+        "admin {who} {} registration",
+        if b.open { "opened" } else { "closed" }
+    );
     Ok(Json(json!({ "open": b.open })).into_response())
 }
 
-async fn put_ai(State(s): State<Arc<AppState>>, headers: HeaderMap, Json(b): Json<AiSettings>) -> Result<Response, ApiError> {
+async fn put_ai(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(b): Json<AiSettings>,
+) -> Result<Response, ApiError> {
     require_admin_fresh(&s, &headers).await?;
     let config = save_ai(&s, b, |k| std::env::var(k).ok()).await?;
     Ok(Json(public_ai(&config)).into_response())
@@ -387,11 +491,30 @@ fn key_follows_url(before: &AiConfig, after: &AiConfig, key_entered: bool) -> Re
 }
 
 /// `env` is injected for testability, as in `settings::resolve`.
-async fn save_ai(s: &AppState, b: AiSettings, env: impl Fn(&str) -> Option<String>) -> Result<AiConfig, ApiError> {
-    let url_ok = b.base_url.as_deref().is_none_or(|u| boothdex_core::provider::base_url(u.trim()).is_some());
-    let effort = b.reasoning_effort.as_deref().map(settings::reasoning_effort);
-    let storable = [&b.base_url, &b.model, &b.embed_model, &b.api_key].iter().all(|f| f.as_deref().is_none_or(crate::error::storable));
-    if !url_ok || !storable || [&b.model, &b.embed_model].iter().any(|m| m.as_deref().is_some_and(|m| m.len() > 100)) || b.api_key.as_deref().is_some_and(|k| k.len() > 500) || effort == Some(None) {
+async fn save_ai(
+    s: &AppState,
+    b: AiSettings,
+    env: impl Fn(&str) -> Option<String>,
+) -> Result<AiConfig, ApiError> {
+    let url_ok = b
+        .base_url
+        .as_deref()
+        .is_none_or(|u| boothdex_core::provider::base_url(u.trim()).is_some());
+    let effort = b
+        .reasoning_effort
+        .as_deref()
+        .map(settings::reasoning_effort);
+    let storable = [&b.base_url, &b.model, &b.embed_model, &b.api_key]
+        .iter()
+        .all(|f| f.as_deref().is_none_or(crate::error::storable));
+    if !url_ok
+        || !storable
+        || [&b.model, &b.embed_model]
+            .iter()
+            .any(|m| m.as_deref().is_some_and(|m| m.len() > 100))
+        || b.api_key.as_deref().is_some_and(|k| k.len() > 500)
+        || effort == Some(None)
+    {
         return Err(Refusal::BadAiSettings.into());
     }
     let _guard = s.ai_save.lock().await;
@@ -482,15 +605,32 @@ async fn test_ai(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<R
     let (Some(_), Some(key)) = (c.base_url.as_deref(), c.api_key.as_deref()) else {
         return Err(Refusal::AiNotConfigured.into());
     };
-    let dest = s.provider.destination(&c).map_err(|e| Refusal::ProviderFailed.with(format!("{e}")))?;
-    let res = dest.get(&["models"]).bearer_auth(key).timeout(Duration::from_secs(10)).send().await;
+    let dest = s
+        .provider
+        .destination(&c)
+        .map_err(|e| Refusal::ProviderFailed.with(format!("{e}")))?;
+    let res = dest
+        .get(&["models"])
+        .bearer_auth(key)
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await;
     match res {
         Ok(r) if r.status().is_success() => {
             let body: Value = r.json().await.unwrap_or(Value::Null);
-            let models: Vec<&str> = body["data"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str()).take(50).collect();
+            let models: Vec<&str> = body["data"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|m| m["id"].as_str())
+                .take(50)
+                .collect();
             let model = c.model.as_deref().unwrap_or_default();
             let embed_error = match c.embed_model.as_deref() {
-                Some(m) => boothdex_core::embed::embed(&dest, key, m, &["test".into()], 1).await.err().map(|e| format!("{e:#}")),
+                Some(m) => boothdex_core::embed::embed(&dest, key, m, &["test".into()], 1)
+                    .await
+                    .err()
+                    .map(|e| format!("{e:#}")),
                 None => None,
             };
             Ok(Json(json!({ "ok": true, "models": models, "model_found": model.is_empty() || models.is_empty() || models.contains(&model), "embed_error": embed_error }))
@@ -505,8 +645,14 @@ pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/admin/users", get(users::list))
         .route("/api/admin/users/{id}", get(users::get).patch(users::patch))
-        .route("/api/admin/users/{id}/sessions/{session}", axum::routing::delete(users::remove_session))
-        .route("/api/admin/users/reset-password", post(reset::reset_password))
+        .route(
+            "/api/admin/users/{id}/sessions/{session}",
+            axum::routing::delete(users::remove_session),
+        )
+        .route(
+            "/api/admin/users/reset-password",
+            post(reset::reset_password),
+        )
         .route("/api/admin/settings", get(get_settings))
         .route("/api/admin/settings/registration", put(put_registration))
         .route("/api/admin/settings/ai", put(put_ai))
@@ -514,7 +660,10 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/admin/settings/turnstile", put(turnstile::put))
         .route("/api/admin/settings/turnstile/test", post(turnstile::test))
         .route("/api/admin/guestbook", get(guestbook::list))
-        .route("/api/admin/guestbook/{id}", axum::routing::patch(guestbook::patch).delete(guestbook::delete))
+        .route(
+            "/api/admin/guestbook/{id}",
+            axum::routing::patch(guestbook::patch).delete(guestbook::delete),
+        )
         .route("/api/admin/enrichment", get(enrichment::list))
         .route("/api/admin/enrichment/retry", post(enrichment::retry_all))
         .route("/api/admin/enrichment/{id}/retry", post(enrichment::retry))
@@ -534,10 +683,10 @@ mod tests {
     #[sqlx::test(migrations = "../core/migrations")]
     #[ignore = "requires PostgreSQL with pgvector"]
     async fn a_nul_in_admin_input_is_refused_not_failed(pool: sqlx::PgPool) {
+        use axum::Json;
         use axum::extract::{Path, Query, State};
         use axum::http::{HeaderMap, StatusCode, header};
         use axum::response::{IntoResponse, Response};
-        use axum::Json;
         use serde_json::json;
 
         use crate::{ApiError, account};
@@ -557,64 +706,162 @@ mod tests {
         h.insert(header::COOKIE, "session=tok-boss".parse().unwrap());
         let status = |r: Result<Response, ApiError>| r.into_response().status();
 
-        let found = super::users::list(State(state.clone()), h.clone(), Query(serde_json::from_value(json!({ "q": "bo\0" })).unwrap())).await.ok().unwrap();
-        let body: serde_json::Value = serde_json::from_slice(&axum::body::to_bytes(found.into_body(), 1 << 20).await.unwrap()).unwrap();
+        let found = super::users::list(
+            State(state.clone()),
+            h.clone(),
+            Query(serde_json::from_value(json!({ "q": "bo\0" })).unwrap()),
+        )
+        .await
+        .ok()
+        .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(
+            &axum::body::to_bytes(found.into_body(), 1 << 20)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
         assert_eq!(body, json!({ "total": 0, "users": [] }));
-        let job = super::NewJob { kind: "embed".into(), params: json!({ "note": "a\0" }) };
-        assert_eq!(status(super::create_job(State(state.clone()), h.clone(), Json(job)).await), StatusCode::BAD_REQUEST);
-        let schedule = |kind: &str, params: serde_json::Value| {
-            let update = super::ScheduleUpdate { enabled: None, interval_minutes: None, params: Some(params) };
-            super::update_schedule(State(state.clone()), h.clone(), Path(kind.into()), Json(update))
+        let job = super::NewJob {
+            kind: "embed".into(),
+            params: json!({ "note": "a\0" }),
         };
-        assert_eq!(status(schedule("refresh\0", json!({})).await), StatusCode::NOT_FOUND);
-        assert_eq!(status(schedule("refresh", json!({ "a\0": 1 })).await), StatusCode::BAD_REQUEST);
-        let reset = super::reset::reset_password(State(state.clone()), h.clone(), Json(super::reset::ResetPassword { username: "bo\0ss".into() }));
+        assert_eq!(
+            status(super::create_job(State(state.clone()), h.clone(), Json(job)).await),
+            StatusCode::BAD_REQUEST
+        );
+        let schedule = |kind: &str, params: serde_json::Value| {
+            let update = super::ScheduleUpdate {
+                enabled: None,
+                interval_minutes: None,
+                params: Some(params),
+            };
+            super::update_schedule(
+                State(state.clone()),
+                h.clone(),
+                Path(kind.into()),
+                Json(update),
+            )
+        };
+        assert_eq!(
+            status(schedule("refresh\0", json!({})).await),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            status(schedule("refresh", json!({ "a\0": 1 })).await),
+            StatusCode::BAD_REQUEST
+        );
+        let reset = super::reset::reset_password(
+            State(state.clone()),
+            h.clone(),
+            Json(super::reset::ResetPassword {
+                username: "bo\0ss".into(),
+            }),
+        );
         assert_eq!(status(reset.await), StatusCode::NOT_FOUND);
         let ai = serde_json::from_value(json!({ "api_key": "sk-secret\0" })).unwrap();
-        assert_eq!(status(super::put_ai(State(state.clone()), h.clone(), Json(ai)).await), StatusCode::BAD_REQUEST);
-        assert_eq!(sqlx::query_scalar::<_, i64>("select count(*) from jobs").fetch_one(&pool).await.unwrap(), 0);
+        assert_eq!(
+            status(super::put_ai(State(state.clone()), h.clone(), Json(ai)).await),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("select count(*) from jobs")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            0
+        );
     }
 
     #[sqlx::test(migrations = "../core/migrations")]
     #[ignore = "requires PostgreSQL with pgvector"]
     async fn a_new_localize_prompt_queues_the_taxonomy_names_again(pool: sqlx::PgPool) {
-        let configured = boothdex_core::settings::resolve(&serde_json::json!({ "base_url": "http://127.0.0.1:9", "model": "m", "api_key": "k" }), |_| None);
+        let configured = boothdex_core::settings::resolve(
+            &serde_json::json!({ "base_url": "http://127.0.0.1:9", "model": "m", "api_key": "k" }),
+            |_| None,
+        );
         let queued = || async {
-            let jobs: Vec<serde_json::Value> = sqlx::query_scalar("select params from jobs where kind = 'localize'").fetch_all(&pool).await.unwrap();
-            sqlx::query("delete from jobs").execute(&pool).await.unwrap();
+            let jobs: Vec<serde_json::Value> =
+                sqlx::query_scalar("select params from jobs where kind = 'localize'")
+                    .fetch_all(&pool)
+                    .await
+                    .unwrap();
+            sqlx::query("delete from jobs")
+                .execute(&pool)
+                .await
+                .unwrap();
             jobs
         };
-        let record = |version: i64| sqlx::query("insert into app_settings (key, value) values ('localize_state', $1) on conflict (key) do update set value = excluded.value")
+        let record = |version: i64| {
+            sqlx::query("insert into app_settings (key, value) values ('localize_state', $1) on conflict (key) do update set value = excluded.value")
             .bind(serde_json::json!({ "prompt_version": version }))
-            .execute(&pool);
+            .execute(&pool)
+        };
         // without a provider nothing is queued
-        super::queue_localize_if_needed(&pool, &boothdex_core::settings::resolve(&serde_json::json!({}), |_| None)).await.unwrap();
+        super::queue_localize_if_needed(
+            &pool,
+            &boothdex_core::settings::resolve(&serde_json::json!({}), |_| None),
+        )
+        .await
+        .unwrap();
         assert!(queued().await.is_empty());
         sqlx::raw_sql("update smart_categories set name_zh = 'x', group_zh = 'x'; update smart_tags set display_zh = 'x';").execute(&pool).await.unwrap();
         // every name has a translation, but none recorded with this prompt, or one with an older prompt: all again
-        super::queue_localize_if_needed(&pool, &configured).await.unwrap();
+        super::queue_localize_if_needed(&pool, &configured)
+            .await
+            .unwrap();
         assert_eq!(queued().await, [serde_json::json!({ "force": true })]);
-        record(boothdex_core::LOCALIZE_PROMPT_VERSION - 1).await.unwrap();
-        super::queue_localize_if_needed(&pool, &configured).await.unwrap();
+        record(boothdex_core::LOCALIZE_PROMPT_VERSION - 1)
+            .await
+            .unwrap();
+        super::queue_localize_if_needed(&pool, &configured)
+            .await
+            .unwrap();
         assert_eq!(queued().await, [serde_json::json!({ "force": true })]);
         // an already-queued daily localize job without force is upgraded in place when the prompt is stale
         sqlx::query("insert into jobs (kind, params, created_by) values ('localize', '{\"max_tags\": 100}', 'schedule')").execute(&pool).await.unwrap();
-        super::queue_localize_if_needed(&pool, &configured).await.unwrap();
-        assert_eq!(queued().await, [serde_json::json!({ "max_tags": 100, "force": true })]);
+        super::queue_localize_if_needed(&pool, &configured)
+            .await
+            .unwrap();
+        assert_eq!(
+            queued().await,
+            [serde_json::json!({ "max_tags": 100, "force": true })]
+        );
         // with this prompt recorded: only missing names are filled, and nothing when none is missing
-        record(boothdex_core::LOCALIZE_PROMPT_VERSION).await.unwrap();
-        super::queue_localize_if_needed(&pool, &configured).await.unwrap();
+        record(boothdex_core::LOCALIZE_PROMPT_VERSION)
+            .await
+            .unwrap();
+        super::queue_localize_if_needed(&pool, &configured)
+            .await
+            .unwrap();
         assert!(queued().await.is_empty());
-        sqlx::query("update smart_tags set display_zh = null where id = (select min(id) from smart_tags)").execute(&pool).await.unwrap();
-        super::queue_localize_if_needed(&pool, &configured).await.unwrap();
+        sqlx::query(
+            "update smart_tags set display_zh = null where id = (select min(id) from smart_tags)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        super::queue_localize_if_needed(&pool, &configured)
+            .await
+            .unwrap();
         assert_eq!(queued().await, [serde_json::json!({})]);
     }
 
     #[sqlx::test(migrations = "../core/migrations")]
     #[ignore = "requires PostgreSQL with pgvector"]
-    async fn overview_counts_items_once_and_only_listed_items_missing_images_or_waiting_for_ai(pool: sqlx::PgPool) {
+    async fn overview_counts_items_once_and_only_listed_items_missing_images_or_waiting_for_ai(
+        pool: sqlx::PgPool,
+    ) {
         let empty = super::data_json(&pool).await.unwrap();
-        for key in ["items", "listed", "delisted", "needs_enrichment", "enrich_given_up", "published_24h", "refreshed_24h", "missing_images"] {
+        for key in [
+            "items",
+            "listed",
+            "delisted",
+            "needs_enrichment",
+            "enrich_given_up",
+            "published_24h",
+            "refreshed_24h",
+            "missing_images",
+        ] {
             assert_eq!(empty[key], 0, "empty {key}");
         }
         assert!(empty["stalest_scrape"].is_null());
@@ -629,15 +876,33 @@ mod tests {
         ).execute(&pool).await.unwrap();
         let data = super::data_json(&pool).await.unwrap();
         for (key, count) in [
-            ("items", 5), ("listed", 3), ("delisted", 2), ("needs_enrichment", 1), ("enrich_given_up", 1),
-            ("published_24h", 1), ("refreshed_24h", 4), ("missing_images", 1),
-            ("users", 0), ("favourites", 0), ("saved_searches", 0),
+            ("items", 5),
+            ("listed", 3),
+            ("delisted", 2),
+            ("needs_enrichment", 1),
+            ("enrich_given_up", 1),
+            ("published_24h", 1),
+            ("refreshed_24h", 4),
+            ("missing_images", 1),
+            ("users", 0),
+            ("favourites", 0),
+            ("saved_searches", 0),
         ] {
             assert_eq!(data[key], count, "{key}");
         }
-        let stalest: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("select min(scraped_at) from items where status = 'ok'")
-            .fetch_one(&pool).await.unwrap();
-        assert_eq!(data["stalest_scrape"].as_str().unwrap().parse::<chrono::DateTime<chrono::Utc>>().unwrap(), stalest);
+        let stalest: chrono::DateTime<chrono::Utc> =
+            sqlx::query_scalar("select min(scraped_at) from items where status = 'ok'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            data["stalest_scrape"]
+                .as_str()
+                .unwrap()
+                .parse::<chrono::DateTime<chrono::Utc>>()
+                .unwrap(),
+            stalest
+        );
     }
 
     /// An open stream stops once its session is signed out or its account stops being an admin.
@@ -646,8 +911,14 @@ mod tests {
     async fn the_stream_ends_when_its_session_stops_being_an_admin(pool: sqlx::PgPool) {
         use crate::account;
 
-        for revoke in ["delete from sessions where user_id = $1", "update users set is_admin = false where id = $1"] {
-            sqlx::query("delete from users").execute(&pool).await.unwrap();
+        for revoke in [
+            "delete from sessions where user_id = $1",
+            "update users set is_admin = false where id = $1",
+        ] {
+            sqlx::query("delete from users")
+                .execute(&pool)
+                .await
+                .unwrap();
             let boss: i64 = sqlx::query_scalar("insert into users (username, email, display_name, password_hash, is_admin) values ('boss', 'boss@example.test', 'Boss', 'x', true) returning id")
                 .fetch_one(&pool)
                 .await
@@ -663,10 +934,22 @@ mod tests {
             let url = format!("http://{}/api/admin/stream", listener.local_addr().unwrap());
             let server = tokio::spawn(async move { axum::serve(listener, app).await });
 
-            let mut response = reqwest::Client::new().get(url).header("cookie", "session=tok-boss").send().await.unwrap();
+            let mut response = reqwest::Client::new()
+                .get(url)
+                .header("cookie", "session=tok-boss")
+                .send()
+                .await
+                .unwrap();
             assert_eq!(response.status().as_u16(), 200);
-            let first = response.chunk().await.unwrap().expect("the first event is immediate");
-            assert!(String::from_utf8_lossy(&first).contains("event: overview"), "{first:?}");
+            let first = response
+                .chunk()
+                .await
+                .unwrap()
+                .expect("the first event is immediate");
+            assert!(
+                String::from_utf8_lossy(&first).contains("event: overview"),
+                "{first:?}"
+            );
 
             sqlx::query(revoke).bind(boss).execute(&pool).await.unwrap();
             let rest = tokio::time::timeout(std::time::Duration::from_secs(6), async {
@@ -692,8 +975,15 @@ mod tests {
         async fn refusal(r: Result<Response, ApiError>) -> (u16, String, String) {
             let r = r.into_response();
             let status = r.status().as_u16();
-            let body: Value = serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap();
-            (status, body["code"].as_str().unwrap().to_owned(), body["error"].as_str().unwrap().to_owned())
+            let body: Value = serde_json::from_slice(
+                &axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap(),
+            )
+            .unwrap();
+            (
+                status,
+                body["code"].as_str().unwrap().to_owned(),
+                body["error"].as_str().unwrap().to_owned(),
+            )
         }
 
         let boss: i64 = sqlx::query_scalar("insert into users (username, email, display_name, password_hash, is_admin) values ('boss', 'boss@example.test', 'Boss', 'x', true) returning id")
@@ -708,26 +998,97 @@ mod tests {
             .unwrap();
         let state = account::test_state(pool);
         let mut headers = HeaderMap::new();
-        headers.insert(axum::http::header::COOKIE, "session=tok-boss".parse().unwrap());
-        let job = |kind: &str| create_job(State(state.clone()), headers.clone(), Json(NewJob { kind: kind.into(), params: Value::Null }));
+        headers.insert(
+            axum::http::header::COOKIE,
+            "session=tok-boss".parse().unwrap(),
+        );
+        let job = |kind: &str| {
+            create_job(
+                State(state.clone()),
+                headers.clone(),
+                Json(NewJob {
+                    kind: kind.into(),
+                    params: Value::Null,
+                }),
+            )
+        };
         let schedule = |kind: &str, interval_minutes: Option<i32>| {
-            update_schedule(State(state.clone()), headers.clone(), Path(kind.into()), Json(ScheduleUpdate { enabled: None, interval_minutes, params: None }))
+            update_schedule(
+                State(state.clone()),
+                headers.clone(),
+                Path(kind.into()),
+                Json(ScheduleUpdate {
+                    enabled: None,
+                    interval_minutes,
+                    params: None,
+                }),
+            )
         };
 
         // without a session, in the JSON shape of every refusal
-        let visitor = overview(State(state.clone()), HeaderMap::new()).await.into_response();
+        let visitor = overview(State(state.clone()), HeaderMap::new())
+            .await
+            .into_response();
         assert_eq!(visitor.status().as_u16(), 401);
-        let body: Value = serde_json::from_slice(&axum::body::to_bytes(visitor.into_body(), 1 << 20).await.unwrap()).unwrap();
-        assert_eq!(body, json!({ "ok": false, "code": "sign_in_required", "error": "Sign in required" }));
+        let body: Value = serde_json::from_slice(
+            &axum::body::to_bytes(visitor.into_body(), 1 << 20)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            body,
+            json!({ "ok": false, "code": "sign_in_required", "error": "Sign in required" })
+        );
 
-        assert_eq!(refusal(get_job(State(state.clone()), headers.clone(), Path(0)).await).await, (404, "no_such_job".into(), "No such job".into()));
-        assert_eq!(refusal(job("x").await).await, (400, "bad_job".into(), "Unknown kind or invalid params".into()));
+        assert_eq!(
+            refusal(get_job(State(state.clone()), headers.clone(), Path(0)).await).await,
+            (404, "no_such_job".into(), "No such job".into())
+        );
+        assert_eq!(
+            refusal(job("x").await).await,
+            (
+                400,
+                "bad_job".into(),
+                "Unknown kind or invalid params".into()
+            )
+        );
         assert!(job("refresh").await.is_ok());
-        assert_eq!(refusal(job("refresh").await).await, (409, "job_already_active".into(), "A job of this kind is already queued or running".into()));
-        assert_eq!(refusal(cancel_job(State(state.clone()), headers.clone(), Path(0)).await).await, (409, "job_not_active".into(), "Job is not queued or running".into()));
-        assert_eq!(refusal(schedule("nope", None).await).await, (404, "no_such_schedule".into(), "No such schedule".into()));
-        assert_eq!(refusal(schedule("refresh", Some(1)).await).await, (400, "bad_schedule".into(), "Interval must be 5–10080 minutes; params must be an object".into()));
-        let ai = AiSettings { base_url: Some("ftp://example.test".into()), model: None, api_key: None, reasoning_effort: None, embed_model: None };
+        assert_eq!(
+            refusal(job("refresh").await).await,
+            (
+                409,
+                "job_already_active".into(),
+                "A job of this kind is already queued or running".into()
+            )
+        );
+        assert_eq!(
+            refusal(cancel_job(State(state.clone()), headers.clone(), Path(0)).await).await,
+            (
+                409,
+                "job_not_active".into(),
+                "Job is not queued or running".into()
+            )
+        );
+        assert_eq!(
+            refusal(schedule("nope", None).await).await,
+            (404, "no_such_schedule".into(), "No such schedule".into())
+        );
+        assert_eq!(
+            refusal(schedule("refresh", Some(1)).await).await,
+            (
+                400,
+                "bad_schedule".into(),
+                "Interval must be 5–10080 minutes; params must be an object".into()
+            )
+        );
+        let ai = AiSettings {
+            base_url: Some("ftp://example.test".into()),
+            model: None,
+            api_key: None,
+            reasoning_effort: None,
+            embed_model: None,
+        };
         assert_eq!(
             refusal(put_ai(State(state.clone()), headers.clone(), Json(ai)).await).await,
             (400, "bad_ai_settings".into(), "Base URL must be http(s):// on a public address, without ?, # or credentials; model ≤ 100 chars; key ≤ 500 chars; reasoning effort: none, minimal, low, medium, high or xhigh".into())

@@ -38,10 +38,19 @@ pub(super) async fn accounts(pool: &PgPool, names: &[&str]) {
 pub(super) async fn start(pool: &PgPool, list: Option<&str>) -> (Arc<AppState>, Vec<String>) {
     let names = super::sync::parse_admin_names(list);
     let mut out = Vec::new();
-    super::sync_admins(pool, names.as_deref(), &mut out).await.unwrap();
+    super::sync_admins(pool, names.as_deref(), &mut out)
+        .await
+        .unwrap();
     crate::install_tls();
     let state = Arc::new(crate::build_state(pool.clone(), names, None).await.unwrap());
-    (state, String::from_utf8(out).unwrap().lines().map(str::to_owned).collect())
+    (
+        state,
+        String::from_utf8(out)
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect(),
+    )
 }
 
 pub(super) fn cookie(token: &str) -> HeaderMap {
@@ -55,15 +64,33 @@ pub(super) async fn reset(state: &Arc<AppState>, caller: &str, target: &str) -> 
     reset_as(state, cookie(&format!("tok-{caller}")), target).await
 }
 
-pub(super) async fn reset_as(state: &Arc<AppState>, caller: HeaderMap, target: &str) -> (u16, Value) {
-    answer(reset_password(State(state.clone()), caller, Json(ResetPassword { username: target.into() })).await).await
+pub(super) async fn reset_as(
+    state: &Arc<AppState>,
+    caller: HeaderMap,
+    target: &str,
+) -> (u16, Value) {
+    answer(
+        reset_password(
+            State(state.clone()),
+            caller,
+            Json(ResetPassword {
+                username: target.into(),
+            }),
+        )
+        .await,
+    )
+    .await
 }
 
 /// The status and the JSON body (Null when there is none) of an answer.
 pub(super) async fn answer(r: impl IntoResponse) -> (u16, Value) {
     let r = r.into_response();
     let status = r.status().as_u16();
-    (status, serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap()).unwrap_or(Value::Null))
+    (
+        status,
+        serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap())
+            .unwrap_or(Value::Null),
+    )
 }
 
 /// The stored hash and the number of sessions of an account.
@@ -76,12 +103,17 @@ pub(super) async fn credentials(pool: &PgPool, name: &str) -> (String, i64) {
 }
 
 pub(super) async fn admins(pool: &PgPool) -> Vec<String> {
-    sqlx::query_scalar("select username from users where is_admin order by username").fetch_all(pool).await.unwrap()
+    sqlx::query_scalar("select username from users where is_admin order by username")
+        .fetch_all(pool)
+        .await
+        .unwrap()
 }
 
 pub(super) fn refused(code: &str) -> (u16, Value) {
     let error = match code {
-        "admin_cannot_be_reset" => "Only the first admin in ADMIN_USERNAMES can reset another admin's password.",
+        "admin_cannot_be_reset" => {
+            "Only the first admin in ADMIN_USERNAMES can reset another admin's password."
+        }
         "own_password_in_settings" => "Change your own password in Settings.",
         "reauth_required" => "Confirm it's you first.",
         _ => unreachable!("{code}"),
@@ -98,19 +130,29 @@ async fn only_the_primary_admin_resets_another_admins_password(pool: PgPool) {
 
     // any admin resets a member
     let (status, body) = reset(&state, "deputy", "ann").await;
-    assert_eq!((status, &body["username"], &body["sessions_revoked"]), (200, &json!("ann"), &json!(1)));
+    assert_eq!(
+        (status, &body["username"], &body["sessions_revoked"]),
+        (200, &json!("ann"), &json!(1))
+    );
     assert_eq!(credentials(&pool, "ann").await.1, 0);
 
     // another admin's password only by the primary admin; a refusal writes nothing
     for target in ["boss", "aide"] {
         let before = credentials(&pool, target).await;
-        assert_eq!(reset(&state, "deputy", target).await, refused("admin_cannot_be_reset"), "{target}");
+        assert_eq!(
+            reset(&state, "deputy", target).await,
+            refused("admin_cannot_be_reset"),
+            "{target}"
+        );
         assert_eq!(credentials(&pool, target).await, before, "{target}");
     }
     while !state.throttle.fail("deputy") {}
     let before = credentials(&pool, "deputy").await;
     let (status, body) = reset(&state, "boss", "Deputy").await;
-    assert_eq!((status, &body["username"], &body["sessions_revoked"]), (200, &json!("deputy"), &json!(1)));
+    assert_eq!(
+        (status, &body["username"], &body["sessions_revoked"]),
+        (200, &json!("deputy"), &json!(1))
+    );
     let after = credentials(&pool, "deputy").await;
     assert!(after.0 != before.0 && after.1 == 0, "{after:?}");
     assert!(!state.throttle.blocked("deputy"));
@@ -118,7 +160,11 @@ async fn only_the_primary_admin_resets_another_admins_password(pool: PgPool) {
     // nobody resets their own password here, the primary admin included
     for who in ["boss", "aide"] {
         let before = credentials(&pool, who).await;
-        assert_eq!(reset(&state, who, &who.to_uppercase()).await, refused("own_password_in_settings"), "{who}");
+        assert_eq!(
+            reset(&state, who, &who.to_uppercase()).await,
+            refused("own_password_in_settings"),
+            "{who}"
+        );
         assert_eq!(credentials(&pool, who).await, before, "{who}");
     }
     assert_eq!(reset(&state, "boss", "nobody").await.0, 404);
@@ -134,7 +180,10 @@ async fn without_a_primary_admin_no_admin_password_is_reset(pool: PgPool) {
     let (state, lines) = start(&pool, None).await;
     assert!(lines.is_empty(), "{lines:?}");
     assert_eq!(admins(&pool).await, ["boss", "deputy"]);
-    assert_eq!(reset(&state, "boss", "deputy").await, refused("admin_cannot_be_reset"));
+    assert_eq!(
+        reset(&state, "boss", "deputy").await,
+        refused("admin_cannot_be_reset")
+    );
     assert_eq!(reset(&state, "deputy", "ann").await.0, 200);
 
     // a first name without an account: no primary admin, and the next name does not stand in
@@ -142,7 +191,10 @@ async fn without_a_primary_admin_no_admin_password_is_reset(pool: PgPool) {
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert_eq!(admins(&pool).await, ["boss", "deputy"]);
     let before = credentials(&pool, "deputy").await;
-    assert_eq!(reset(&state, "boss", "deputy").await, refused("admin_cannot_be_reset"));
+    assert_eq!(
+        reset(&state, "boss", "deputy").await,
+        refused("admin_cannot_be_reset")
+    );
     assert_eq!(credentials(&pool, "deputy").await, before);
 }
 
@@ -156,8 +208,14 @@ async fn a_promotion_during_a_reset_is_read_before_the_reset_writes(pool: PgPool
     let before = credentials(&pool, "ann").await;
 
     let mut promotion = pool.begin().await.unwrap();
-    let promoter: i32 = sqlx::query_scalar("select pg_backend_pid()").fetch_one(&mut *promotion).await.unwrap();
-    sqlx::query("update users set is_admin = true where username = 'ann'").execute(&mut *promotion).await.unwrap();
+    let promoter: i32 = sqlx::query_scalar("select pg_backend_pid()")
+        .fetch_one(&mut *promotion)
+        .await
+        .unwrap();
+    sqlx::query("update users set is_admin = true where username = 'ann'")
+        .execute(&mut *promotion)
+        .await
+        .unwrap();
     let pending = tokio::spawn({
         let state = state.clone();
         async move { reset(&state, "deputy", "ann").await }
@@ -181,8 +239,17 @@ async fn a_promotion_during_a_reset_is_read_before_the_reset_writes(pool: PgPool
     })
     .await
     .expect("the reset neither waits for the promotion's lock nor ends");
-    let Some(waiting) = waiting else { panic!("the reset ended before the promotion committed: {:?}", pending.await) };
-    assert!(waiting.starts_with("select id, username, is_admin from users") && waiting.ends_with("for update"), "{waiting}");
+    let Some(waiting) = waiting else {
+        panic!(
+            "the reset ended before the promotion committed: {:?}",
+            pending.await
+        )
+    };
+    assert!(
+        waiting.starts_with("select id, username, is_admin from users")
+            && waiting.ends_with("for update"),
+        "{waiting}"
+    );
     assert!(!pending.is_finished());
     promotion.commit().await.unwrap();
 

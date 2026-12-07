@@ -59,9 +59,20 @@ pub(crate) fn ml_dsa_sig_len(alg: i64) -> Option<usize> {
 }
 
 /// The labels of `map` with their values, if they are exactly `labels` in that order.
-fn exact<'m, 'a>(map: &'m [(Value<'a>, Value<'a>)], labels: &[i64]) -> Result<Vec<&'m Value<'a>>, CoseError> {
-    let fits = map.len() == labels.len() && map.iter().zip(labels).all(|((k, _), l)| *k == Value::Int(i128::from(*l)));
-    if fits { Ok(map.iter().map(|(_, v)| v).collect()) } else { Err(CoseError::Malformed) }
+fn exact<'m, 'a>(
+    map: &'m [(Value<'a>, Value<'a>)],
+    labels: &[i64],
+) -> Result<Vec<&'m Value<'a>>, CoseError> {
+    let fits = map.len() == labels.len()
+        && map
+            .iter()
+            .zip(labels)
+            .all(|((k, _), l)| *k == Value::Int(i128::from(*l)));
+    if fits {
+        Ok(map.iter().map(|(_, v)| v).collect())
+    } else {
+        Err(CoseError::Malformed)
+    }
 }
 
 fn bytes<'a>(v: &Value<'a>) -> Result<&'a [u8], CoseError> {
@@ -75,7 +86,9 @@ fn bytes<'a>(v: &Value<'a>) -> Result<&'a [u8], CoseError> {
 /// `Unsupported` whatever else is wrong with it.
 pub(crate) fn parse(input: &[u8]) -> Result<PublicKey, CoseError> {
     let value = cbor::decode_all(input).map_err(|_| CoseError::Malformed)?;
-    let Value::Map(map) = &value else { return Err(CoseError::Malformed) };
+    let Value::Map(map) = &value else {
+        return Err(CoseError::Malformed);
+    };
     let alg = match value.get(&Value::Int(3)) {
         Some(Value::Int(alg)) => i64::try_from(*alg).map_err(|_| CoseError::Unsupported)?,
         _ => return Err(CoseError::Malformed),
@@ -83,7 +96,13 @@ pub(crate) fn parse(input: &[u8]) -> Result<PublicKey, CoseError> {
     if !ALLOWED_COSE_ALGS.contains(&alg) {
         return Err(CoseError::Unsupported);
     }
-    let int = |v: &Value<'_>, want: i64| if *v == Value::Int(i128::from(want)) { Ok(()) } else { Err(CoseError::Malformed) };
+    let int = |v: &Value<'_>, want: i64| {
+        if *v == Value::Int(i128::from(want)) {
+            Ok(())
+        } else {
+            Err(CoseError::Malformed)
+        }
+    };
     match alg {
         ES384 => {
             let v = exact(map, &[1, 3, -1, -2, -3])?;
@@ -101,14 +120,19 @@ pub(crate) fn parse(input: &[u8]) -> Result<PublicKey, CoseError> {
             let v = exact(map, &[1, 3, -1, -2])?;
             int(v[0], KTY_RSA)?;
             let (n, e) = (bytes(v[2])?, bytes(v[3])?);
-            let bits = n.first().map_or(0, |top| n.len() * 8 - top.leading_zeros() as usize);
+            let bits = n
+                .first()
+                .map_or(0, |top| n.len() * 8 - top.leading_zeros() as usize);
             let odd = |b: &[u8]| b.last().is_some_and(|low| low & 1 == 1);
             let exponent = e.iter().fold(0u64, |acc, b| acc << 8 | u64::from(*b));
             let e_ok = (1..=4).contains(&e.len()) && e[0] != 0 && odd(e) && exponent >= 3;
             if n.first() == Some(&0) || !RSA_BITS.contains(&bits) || !odd(n) || !e_ok {
                 return Err(CoseError::Malformed);
             }
-            Ok(PublicKey::Rs256 { n: n.to_vec(), e: e.to_vec() })
+            Ok(PublicKey::Rs256 {
+                n: n.to_vec(),
+                e: e.to_vec(),
+            })
         }
         _ => {
             let v = exact(map, &[1, 3, -1])?;
@@ -117,7 +141,10 @@ pub(crate) fn parse(input: &[u8]) -> Result<PublicKey, CoseError> {
             if Some(key.len()) != ml_dsa_key_len(alg) {
                 return Err(CoseError::Malformed);
             }
-            Ok(PublicKey::MlDsa { alg, key: key.to_vec() })
+            Ok(PublicKey::MlDsa {
+                alg,
+                key: key.to_vec(),
+            })
         }
     }
 }
@@ -184,9 +211,17 @@ impl PublicKey {
                     return None;
                 }
                 let exponent = e.iter().fold(0u64, |acc, b| acc << 8 | u64::from(*b));
-                let key = rsa::PublicKey::new_with_size_limits(BoxedUint::from_be_slice_vartime(n), BoxedUint::from(exponent), RSA_BITS).ok()?;
+                let key = rsa::PublicKey::new_with_size_limits(
+                    BoxedUint::from_be_slice_vartime(n),
+                    BoxedUint::from(exponent),
+                    RSA_BITS,
+                )
+                .ok()?;
                 let sig = rsa::pkcs1v15::Signature::try_from(sig).ok()?;
-                Some(Prepared::Rs256(Box::new(rsa::pkcs1v15::VerifyingKey::new(key)), sig))
+                Some(Prepared::Rs256(
+                    Box::new(rsa::pkcs1v15::VerifyingKey::new(key)),
+                    sig,
+                ))
             }
         }
     }
@@ -194,11 +229,23 @@ impl PublicKey {
 
 /// A decoded key and signature whose check runs the whole arithmetic of its algorithm.
 pub(crate) enum Prepared {
-    MlDsa87(Box<ml_dsa::VerifyingKey<ml_dsa::MlDsa87>>, Box<ml_dsa::Signature<ml_dsa::MlDsa87>>),
-    MlDsa65(Box<ml_dsa::VerifyingKey<ml_dsa::MlDsa65>>, Box<ml_dsa::Signature<ml_dsa::MlDsa65>>),
-    MlDsa44(Box<ml_dsa::VerifyingKey<ml_dsa::MlDsa44>>, Box<ml_dsa::Signature<ml_dsa::MlDsa44>>),
+    MlDsa87(
+        Box<ml_dsa::VerifyingKey<ml_dsa::MlDsa87>>,
+        Box<ml_dsa::Signature<ml_dsa::MlDsa87>>,
+    ),
+    MlDsa65(
+        Box<ml_dsa::VerifyingKey<ml_dsa::MlDsa65>>,
+        Box<ml_dsa::Signature<ml_dsa::MlDsa65>>,
+    ),
+    MlDsa44(
+        Box<ml_dsa::VerifyingKey<ml_dsa::MlDsa44>>,
+        Box<ml_dsa::Signature<ml_dsa::MlDsa44>>,
+    ),
     Es384(p384::ecdsa::VerifyingKey, p384::ecdsa::Signature),
-    Rs256(Box<rsa::pkcs1v15::VerifyingKey<Sha256>>, rsa::pkcs1v15::Signature),
+    Rs256(
+        Box<rsa::pkcs1v15::VerifyingKey<Sha256>>,
+        rsa::pkcs1v15::Signature,
+    ),
 }
 
 #[cfg(test)]

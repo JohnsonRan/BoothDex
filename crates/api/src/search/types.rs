@@ -20,10 +20,36 @@ pub(crate) enum RecognizedKind {
 
 /// `models` and `typos`: as `split_names` returns them; `category`: the smart category `meaning` names as a whole,
 /// all its words.
-pub(super) fn recognized(models: &[(String, Vec<&str>)], typos: &[&str], category: Option<&String>, meaning: &str) -> Vec<Recognized> {
-    let entry = |kind, slug: &String, words: Vec<&str>, typo| Recognized { kind, slug: slug.clone(), words: words.into_iter().map(str::to_owned).collect(), typo };
-    let models = models.iter().map(|(slug, words)| entry(RecognizedKind::Model, slug, words.clone(), words.iter().all(|w| typos.contains(w))));
-    models.chain(category.map(|c| entry(RecognizedKind::Category, c, meaning.split_whitespace().collect(), false))).collect()
+pub(super) fn recognized(
+    models: &[(String, Vec<&str>)],
+    typos: &[&str],
+    category: Option<&String>,
+    meaning: &str,
+) -> Vec<Recognized> {
+    let entry = |kind, slug: &String, words: Vec<&str>, typo| Recognized {
+        kind,
+        slug: slug.clone(),
+        words: words.into_iter().map(str::to_owned).collect(),
+        typo,
+    };
+    let models = models.iter().map(|(slug, words)| {
+        entry(
+            RecognizedKind::Model,
+            slug,
+            words.clone(),
+            words.iter().all(|w| typos.contains(w)),
+        )
+    });
+    models
+        .chain(category.map(|c| {
+            entry(
+                RecognizedKind::Category,
+                c,
+                meaning.split_whitespace().collect(),
+                false,
+            )
+        }))
+        .collect()
 }
 
 /// Whether meaning-based matches were used for this search.
@@ -71,8 +97,13 @@ impl Trace {
     /// Records the time since `start` or the previous step.
     pub(super) fn step(&mut self, name: &'static str) {
         let now = Instant::now();
-        let ms = self.last.map_or(0.0, |t| now.duration_since(t).as_secs_f64() * 1e3);
-        self.steps.push(TraceStep { step: name, ms: (ms * 10.0).round() / 10.0 });
+        let ms = self
+            .last
+            .map_or(0.0, |t| now.duration_since(t).as_secs_f64() * 1e3);
+        self.steps.push(TraceStep {
+            step: name,
+            ms: (ms * 10.0).round() / 10.0,
+        });
         self.last = Some(now);
     }
 }
@@ -83,14 +114,32 @@ mod recognized_tests {
 
     #[test]
     fn models_then_the_category_with_their_words() {
-        let named = vec![("mao".to_owned(), vec!["Mao"]), ("shinano".to_owned(), vec!["shinnano"])];
-        let entry = |kind, slug: &str, words: &[&str], typo| Recognized { kind, slug: slug.into(), words: words.iter().map(|w| w.to_string()).collect(), typo };
+        let named = vec![
+            ("mao".to_owned(), vec!["Mao"]),
+            ("shinano".to_owned(), vec!["shinnano"]),
+        ];
+        let entry = |kind, slug: &str, words: &[&str], typo| Recognized {
+            kind,
+            slug: slug.into(),
+            words: words.iter().map(|w| w.to_string()).collect(),
+            typo,
+        };
         assert_eq!(
-            recognized(&named, &["shinnano"], Some(&"hair--short".to_owned()), "short hair"),
+            recognized(
+                &named,
+                &["shinnano"],
+                Some(&"hair--short".to_owned()),
+                "short hair"
+            ),
             [
                 entry(RecognizedKind::Model, "mao", &["Mao"], false),
                 entry(RecognizedKind::Model, "shinano", &["shinnano"], true),
-                entry(RecognizedKind::Category, "hair--short", &["short", "hair"], false),
+                entry(
+                    RecognizedKind::Category,
+                    "hair--short",
+                    &["short", "hair"],
+                    false
+                ),
             ]
         );
         assert_eq!(recognized(&[], &[], None, "dress"), vec![]);

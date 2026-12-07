@@ -64,16 +64,29 @@ pub(crate) fn check(json: &RegistrationJson) -> Result<Checked, Refused> {
     ensure(json.kind == "public-key" && json.raw_id.as_ref().is_none_or(|raw| *raw == json.id))?;
     let id = credential_id(&json.id).ok_or(Refused::Malformed)?;
     let transports = json.response.transports.clone().unwrap_or_default();
-    let unique = transports.iter().enumerate().all(|(i, t)| !transports[..i].contains(t));
-    ensure(transports.len() <= TRANSPORTS.len() && unique && transports.iter().all(|t| TRANSPORTS.contains(&t.as_str())))?;
+    let unique = transports
+        .iter()
+        .enumerate()
+        .all(|(i, t)| !transports[..i].contains(t));
+    ensure(
+        transports.len() <= TRANSPORTS.len()
+            && unique
+            && transports.iter().all(|t| TRANSPORTS.contains(&t.as_str())),
+    )?;
 
-    let attestation = b64url(&json.response.attestation_object).filter(|a| a.len() <= MAX_ATTESTATION).ok_or(Refused::Malformed)?;
+    let attestation = b64url(&json.response.attestation_object)
+        .filter(|a| a.len() <= MAX_ATTESTATION)
+        .ok_or(Refused::Malformed)?;
     let object = cbor::decode_all(&attestation).map_err(|_| Refused::Malformed)?;
-    let Value::Map(fields) = &object else { return Err(Refused::Malformed) };
+    let Value::Map(fields) = &object else {
+        return Err(Refused::Malformed);
+    };
     ensure(fields.len() == 3)?;
     ensure(object.get(&Value::Text("fmt")) == Some(&Value::Text("none")))?;
     ensure(object.get(&Value::Text("attStmt")) == Some(&Value::Map(Vec::new())))?;
-    let Some(Value::Bytes(auth_data)) = object.get(&Value::Text("authData")) else { return Err(Refused::Malformed) };
+    let Some(Value::Bytes(auth_data)) = object.get(&Value::Text("authData")) else {
+        return Err(Refused::Malformed);
+    };
 
     // rpIdHash 32, flags 1, signCount 4, AAGUID 16, credentialIdLength 2, credentialId, credentialPublicKey, extensions
     ensure(auth_data.len() >= 55 && auth_data[32] & AT != 0)?;
@@ -86,7 +99,11 @@ pub(crate) fn check(json: &RegistrationJson) -> Result<Checked, Refused> {
         CoseError::Malformed => Refused::Malformed,
     })?;
     let after = &rest[id_len + key_len..];
-    ensure(if auth_data[32] & ED != 0 { matches!(cbor::decode_all(after), Ok(Value::Map(_))) } else { after.is_empty() })?;
+    ensure(if auth_data[32] & ED != 0 {
+        matches!(cbor::decode_all(after), Ok(Value::Map(_)))
+    } else {
+        after.is_empty()
+    })?;
 
     let response = passkey_auth::RegistrationResponse {
         id: json.id.clone(),
@@ -94,7 +111,12 @@ pub(crate) fn check(json: &RegistrationJson) -> Result<Checked, Refused> {
         attestation_object: json.response.attestation_object.clone(),
         client_data_json: json.response.client_data_json.clone(),
     };
-    Ok(Checked { key, credential_id: id, transports, response })
+    Ok(Checked {
+        key,
+        credential_id: id,
+        transports,
+        response,
+    })
 }
 
 #[cfg(test)]
@@ -117,9 +139,16 @@ mod tests {
     #[test]
     fn every_allowed_algorithm_passes_with_its_canonical_key() {
         for mut a in crate::account::passkey::soft::every_allowed(ORIGIN) {
-            let c = checked(a.register(&options())).unwrap_or_else(|e| panic!("{}: {e:?}", a.key.alg()));
+            let c = checked(a.register(&options()))
+                .unwrap_or_else(|e| panic!("{}: {e:?}", a.key.alg()));
             assert_eq!(c.key.canonical(), a.key.cose());
-            assert_eq!((c.credential_id, c.transports), (a.credential_id.clone(), vec!["internal".to_owned(), "hybrid".to_owned()]));
+            assert_eq!(
+                (c.credential_id, c.transports),
+                (
+                    a.credential_id.clone(),
+                    vec!["internal".to_owned(), "hybrid".to_owned()]
+                )
+            );
         }
     }
 
@@ -127,7 +156,10 @@ mod tests {
     fn a_256_bit_curve_is_unsupported_before_anything_is_verified() {
         for key in [Key::es256(), Key::ed25519()] {
             let mut a = Authenticator::new(key, ORIGIN);
-            assert_eq!(checked(a.register(&options())).err(), Some(Refused::Unsupported));
+            assert_eq!(
+                checked(a.register(&options())).err(),
+                Some(Refused::Unsupported)
+            );
         }
     }
 
@@ -141,10 +173,18 @@ mod tests {
             ("packed", &[0xa0]),
             ("fido-u2f", &[0xa0]),
             ("none", &[0xa1, 0x63, b's', b'i', b'g', 0x41, 0x00]),
-            ("packed", &[0xa2, 0x63, b'a', b'l', b'g', 0x26, 0x63, b's', b'i', b'g', 0x41, 0x00]),
+            (
+                "packed",
+                &[
+                    0xa2, 0x63, b'a', b'l', b'g', 0x26, 0x63, b's', b'i', b'g', 0x41, 0x00,
+                ],
+            ),
         ];
         for (fmt, statement) in statements {
-            let json = a.registration_json(&client_data, &Authenticator::attestation(fmt, statement, &auth_data));
+            let json = a.registration_json(
+                &client_data,
+                &Authenticator::attestation(fmt, statement, &auth_data),
+            );
             assert_eq!(checked(json).err(), Some(Refused::Malformed), "{fmt}");
         }
         assert!(checked(a.register(&options())).is_ok());
@@ -166,9 +206,32 @@ mod tests {
         assert_eq!(checked(json).err(), Some(Refused::Malformed));
         assert_eq!(with("/rawId", "AQ".into()), Some(Refused::Malformed));
         assert_eq!(with("/type", "password".into()), Some(Refused::Malformed));
-        assert_eq!(with("/response/transports", serde_json::json!(["usb", "usb"])), Some(Refused::Malformed));
-        assert_eq!(with("/response/transports", serde_json::json!(["carrier-pigeon"])), Some(Refused::Malformed));
-        assert_eq!(with("/response/transports", serde_json::json!(["usb", "nfc", "ble", "smart-card", "hybrid", "internal", "usb"])), Some(Refused::Malformed));
+        assert_eq!(
+            with("/response/transports", serde_json::json!(["usb", "usb"])),
+            Some(Refused::Malformed)
+        );
+        assert_eq!(
+            with(
+                "/response/transports",
+                serde_json::json!(["carrier-pigeon"])
+            ),
+            Some(Refused::Malformed)
+        );
+        assert_eq!(
+            with(
+                "/response/transports",
+                serde_json::json!([
+                    "usb",
+                    "nfc",
+                    "ble",
+                    "smart-card",
+                    "hybrid",
+                    "internal",
+                    "usb"
+                ])
+            ),
+            Some(Refused::Malformed)
+        );
 
         // the key: a label too many, labels out of canonical order, bytes after the key
         let cose = a.key.cose();
@@ -179,9 +242,16 @@ mod tests {
         reordered.extend(&cose[3..5]); // -1: 2 (crv) first
         reordered.extend(&cose[1..3]);
         reordered.extend(&cose[5..]);
-        for (what, key, tail) in [("extra label", extra, vec![]), ("order", reordered, vec![]), ("trailing", cose.clone(), vec![0x00])] {
+        for (what, key, tail) in [
+            ("extra label", extra, vec![]),
+            ("order", reordered, vec![]),
+            ("trailing", cose.clone(), vec![0x00]),
+        ] {
             let auth_data = [a.auth_data(UP | UV | AT_FLAG, Some(&key)), tail].concat();
-            let json = a.registration_json(&a.client_data("webauthn.create", "AAAA"), &Authenticator::attestation("none", &[0xa0], &auth_data));
+            let json = a.registration_json(
+                &a.client_data("webauthn.create", "AAAA"),
+                &Authenticator::attestation("none", &[0xa0], &auth_data),
+            );
             assert_eq!(checked(json).err(), Some(Refused::Malformed), "{what}");
         }
         assert!(checked(good).is_ok());

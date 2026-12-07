@@ -62,18 +62,30 @@ fn proof_required(site_key: &str) -> Response {
 
 /// The settings in effect before and after `change` is merged into the stored row (the same top-level merge as the save's
 /// SQL), as `resolve` reads them with `env`: a key the environment sets wins over the stored one either way.
-fn before_after(stored: &Value, change: &Value, env: impl Fn(&str) -> Option<String>) -> (TurnstileConfig, TurnstileConfig) {
+fn before_after(
+    stored: &Value,
+    change: &Value,
+    env: impl Fn(&str) -> Option<String>,
+) -> (TurnstileConfig, TurnstileConfig) {
     let mut merged = stored.clone();
     if let (Some(row), Some(change)) = (merged.as_object_mut(), change.as_object()) {
         row.extend(change.clone());
     }
-    (turnstile::resolve(stored, &env), turnstile::resolve(&merged, &env))
+    (
+        turnstile::resolve(stored, &env),
+        turnstile::resolve(&merged, &env),
+    )
 }
 
 /// The key pair a save puts in front of sign-in that was not there before, which needs proof; turning the switch off,
 /// or a save that leaves sign-in unchecked or its pair as it was, needs none.
-fn unproved<'a>(before: &TurnstileConfig, after: &'a TurnstileConfig) -> Option<(&'a str, &'a str)> {
-    after.auth_keys().filter(|keys| Some(*keys) != before.auth_keys())
+fn unproved<'a>(
+    before: &TurnstileConfig,
+    after: &'a TurnstileConfig,
+) -> Option<(&'a str, &'a str)> {
+    after
+        .auth_keys()
+        .filter(|keys| Some(*keys) != before.auth_keys())
 }
 
 fn valid_key(k: &str) -> bool {
@@ -100,8 +112,14 @@ async fn save(
     env: impl Fn(&str) -> Option<String>,
 ) -> Result<Response, ApiError> {
     let site_key = b.site_key.map(|k| k.trim().to_owned());
-    let secret = b.secret.map(|k| k.trim().to_owned()).filter(|k| !k.is_empty());
-    if [&site_key, &secret].iter().any(|k| k.as_deref().is_some_and(|k| !valid_key(k))) {
+    let secret = b
+        .secret
+        .map(|k| k.trim().to_owned())
+        .filter(|k| !k.is_empty());
+    if [&site_key, &secret]
+        .iter()
+        .any(|k| k.as_deref().is_some_and(|k| !valid_key(k)))
+    {
         return Err(Refusal::BadTurnstileSettings.into());
     }
     let env_locked = |var: &str| env(var).is_some_and(|v| !v.trim().is_empty());
@@ -151,12 +169,20 @@ async fn save(
 
 /// Checks the secret with a token no widget made: siteverify answers `invalid-input-secret` for a wrong secret and
 /// only `invalid-input-response` for a right one. The admin sees Cloudflare's codes, to troubleshoot.
-pub(super) async fn test(State(s): State<Arc<AppState>>, headers: HeaderMap) -> Result<Response, ApiError> {
+pub(super) async fn test(
+    State(s): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
     require_admin_fresh(&s, &headers).await?;
     let config = turnstile::config(&s.pool).await?;
-    let Some((_, secret)) = config.keys() else { return Err(Refusal::VerificationUnavailable.into()) };
+    let Some((_, secret)) = config.keys() else {
+        return Err(Refusal::VerificationUnavailable.into());
+    };
     match turnstile::siteverify(&s, secret, "boothdex-console-test", None, "").await {
-        Ok((_, codes)) => Ok(Json(json!({ "ok": !codes.iter().any(|c| c == "invalid-input-secret"), "codes": codes })).into_response()),
+        Ok((_, codes)) => Ok(Json(
+            json!({ "ok": !codes.iter().any(|c| c == "invalid-input-secret"), "codes": codes }),
+        )
+        .into_response()),
         Err(e) => Err(Refusal::ProviderFailed.with(format!("Could not reach Turnstile: {e:#}"))),
     }
 }

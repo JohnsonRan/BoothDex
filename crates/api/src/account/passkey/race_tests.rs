@@ -18,13 +18,25 @@ fn es384() -> Authenticator {
 }
 
 async fn session_id(pool: &PgPool, token: &str) -> i64 {
-    sqlx::query_scalar("select id from sessions where token_hash = $1").bind(crate::account::token_hash(token)).fetch_one(pool).await.unwrap()
+    sqlx::query_scalar("select id from sessions where token_hash = $1")
+        .bind(crate::account::token_hash(token))
+        .fetch_one(pool)
+        .await
+        .unwrap()
 }
 
 /// Runs `request` while a sign-out of the session `token` holds its row, and commits the sign-out 300 ms later.
-async fn while_signing_out(pool: &PgPool, token: &str, request: impl Future<Output = Answer>) -> Answer {
+async fn while_signing_out(
+    pool: &PgPool,
+    token: &str,
+    request: impl Future<Output = Answer>,
+) -> Answer {
     let mut tx = pool.begin().await.unwrap();
-    sqlx::query("delete from sessions where token_hash = $1").bind(crate::account::token_hash(token)).execute(&mut *tx).await.unwrap();
+    sqlx::query("delete from sessions where token_hash = $1")
+        .bind(crate::account::token_hash(token))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let commit = async {
         tokio::time::sleep(Duration::from_millis(300)).await;
         tx.commit().await.unwrap();
@@ -33,7 +45,13 @@ async fn while_signing_out(pool: &PgPool, token: &str, request: impl Future<Outp
 }
 
 /// An account with a passkey `a`, and a session that stepped up with it.
-async fn enrolled(site: &Site, pool: &PgPool, name: &str, admin: bool, a: &mut Authenticator) -> String {
+async fn enrolled(
+    site: &Site,
+    pool: &PgPool,
+    name: &str,
+    admin: bool,
+    a: &mut Authenticator,
+) -> String {
     let (_, session) = account(pool, name, admin, true).await;
     assert_eq!(site.enrol(&session, a, None).await.status, 201);
     site.reauth(&session, a).await.session()
@@ -48,12 +66,21 @@ async fn two_step_ups_of_one_session_leave_one(pool: PgPool) {
     let first = site.post("/me/reauth/options", &session, None).await;
     let second = site.post("/me/reauth/options", &session, None).await;
     let finish = |o: &Answer, credential| json!({ "challenge_id": o.body["challenge_id"], "credential": credential });
-    let (x, y) = (finish(&first, a.assert(&first.body["options"])), finish(&second, a.assert(&second.body["options"])));
-    let (x, y) = tokio::join!(site.post("/me/reauth", &session, Some(x)), site.post("/me/reauth", &session, Some(y)));
+    let (x, y) = (
+        finish(&first, a.assert(&first.body["options"])),
+        finish(&second, a.assert(&second.body["options"])),
+    );
+    let (x, y) = tokio::join!(
+        site.post("/me/reauth", &session, Some(x)),
+        site.post("/me/reauth", &session, Some(y))
+    );
     let mut statuses = [x.status, y.status];
     statuses.sort();
     assert_eq!(statuses, [200, 401]);
-    let sessions: i64 = sqlx::query_scalar("select count(*) from sessions").fetch_one(&pool).await.unwrap();
+    let sessions: i64 = sqlx::query_scalar("select count(*) from sessions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
     assert_eq!(sessions, 1);
 }
 
@@ -72,11 +99,33 @@ async fn a_sign_out_by_the_original_id_reaches_a_rotated_session(pool: PgPool) {
         let rotated = site.reauth(&token, &mut a).await.session();
         assert_eq!(session_id(&pool, &rotated).await, id);
         let answer = match revoke {
-            "settings" => site.send(Method::DELETE, &format!("/me/sessions/{id}"), &format!("session={other}"), None).await,
-            _ => site.send(Method::DELETE, &format!("/api/admin/users/{ann}/sessions/{id}"), &format!("session={boss}"), None).await,
+            "settings" => {
+                site.send(
+                    Method::DELETE,
+                    &format!("/me/sessions/{id}"),
+                    &format!("session={other}"),
+                    None,
+                )
+                .await
+            }
+            _ => {
+                site.send(
+                    Method::DELETE,
+                    &format!("/api/admin/users/{ann}/sessions/{id}"),
+                    &format!("session={boss}"),
+                    None,
+                )
+                .await
+            }
         };
         assert!(answer.status < 300, "{revoke}: {answer:?}");
-        assert_eq!(site.send(Method::GET, "/me", &format!("session={rotated}"), None).await.status, 401, "{revoke}");
+        assert_eq!(
+            site.send(Method::GET, "/me", &format!("session={rotated}"), None)
+                .await
+                .status,
+            401,
+            "{revoke}"
+        );
     }
 }
 
@@ -104,22 +153,40 @@ async fn a_sign_out_holding_the_session_wins_over_what_depends_on_it(pool: PgPoo
     let site = Site::new(pool.clone()).await;
     let mut a = es384();
     let session = enrolled(&site, &pool, "boss", true, &mut a).await;
-    let user: i64 = sqlx::query_scalar("select id from users where username = 'boss'").fetch_one(&pool).await.unwrap();
-    let passkeys = || sqlx::query_scalar::<_, i64>("select count(*) from user_passkeys").fetch_one(&pool);
+    let user: i64 = sqlx::query_scalar("select id from users where username = 'boss'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let passkeys =
+        || sqlx::query_scalar::<_, i64>("select count(*) from user_passkeys").fetch_one(&pool);
 
     // a step-up
     let options = site.post("/me/reauth/options", &session, None).await;
     let body = json!({ "challenge_id": options.body["challenge_id"], "credential": a.assert(&options.body["options"]) });
-    let answer = while_signing_out(&pool, &session, site.post("/me/reauth", &session, Some(body))).await;
+    let answer = while_signing_out(
+        &pool,
+        &session,
+        site.post("/me/reauth", &session, Some(body)),
+    )
+    .await;
     assert_eq!(answer.code(), (401, "sign_in_required"));
 
     // an enrolment
     let (_, session) = account_session(&pool, user).await;
     let session = site.reauth(&session, &mut a).await.session();
-    let options = site.post("/me/passkeys/options", &session, Some(json!({}))).await;
+    let options = site
+        .post("/me/passkeys/options", &session, Some(json!({})))
+        .await;
     let mut b = es384();
-    let enrol = site.finish_enrol(&session, &options.body["challenge_id"], b.register(&options.body["options"]));
-    assert_eq!(while_signing_out(&pool, &session, enrol).await.code(), (401, "sign_in_required"));
+    let enrol = site.finish_enrol(
+        &session,
+        &options.body["challenge_id"],
+        b.register(&options.body["options"]),
+    );
+    assert_eq!(
+        while_signing_out(&pool, &session, enrol).await.code(),
+        (401, "sign_in_required")
+    );
     assert_eq!(passkeys().await.unwrap(), 1);
 
     // an admin's removal of a passkey
@@ -128,7 +195,10 @@ async fn a_sign_out_holding_the_session_wins_over_what_depends_on_it(pool: PgPoo
     let path = format!("/me/passkeys/{}", to_b64url(&a.credential_id));
     let cookie = format!("session={session}");
     let remove = site.send(Method::DELETE, &path, &cookie, None);
-    assert_eq!(while_signing_out(&pool, &session, remove).await.code(), (401, "sign_in_required"));
+    assert_eq!(
+        while_signing_out(&pool, &session, remove).await.code(),
+        (401, "sign_in_required")
+    );
     assert_eq!(passkeys().await.unwrap(), 1);
 
     // the other way round: what finished first stays, and the sign-out still signs out
@@ -136,7 +206,11 @@ async fn a_sign_out_holding_the_session_wins_over_what_depends_on_it(pool: PgPoo
     let session = site.reauth(&session, &mut a).await.session();
     assert_eq!(site.enrol(&session, &mut b, None).await.status, 201);
     let id = session_id(&pool, &session).await;
-    sqlx::query("delete from sessions where id = $1").bind(id).execute(&pool).await.unwrap();
+    sqlx::query("delete from sessions where id = $1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
     assert_eq!(passkeys().await.unwrap(), 2);
 }
 
@@ -151,30 +225,60 @@ async fn signed_out_and_signed_in_ceremonies_do_not_share_capacity(pool: PgPool)
     // every sign-in verification busy: a sign-in waits a second and gets 429, a step-up goes through
     let held = c.anon_verify.acquire_many(16).await.unwrap();
     let (ceremony, context) = site.login_options().await;
-    let refused = site.finish_login(&context, &ceremony["challenge_id"], a.assert(&ceremony["options"])).await;
+    let refused = site
+        .finish_login(
+            &context,
+            &ceremony["challenge_id"],
+            a.assert(&ceremony["options"]),
+        )
+        .await;
     assert_eq!(refused.code(), (429, "rate_limited"));
     let session = site.reauth(&session, &mut a).await.session();
     drop(held);
     // and the other way round
     let held = c.auth_verify.acquire_many(16).await.unwrap();
-    assert_eq!(site.reauth(&session, &mut a).await.code(), (429, "rate_limited"));
+    assert_eq!(
+        site.reauth(&session, &mut a).await.code(),
+        (429, "rate_limited")
+    );
     assert_eq!(site.login(&mut a).await.status, 200);
     drop(held);
 
     // every sign-in ceremony slot taken: no more sign-in challenges, step-up challenges still
     let rp = site.state.webauthn.as_ref().unwrap();
-    while c.anon.put(Binding::Browser([0; 32]), State::Login(rp.webauthn.start_authentication(&[]).1)).is_ok() {}
+    while c
+        .anon
+        .put(
+            Binding::Browser([0; 32]),
+            State::Login(rp.webauthn.start_authentication(&[]).1),
+        )
+        .is_ok()
+    {}
     assert_eq!(c.anon.len(), 2048);
-    assert_eq!(site.send(Method::POST, "/auth/passkey/options", "", None).await.code(), (429, "rate_limited"));
-    assert_eq!(site.post("/me/reauth/options", &session, None).await.status, 200);
+    assert_eq!(
+        site.send(Method::POST, "/auth/passkey/options", "", None)
+            .await
+            .code(),
+        (429, "rate_limited")
+    );
+    assert_eq!(
+        site.post("/me/reauth/options", &session, None).await.status,
+        200
+    );
 
     // one account holds at most 8 signed-in ceremonies: a ninth ends its oldest
     let first = site.post("/me/reauth/options", &session, None).await;
     for _ in 0..8 {
-        assert_eq!(site.post("/me/reauth/options", &session, None).await.status, 200);
+        assert_eq!(
+            site.post("/me/reauth/options", &session, None).await.status,
+            200
+        );
     }
     let body = json!({ "challenge_id": first.body["challenge_id"], "credential": a.assert(&first.body["options"]) });
-    assert_eq!(site.post("/me/reauth", &session, Some(body)).await.code(), (401, "bad_credentials"));
+    assert_eq!(
+        site.post("/me/reauth", &session, Some(body)).await.code(),
+        (401, "bad_credentials")
+    );
 }
 
 #[sqlx::test(migrations = "../core/migrations")]
@@ -189,10 +293,27 @@ async fn a_recovery_ends_the_ceremonies_in_flight(pool: PgPool) {
     let options = site.post("/me/reauth/options", &session, None).await;
     let step_up = json!({ "challenge_id": options.body["challenge_id"], "credential": a.assert(&options.body["options"]) });
 
-    let reset = site.send(Method::POST, "/api/admin/users/reset-password", &format!("session={boss}"), Some(&json!({ "username": "ann" }))).await;
+    let reset = site
+        .send(
+            Method::POST,
+            "/api/admin/users/reset-password",
+            &format!("session={boss}"),
+            Some(&json!({ "username": "ann" })),
+        )
+        .await;
     assert_eq!(reset.status, 200);
-    assert_eq!(site.finish_login(&context, &ceremony["challenge_id"], sign_in).await.code(), (401, "bad_credentials"));
-    assert_eq!(site.post("/me/reauth", &session, Some(step_up)).await.code(), (401, "sign_in_required"));
+    assert_eq!(
+        site.finish_login(&context, &ceremony["challenge_id"], sign_in)
+            .await
+            .code(),
+        (401, "bad_credentials")
+    );
+    assert_eq!(
+        site.post("/me/reauth", &session, Some(step_up))
+            .await
+            .code(),
+        (401, "sign_in_required")
+    );
 }
 
 #[sqlx::test(migrations = "../core/migrations")]
@@ -218,13 +339,19 @@ async fn a_concurrent_passkey_update_refuses_stale_sign_in(pool: PgPool) {
         tokio::time::sleep(Duration::from_millis(300)).await;
         tx.commit().await.unwrap();
     };
-    let answer = tokio::join!(site.finish_login(&context, &ceremony["challenge_id"], assertion), commit).0;
+    let answer = tokio::join!(
+        site.finish_login(&context, &ceremony["challenge_id"], assertion),
+        commit
+    )
+    .0;
     assert_eq!(answer.code(), (401, "bad_credentials"));
-    let stored: i64 = sqlx::query_scalar("select (passkey->>'counter')::bigint from user_passkeys where credential_id = $1")
-        .bind(&a.credential_id)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let stored: i64 = sqlx::query_scalar(
+        "select (passkey->>'counter')::bigint from user_passkeys where credential_id = $1",
+    )
+    .bind(&a.credential_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     assert_eq!(stored, 99);
 }
 
@@ -238,12 +365,18 @@ async fn a_session_lock_blocks_concurrent_revocation(pool: PgPool) {
     // Hold the live-session lock used by enrolment and admin passkey deletion; a concurrent session
     // revocation must wait for this transaction to finish rather than interleaving mid-mutation.
     let mut tx = pool.begin().await.unwrap();
-    let locked = super::step_up::lock_session(&mut tx, &hash, user).await.unwrap();
+    let locked = super::step_up::lock_session(&mut tx, &hash, user)
+        .await
+        .unwrap();
     assert!(locked.is_some());
 
     let started = std::time::Instant::now();
     let revoke = async {
-        sqlx::query("delete from sessions where id = $1").bind(id).execute(&pool).await.unwrap();
+        sqlx::query("delete from sessions where id = $1")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
         started.elapsed()
     };
     let release = async {
@@ -251,5 +384,8 @@ async fn a_session_lock_blocks_concurrent_revocation(pool: PgPool) {
         tx.commit().await.unwrap();
     };
     let elapsed = tokio::join!(revoke, release).0;
-    assert!(elapsed >= Duration::from_millis(200), "revocation did not wait for lock_session FOR UPDATE: {elapsed:?}");
+    assert!(
+        elapsed >= Duration::from_millis(200),
+        "revocation did not wait for lock_session FOR UPDATE: {elapsed:?}"
+    );
 }

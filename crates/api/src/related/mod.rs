@@ -82,7 +82,13 @@ pub(crate) struct Asked<'a> {
 /// Up to `SEARCHES` related searches for `asked`, whose meaning has the embedding `vector`, best first. A search is
 /// labelled with the tag in the visitor's language (`labels`); its `q` uses that label when the label has two or more
 /// characters and its own words find something, else the tag.
-pub(crate) fn choose(catalog: &Catalog, related: &Related, centroids: &TagCentroids, vector: &[f32], asked: &Asked) -> Result<Vec<RelatedSearch>> {
+pub(crate) fn choose(
+    catalog: &Catalog,
+    related: &Related,
+    centroids: &TagCentroids,
+    vector: &[f32],
+    asked: &Asked,
+) -> Result<Vec<RelatedSearch>> {
     let (avatars, labels) = (&related.avatars, &related.labels);
     let tags = catalog.tags();
     let words: Vec<&str> = asked.meaning.split_whitespace().collect();
@@ -92,12 +98,18 @@ pub(crate) fn choose(catalog: &Catalog, related: &Related, centroids: &TagCentro
     let shared = (matches.len() >= MIN_MATCHES).then(|| {
         let mut shared: FxHashMap<u32, u64> = FxHashMap::default();
         for d in &matches {
-            tags.tags_of(d).iter().for_each(|&t| *shared.entry(t).or_default() += 1);
+            tags.tags_of(d)
+                .iter()
+                .for_each(|&t| *shared.entry(t).or_default() += 1);
         }
         shared
     });
     let models: Vec<String> = asked.named.iter().map(|(slug, _)| slug.clone()).collect();
-    let kept: Vec<&str> = asked.named.iter().flat_map(|(_, words)| words.iter().copied()).collect();
+    let kept: Vec<&str> = asked
+        .named
+        .iter()
+        .flat_map(|(_, words)| words.iter().copied())
+        .collect();
     // what a destination's matches must reach; with models named, among the items fitting them
     let mut allowed = catalog.allowed(asked.req, asked.now);
     if !models.is_empty() {
@@ -106,27 +118,71 @@ pub(crate) fn choose(catalog: &Catalog, related: &Related, centroids: &TagCentro
     // a destination finds something by its words: an item spelling them as a tag that the filters let through is one;
     // else their text matches, with the tags that translate them (the site drops expand=false with new words)
     let finds = |words: &str| -> Result<bool> {
-        let dest = SearchRequest { q: Some(kept.iter().copied().chain([words]).collect::<Vec<_>>().join(" ")), ..asked.req.clone() };
+        let dest = SearchRequest {
+            q: Some(
+                kept.iter()
+                    .copied()
+                    .chain([words])
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            ),
+            ..asked.req.clone()
+        };
         let found = |expand| catalog.finds_by_words(&dest, asked.now, &models, words, expand);
-        Ok(catalog.booth_tags.get(words).is_some_and(|b| !b.is_disjoint(&allowed)) || found(None)? || found(Some(words))?)
+        Ok(catalog
+            .booth_tags
+            .get(words)
+            .is_some_and(|b| !b.is_disjoint(&allowed))
+            || found(None)?
+            || found(Some(words))?)
     };
-    let destination = |words: &str| kept.iter().copied().chain([words]).collect::<Vec<_>>().join(" ");
-    let translated = asked.language.map(|k| labels.translations(k, std::iter::once(asked.meaning).chain(words.iter().copied()))).unwrap_or_default();
-    let translation = |label: &str| !translated.is_empty() && forms(&compact(label)).any(|form| translated.contains(form));
-    let (mut chosen, mut chosen_titles, mut validated): (Vec<(&str, RelatedSearch)>, Vec<RoaringBitmap>, usize) = (Vec::new(), Vec::new(), 0);
+    let destination = |words: &str| {
+        kept.iter()
+            .copied()
+            .chain([words])
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let translated = asked
+        .language
+        .map(|k| {
+            labels.translations(
+                k,
+                std::iter::once(asked.meaning).chain(words.iter().copied()),
+            )
+        })
+        .unwrap_or_default();
+    let translation = |label: &str| {
+        !translated.is_empty() && forms(&compact(label)).any(|form| translated.contains(form))
+    };
+    let (mut chosen, mut chosen_titles, mut validated): (
+        Vec<(&str, RelatedSearch)>,
+        Vec<RoaringBitmap>,
+        usize,
+    ) = (Vec::new(), Vec::new(), 0);
     for key in centroids.ranked(vector) {
         if chosen.len() == SEARCHES || validated == VALIDATE {
             break;
         }
         let Some(t) = tags.id(key) else { continue };
         let items = tags.items(t) as f64;
-        let rare = |shared: &FxHashMap<u32, u64>| shared.get(&t).copied().unwrap_or(0) as f64 / (matches.len() as f64 * items).sqrt() < MIN_COOCCURRENCE;
-        if items > MAX_PER_SHOP * f64::from(tags.shops(t)) || items > BROAD_SHARE * catalog.listed() as f64 || shared.as_ref().is_some_and(rare) {
+        let rare = |shared: &FxHashMap<u32, u64>| {
+            shared.get(&t).copied().unwrap_or(0) as f64 / (matches.len() as f64 * items).sqrt()
+                < MIN_COOCCURRENCE
+        };
+        if items > MAX_PER_SHOP * f64::from(tags.shops(t))
+            || items > BROAD_SHARE * catalog.listed() as f64
+            || shared.as_ref().is_some_and(rare)
+        {
             continue;
         }
         let name = tags.name(t);
-        let repeats = |s: &str| respelling(asked.meaning, s) || words.iter().any(|w| respelling(w, s));
-        let label = asked.language.and_then(|k| labels.label(name, k)).unwrap_or(name);
+        let repeats =
+            |s: &str| respelling(asked.meaning, s) || words.iter().any(|w| respelling(w, s));
+        let label = asked
+            .language
+            .and_then(|k| labels.label(name, k))
+            .unwrap_or(name);
         let same = |(tag, search): &(&str, RelatedSearch)| {
             respelling(&search.label, label)
                 || respelling(tag, name)
@@ -156,8 +212,18 @@ pub(crate) fn choose(catalog: &Catalog, related: &Related, centroids: &TagCentro
             continue;
         }
         chosen_titles.push(titles);
-        let q = if label != name && compact(label).chars().count() >= MIN_CHARS && finds(label)? { destination(label) } else { destination(name) };
-        chosen.push((name, RelatedSearch { label: label.to_owned(), q }));
+        let q = if label != name && compact(label).chars().count() >= MIN_CHARS && finds(label)? {
+            destination(label)
+        } else {
+            destination(name)
+        };
+        chosen.push((
+            name,
+            RelatedSearch {
+                label: label.to_owned(),
+                q,
+            },
+        ));
     }
     Ok(chosen.into_iter().map(|(_, search)| search).collect())
 }
@@ -171,14 +237,25 @@ pub(crate) async fn searches_for(
     language: Option<&str>,
 ) -> Result<Vec<RelatedSearch>, ApiError> {
     let none = || Ok(Vec::new());
-    let Some(q) = req.q.as_deref() else { return none() };
+    let Some(q) = req.q.as_deref() else {
+        return none();
+    };
     let snap = s.snap.load_full();
     if snap.catalog.referenced(q).is_some() {
         return none();
     }
     let language = language.and_then(|hl| LANGUAGES.iter().position(|l| *l == hl));
-    let (meaning, named, _) = snap.avatars.split_names(q, |w| !typos || snap.catalog.knows_word(w));
-    let Some(centroids) = snap.related.centroids.as_ref().filter(|_| !meaning.is_empty()) else { return none() };
+    let (meaning, named, _) = snap
+        .avatars
+        .split_names(q, |w| !typos || snap.catalog.knows_word(w));
+    let Some(centroids) = snap
+        .related
+        .centroids
+        .as_ref()
+        .filter(|_| !meaning.is_empty())
+    else {
+        return none();
+    };
     let model = match s.ai_config().await {
         Ok(c) => c.embed_model.clone(),
         Err(e) => {
@@ -186,9 +263,24 @@ pub(crate) async fn searches_for(
             None
         }
     };
-    let Some(model) = model.filter(|m| *m == centroids.model()) else { return none() };
-    let Some(vector) = search::stored_query_embedding(s, &model, &meaning).await.filter(|v| v.len() == DIMS) else { return none() };
+    let Some(model) = model.filter(|m| *m == centroids.model()) else {
+        return none();
+    };
+    let Some(vector) = search::stored_query_embedding(s, &model, &meaning)
+        .await
+        .filter(|v| v.len() == DIMS)
+    else {
+        return none();
+    };
     let _permit = s.acquire_search().await?;
-    let asked = Asked { req, meaning: &meaning, named: &named, now: chrono::Utc::now().timestamp(), language };
-    Ok(tokio::task::block_in_place(|| choose(&snap.catalog, &snap.related, centroids, &vector, &asked))?)
+    let asked = Asked {
+        req,
+        meaning: &meaning,
+        named: &named,
+        now: chrono::Utc::now().timestamp(),
+        language,
+    };
+    Ok(tokio::task::block_in_place(|| {
+        choose(&snap.catalog, &snap.related, centroids, &vector, &asked)
+    })?)
 }

@@ -47,9 +47,9 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
 use axum::routing::get;
 use axum::{Json, Router};
-use tower_http::compression::Predicate as _;
 use serde_json::json;
 use sqlx::PgPool;
+use tower_http::compression::Predicate as _;
 
 use error::ApiError;
 #[cfg(test)]
@@ -59,7 +59,11 @@ use state::AppState;
 
 /// `index` is where the text index is kept, `None` for RAM; tests keep it in RAM, as parallel tests would otherwise
 /// rebuild one shared directory under each other.
-async fn build_state(pool: PgPool, admin_names: Option<Vec<String>>, index: Option<std::path::PathBuf>) -> Result<AppState> {
+async fn build_state(
+    pool: PgPool,
+    admin_names: Option<Vec<String>>,
+    index: Option<std::path::PathBuf>,
+) -> Result<AppState> {
     let version = catalog_version(&pool).await?;
     let snap = build_snapshot(&pool, version, None, index).await?;
     let state = AppState::new(
@@ -67,14 +71,21 @@ async fn build_state(pool: PgPool, admin_names: Option<Vec<String>>, index: Opti
         snap,
         Default::default(),
         std::env::var("SITE_URL").unwrap_or_else(|_| "http://127.0.0.1:3000".into()),
-        std::env::var("IMGPROXY_URL").ok().or_else(|| Some("http://127.0.0.1:3001".into())),
+        std::env::var("IMGPROXY_URL")
+            .ok()
+            .or_else(|| Some("http://127.0.0.1:3001".into())),
         account::dummy_hash(),
         Some(std::time::Duration::from_secs(10)),
     )?;
     if state.webauthn.is_none() {
-        println!("passkeys off: SITE_URL is not an https:// domain or http://localhost (account/passkey/)");
+        println!(
+            "passkeys off: SITE_URL is not an https:// domain or http://localhost (account/passkey/)"
+        );
     }
-    Ok(AppState { admin_names, ..state })
+    Ok(AppState {
+        admin_names,
+        ..state
+    })
 }
 
 /// Every route of the API. A route is added to `routes`, and the layers below wrap all of `routes`, so no route can
@@ -86,28 +97,47 @@ fn app(state: Arc<AppState>) -> Router {
         .merge(admin::routes())
         .merge(v1::routes(state.clone()));
     routes
-        .layer(axum::middleware::from_fn_with_state(state.clone(), limit::warn_unforwarded))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            limit::warn_unforwarded,
+        ))
         // outside the routes' rate limits: a refused write costs nothing and draws no token from the visitor's buckets
         .layer(axum::middleware::from_fn(account::refuse_cross_site_writes))
         // version 1 answers its errors as problems, the refusals above included
         .layer(axum::middleware::from_fn(v1::problem::answer))
         // gzip would buffer the admin SSE stream
-        .layer(tower_http::compression::CompressionLayer::new().compress_when(
-            tower_http::compression::predicate::DefaultPredicate::new()
-                .and(tower_http::compression::predicate::NotForContentType::const_new("text/event-stream")),
-        ))
+        .layer(
+            tower_http::compression::CompressionLayer::new().compress_when(
+                tower_http::compression::predicate::DefaultPredicate::new().and(
+                    tower_http::compression::predicate::NotForContentType::const_new(
+                        "text/event-stream",
+                    ),
+                ),
+            ),
+        )
         // no credentials cross-origin: the frontend is served same-origin (Next.js rewrites /api)
-        .layer(tower_http::cors::CorsLayer::new().allow_origin(tower_http::cors::Any).allow_methods([axum::http::Method::GET]))
+        .layer(
+            tower_http::cors::CorsLayer::new()
+                .allow_origin(tower_http::cors::Any)
+                .allow_methods([axum::http::Method::GET]),
+        )
         .with_state(state)
 }
 
 /// Answers every request with 503 while the catalogue loads (~20 s), so the site can say "starting" instead of
 /// failing to connect. Stops when `ready` fires; the real server then binds the same address.
-async fn serve_starting(bind: &str, ready: tokio::sync::oneshot::Receiver<()>) -> Result<tokio::task::JoinHandle<()>> {
+async fn serve_starting(
+    bind: &str,
+    ready: tokio::sync::oneshot::Receiver<()>,
+) -> Result<tokio::task::JoinHandle<()>> {
     let listener = tokio::net::TcpListener::bind(bind).await?;
     let app = starting_app();
     Ok(tokio::spawn(async move {
-        let _ = axum::serve(listener, app).with_graceful_shutdown(async { ready.await.ok(); }).await;
+        let _ = axum::serve(listener, app)
+            .with_graceful_shutdown(async {
+                ready.await.ok();
+            })
+            .await;
     }))
 }
 
@@ -116,8 +146,17 @@ fn starting_app() -> Router {
     Router::new()
         .fallback(|| async {
             let body = Json(json!({ "ok": false, "starting": true, "error": "Starting up" }));
-            let mut response = (StatusCode::SERVICE_UNAVAILABLE, [(axum::http::header::RETRY_AFTER, "5")], body).into_response();
-            response.extensions_mut().insert(v1::problem::Problem::new(StatusCode::SERVICE_UNAVAILABLE, "starting", "The service is starting."));
+            let mut response = (
+                StatusCode::SERVICE_UNAVAILABLE,
+                [(axum::http::header::RETRY_AFTER, "5")],
+                body,
+            )
+                .into_response();
+            response.extensions_mut().insert(v1::problem::Problem::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "starting",
+                "The service is starting.",
+            ));
             response
         })
         .layer(axum::middleware::from_fn(v1::problem::answer))
@@ -127,7 +166,8 @@ fn starting_app() -> Router {
 async fn shutdown_signal() {
     #[cfg(unix)]
     {
-        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("SIGTERM handler");
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("SIGTERM handler");
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {}
             _ = term.recv() => {}
@@ -146,12 +186,15 @@ async fn serve_until(
     drain: std::time::Duration,
 ) -> std::io::Result<()> {
     let (stopping, stopped) = tokio::sync::oneshot::channel();
-    let server = axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>())
-        .with_graceful_shutdown(async move {
-            stop.await;
-            let _ = stopping.send(());
-        })
-        .into_future();
+    let server = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        stop.await;
+        let _ = stopping.send(());
+    })
+    .into_future();
     let mut server = std::pin::pin!(server);
     tokio::select! {
         r = &mut server => r,
@@ -167,7 +210,9 @@ async fn serve_until(
 
 /// reqwest is built without a default crypto provider: install ring once, before any client is built.
 fn install_tls() {
-    rustls::crypto::ring::default_provider().install_default().ok();
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .ok();
 }
 
 #[tokio::main]
@@ -201,7 +246,13 @@ async fn main() -> Result<()> {
     let listener = tokio::net::TcpListener::bind(&bind).await?;
     println!("listening on http://{bind}");
     // docker stop waits 10 s before it kills
-    serve_until(listener, app, shutdown_signal(), std::time::Duration::from_secs(5)).await?;
+    serve_until(
+        listener,
+        app,
+        shutdown_signal(),
+        std::time::Duration::from_secs(5),
+    )
+    .await?;
     // the opens counted since the last write
     if let Err(e) = state.view_counts.flush(&state.pool).await {
         eprintln!("view counts: {e}");
@@ -216,15 +267,28 @@ mod tests {
     async fn shutdown_lets_requests_finish_but_not_hold_it_for_ever() {
         use std::time::{Duration, Instant};
         let app = axum::Router::new()
-            .route("/slow", axum::routing::get(|| async {
-                tokio::time::sleep(Duration::from_millis(300)).await;
-                "done"
-            }))
-            .route("/hang", axum::routing::get(std::future::pending::<&'static str>));
+            .route(
+                "/slow",
+                axum::routing::get(|| async {
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                    "done"
+                }),
+            )
+            .route(
+                "/hang",
+                axum::routing::get(std::future::pending::<&'static str>),
+            );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-        let server = tokio::spawn(super::serve_until(listener, app, async { stopped.await.ok(); }, Duration::from_secs(1)));
+        let server = tokio::spawn(super::serve_until(
+            listener,
+            app,
+            async {
+                stopped.await.ok();
+            },
+            Duration::from_secs(1),
+        ));
         super::install_tls();
         let http = reqwest::Client::new();
         let slow = tokio::spawn(http.get(format!("{base}/slow")).send());
@@ -235,7 +299,10 @@ mod tests {
         stop.send(()).unwrap();
         server.await.unwrap().unwrap();
         let took = t0.elapsed();
-        assert!(took >= Duration::from_millis(900) && took < Duration::from_secs(3), "took {took:?}");
+        assert!(
+            took >= Duration::from_millis(900) && took < Duration::from_secs(3),
+            "took {took:?}"
+        );
         assert_eq!(slow.await.unwrap().unwrap().text().await.unwrap(), "done");
     }
 }

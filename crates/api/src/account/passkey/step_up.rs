@@ -50,7 +50,11 @@ impl Locked {
 
 /// Locks the live session `token_hash` of `user_id`; `None` once it is signed out or expired. Callers lock `users`
 /// and `user_passkeys` first: the order is users, user_passkeys, sessions.
-pub(crate) async fn lock_session(conn: &mut PgConnection, token_hash: &[u8], user_id: i64) -> Result<Option<Locked>, sqlx::Error> {
+pub(crate) async fn lock_session(
+    conn: &mut PgConnection,
+    token_hash: &[u8],
+    user_id: i64,
+) -> Result<Option<Locked>, sqlx::Error> {
     let row: Option<(Option<bool>, Option<String>)> =
         sqlx::query_as("select reauth_at > now() - $3, reauth_method from sessions where token_hash = $1 and user_id = $2 and expires_at > now() for update")
             .bind(token_hash)
@@ -58,13 +62,21 @@ pub(crate) async fn lock_session(conn: &mut PgConnection, token_hash: &[u8], use
             .bind(FRESH)
             .fetch_optional(conn)
             .await?;
-    Ok(row.map(|(fresh, method)| Locked { fresh: fresh == Some(true), method }))
+    Ok(row.map(|(fresh, method)| Locked {
+        fresh: fresh == Some(true),
+        method,
+    }))
 }
 
 /// Gives the live session whose token hashes to `old`, of `user_id` a new token and marks it fresh by `method`. Returns the new
 /// Set-Cookie value and the step-up's time, `None` when the session was signed out, expired or rotated meanwhile. A session that was kept
 /// ("keep me signed in", longer than `SHORT_HOURS`) keeps a persistent cookie for the time it has left.
-pub(crate) async fn rotate(conn: &mut PgConnection, old: &[u8], user_id: i64, method: Method) -> Result<Option<(String, DateTime<Utc>)>, ApiError> {
+pub(crate) async fn rotate(
+    conn: &mut PgConnection,
+    old: &[u8],
+    user_id: i64,
+    method: Method,
+) -> Result<Option<(String, DateTime<Utc>)>, ApiError> {
     let token = new_token()?;
     let row: Option<(bool, i64, DateTime<Utc>)> = sqlx::query_as(
         "update sessions set token_hash = $1, reauth_at = now(), reauth_method = $2
@@ -82,7 +94,10 @@ pub(crate) async fn rotate(conn: &mut PgConnection, old: &[u8], user_id: i64, me
 }
 
 /// Clears every password step-up of `user_id`: its first passkey makes them stale at once.
-pub(crate) async fn clear_password_freshness(conn: &mut PgConnection, user_id: i64) -> Result<(), sqlx::Error> {
+pub(crate) async fn clear_password_freshness(
+    conn: &mut PgConnection,
+    user_id: i64,
+) -> Result<(), sqlx::Error> {
     sqlx::query("update sessions set reauth_at = null, reauth_method = null where user_id = $1 and reauth_method = 'password'")
         .bind(user_id)
         .execute(conn)
@@ -115,7 +130,11 @@ pub(crate) enum ReauthMethod {
 }
 
 /// The step-up state of the request's session.
-pub(crate) async fn status(s: &AppState, headers: &HeaderMap, user_id: i64) -> Result<ReauthStatus, ApiError> {
+pub(crate) async fn status(
+    s: &AppState,
+    headers: &HeaderMap,
+    user_id: i64,
+) -> Result<ReauthStatus, ApiError> {
     let token = cookie_token(headers).ok_or(Refusal::SignInRequired)?;
     // when it stepped up, whether that was within `FRESH`, how, and whether the account has a passkey
     type Row = (Option<DateTime<Utc>>, Option<bool>, Option<String>, bool);
@@ -129,7 +148,10 @@ pub(crate) async fn status(s: &AppState, headers: &HeaderMap, user_id: i64) -> R
     .fetch_optional(&s.pool)
     .await?;
     let (reauth_at, fresh, method, has_passkeys) = row.ok_or(Refusal::SignInRequired)?;
-    let session = Locked { fresh: fresh == Some(true), method };
+    let session = Locked {
+        fresh: fresh == Some(true),
+        method,
+    };
     let available = s.webauthn.is_some();
     let (method, fresh) = match (has_passkeys, available) {
         (false, _) => (ReauthMethod::Password, session.fresh),
@@ -137,12 +159,22 @@ pub(crate) async fn status(s: &AppState, headers: &HeaderMap, user_id: i64) -> R
         (true, false) => (ReauthMethod::Unavailable, false),
     };
     let fresh_until = reauth_at.filter(|_| fresh).map(|at| at + FRESH);
-    Ok(ReauthStatus { method, has_passkeys, passkeys_available: available, fresh, fresh_until })
+    Ok(ReauthStatus {
+        method,
+        has_passkeys,
+        passkeys_available: available,
+        fresh,
+        fresh_until,
+    })
 }
 
 /// The admin's username, when the request's session is fresh: within 10 minutes of a step-up, and by passkey when
 /// the admin has one. Every `/api/admin` write starts here, before it changes anything or calls an upstream.
-pub(crate) async fn require_admin_fresh(s: &AppState, headers: &HeaderMap, who: String) -> Result<String, ApiError> {
+pub(crate) async fn require_admin_fresh(
+    s: &AppState,
+    headers: &HeaderMap,
+    who: String,
+) -> Result<String, ApiError> {
     let token = cookie_token(headers).ok_or(Refusal::SignInRequired)?;
     let fresh: Option<Option<bool>> = sqlx::query_scalar(
         "select s.reauth_at > now() - $2 and (s.reauth_method = 'passkey' or not exists (select 1 from user_passkeys p where p.user_id = s.user_id))
@@ -152,5 +184,9 @@ pub(crate) async fn require_admin_fresh(s: &AppState, headers: &HeaderMap, who: 
     .bind(FRESH)
     .fetch_optional(&s.pool)
     .await?;
-    if fresh.flatten() == Some(true) { Ok(who) } else { Err(Refusal::ReauthRequired.into()) }
+    if fresh.flatten() == Some(true) {
+        Ok(who)
+    } else {
+        Err(Refusal::ReauthRequired.into())
+    }
 }

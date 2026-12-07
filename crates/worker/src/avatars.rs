@@ -12,8 +12,17 @@ pub async fn names(pool: &PgPool) -> Result<Vec<(String, Vec<String>)>> {
 }
 
 /// Text the matcher searches: title, tags and variation names.
-pub fn match_text<'a>(title: &str, tags: &[String], variation_names: impl IntoIterator<Item = &'a str>) -> String {
-    format!("{} {} {}", title, tags.join(" "), variation_names.into_iter().collect::<Vec<_>>().join(" "))
+pub fn match_text<'a>(
+    title: &str,
+    tags: &[String],
+    variation_names: impl IntoIterator<Item = &'a str>,
+) -> String {
+    format!(
+        "{} {} {}",
+        title,
+        tags.join(" "),
+        variation_names.into_iter().collect::<Vec<_>>().join(" ")
+    )
 }
 
 pub struct Matcher {
@@ -72,7 +81,8 @@ impl Matcher {
                     Name::Word(w) => t.match_indices(w.as_str()).any(|(i, _)| {
                         let before = t[..i].chars().next_back();
                         let after = t[i + w.len()..].chars().next();
-                        !before.is_some_and(|c| c.is_ascii_alphanumeric()) && !after.is_some_and(|c| c.is_ascii_alphanumeric())
+                        !before.is_some_and(|c| c.is_ascii_alphanumeric())
+                            && !after.is_some_and(|c| c.is_ascii_alphanumeric())
                     }),
                 })
             })
@@ -88,8 +98,14 @@ mod tests {
     #[test]
     fn matches_names_in_any_language() {
         let m = Matcher::new([
-            ("manuka".to_owned(), vec!["Manuka".to_owned(), "マヌカ".to_owned()]),
-            ("lime".to_owned(), vec!["Lime".to_owned(), "ライム".to_owned()]),
+            (
+                "manuka".to_owned(),
+                vec!["Manuka".to_owned(), "マヌカ".to_owned()],
+            ),
+            (
+                "lime".to_owned(),
+                vec!["Lime".to_owned(), "ライム".to_owned()],
+            ),
             ("moe".to_owned(), vec!["Moe".to_owned(), "萌".to_owned()]),
         ]);
         assert_eq!(m.find("【マヌカ対応】ドレス"), ["manuka"]);
@@ -104,18 +120,38 @@ mod tests {
     #[sqlx::test(migrations = "../core/migrations")]
     #[ignore = "requires PostgreSQL with pgvector"]
     async fn every_avatar_has_a_body_listing_and_names_of_its_own(pool: PgPool) {
-        let incomplete: Vec<String> = sqlx::query_scalar("select slug from avatars where avatar_item_id is null or name_ko is null").fetch_all(&pool).await.unwrap();
+        let incomplete: Vec<String> = sqlx::query_scalar(
+            "select slug from avatars where avatar_item_id is null or name_ko is null",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
         assert!(incomplete.is_empty(), "{incomplete:?}");
         // every name_en must be Latin letters so localize and enrich never write kana or Han as English romaji
-        let romaji: Vec<(String, String)> = sqlx::query_as("select slug, name_en from avatars").fetch_all(&pool).await.unwrap();
+        let romaji: Vec<(String, String)> = sqlx::query_as("select slug, name_en from avatars")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
         for (slug, name_en) in romaji {
-            assert!(crate::ai::latin_letters(&name_en), "{slug}: non-Latin name_en {name_en:?}");
+            assert!(
+                crate::ai::latin_letters(&name_en),
+                "{slug}: non-Latin name_en {name_en:?}"
+            );
         }
         // an alias the matcher skips (too short) would be stored and never matched
-        let aliases: Vec<(String, String)> = sqlx::query_as("select slug, unnest(aliases) from avatars").fetch_all(&pool).await.unwrap();
+        let aliases: Vec<(String, String)> =
+            sqlx::query_as("select slug, unnest(aliases) from avatars")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
         assert!(!aliases.is_empty());
         for (slug, alias) in aliases {
-            assert!(!Matcher::new([(slug.clone(), vec![alias.clone()])]).keys.is_empty(), "{slug}: {alias}");
+            assert!(
+                !Matcher::new([(slug.clone(), vec![alias.clone()])])
+                    .keys
+                    .is_empty(),
+                "{slug}: {alias}"
+            );
         }
         // a name the matcher reads for two avatars would link both
         let mut owner: std::collections::HashMap<String, String> = std::collections::HashMap::new();
@@ -135,7 +171,11 @@ mod tests {
         const SQL: &str = include_str!("../../core/migrations/0032_avatar_bodies.sql");
         // body listings of a new avatar (hakka), of a starter avatar without one until 0032 (miro, which VRCatalogue
         // marked supported) and of a starter avatar marked already (manuka); 1 is no body
-        let manuka: i64 = sqlx::query_scalar("select avatar_item_id from avatars where slug = 'manuka'").fetch_one(&pool).await.unwrap();
+        let manuka: i64 =
+            sqlx::query_scalar("select avatar_item_id from avatars where slug = 'manuka'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         sqlx::query(
             "insert into items (id, title, author_name, author_uri, is_adult, status, scraped_at, avatar_slug, supported, gender) values
                (2215270, 'hakka', 's', 'u', false, 'ok', now(), null, false, null),
@@ -149,17 +189,40 @@ mod tests {
         .unwrap();
         let state = || async {
             let items: Vec<(i64, Option<String>, bool, Option<String>)> =
-                sqlx::query_as("select id, avatar_slug, supported, gender from items order by id").fetch_all(&pool).await.unwrap();
-            let avatars: (i64, i64) = sqlx::query_as("select count(*), count(*) filter (where aliases <> '{}') from avatars").fetch_one(&pool).await.unwrap();
+                sqlx::query_as("select id, avatar_slug, supported, gender from items order by id")
+                    .fetch_all(&pool)
+                    .await
+                    .unwrap();
+            let avatars: (i64, i64) = sqlx::query_as(
+                "select count(*), count(*) filter (where aliases <> '{}') from avatars",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
             (items, avatars)
         };
         sqlx::raw_sql(SQL).execute(&pool).await.unwrap();
         let after = state().await;
         let mut expected = vec![
             (1, None, false, None),
-            (2215270, Some("hakka".to_owned()), true, Some("female".to_owned())),
-            (7413817, Some("miro".to_owned()), true, Some("male".to_owned())),
-            (manuka, Some("manuka".to_owned()), true, Some("female".to_owned())),
+            (
+                2215270,
+                Some("hakka".to_owned()),
+                true,
+                Some("female".to_owned()),
+            ),
+            (
+                7413817,
+                Some("miro".to_owned()),
+                true,
+                Some("male".to_owned()),
+            ),
+            (
+                manuka,
+                Some("manuka".to_owned()),
+                true,
+                Some("female".to_owned()),
+            ),
         ];
         expected.sort();
         assert_eq!(after.0, expected);
@@ -181,9 +244,21 @@ mod tests {
             .unwrap()
         };
         let expected = [
-            ("pon-chune".to_owned(), "Pon & Chune".to_owned(), Some("ぽんとちゅね".to_owned())),
-            ("ragussiel".to_owned(), "Ragussiel".to_owned(), Some("ラグシエル".to_owned())),
-            ("tien".to_owned(), "Tien".to_owned(), Some("ティエン".to_owned())),
+            (
+                "pon-chune".to_owned(),
+                "Pon & Chune".to_owned(),
+                Some("ぽんとちゅね".to_owned()),
+            ),
+            (
+                "ragussiel".to_owned(),
+                "Ragussiel".to_owned(),
+                Some("ラグシエル".to_owned()),
+            ),
+            (
+                "tien".to_owned(),
+                "Tien".to_owned(),
+                Some("ティエン".to_owned()),
+            ),
         ];
         assert_eq!(rows().await, expected);
         // seed 4 listed items (< TAG_MIN_ITEMS = 5) for ティエン so a delete would not be regenerated by localize,
@@ -219,10 +294,42 @@ mod tests {
         assert_eq!(
             after,
             [
-                ("import-ctrl".to_owned(), Some("ティエン".to_owned()), Some("ティエン".to_owned()), None, None, vec![], "import".to_owned()),
-                ("ぽんとちゅね".to_owned(), Some("Pon & Chune".to_owned()), Some("ぽんとちゅね".to_owned()), Some("폰토츄네".to_owned()), Some("ぽんとちゅね".to_owned()), vec!["k1".to_owned()], "localize".to_owned()),
-                ("ティエン".to_owned(), Some("Tien".to_owned()), Some("ティエン".to_owned()), Some("티엔".to_owned()), Some("提恩".to_owned()), vec!["k3".to_owned()], "localize".to_owned()),
-                ("ラグシエル".to_owned(), Some("Ragussiel".to_owned()), Some("ラグシエル".to_owned()), Some("라구시엘".to_owned()), Some("ラグシエル".to_owned()), vec!["k2".to_owned()], "localize".to_owned()),
+                (
+                    "import-ctrl".to_owned(),
+                    Some("ティエン".to_owned()),
+                    Some("ティエン".to_owned()),
+                    None,
+                    None,
+                    vec![],
+                    "import".to_owned()
+                ),
+                (
+                    "ぽんとちゅね".to_owned(),
+                    Some("Pon & Chune".to_owned()),
+                    Some("ぽんとちゅね".to_owned()),
+                    Some("폰토츄네".to_owned()),
+                    Some("ぽんとちゅね".to_owned()),
+                    vec!["k1".to_owned()],
+                    "localize".to_owned()
+                ),
+                (
+                    "ティエン".to_owned(),
+                    Some("Tien".to_owned()),
+                    Some("ティエン".to_owned()),
+                    Some("티엔".to_owned()),
+                    Some("提恩".to_owned()),
+                    vec!["k3".to_owned()],
+                    "localize".to_owned()
+                ),
+                (
+                    "ラグシエル".to_owned(),
+                    Some("Ragussiel".to_owned()),
+                    Some("ラグシエル".to_owned()),
+                    Some("라구시엘".to_owned()),
+                    Some("ラグシエル".to_owned()),
+                    vec!["k2".to_owned()],
+                    "localize".to_owned()
+                ),
             ]
         );
         // second run is a no-op

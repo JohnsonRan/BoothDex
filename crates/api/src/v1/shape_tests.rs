@@ -29,14 +29,26 @@ impl Site {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}/api/v1", listener.local_addr().unwrap());
         let app = crate::app(state);
-        tokio::spawn(async move { axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await });
-        Self { base, http: reqwest::Client::new(), session: Default::default() }
+        tokio::spawn(async move {
+            axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+            )
+            .await
+        });
+        Self {
+            base,
+            http: reqwest::Client::new(),
+            session: Default::default(),
+        }
     }
 
     /// The answer to `method` `path`, which must be one the spec gives, as must a body it accepted (spec_tests.rs,
     /// `check` and `check_request`).
     pub(super) async fn ask(&self, method: Method, path: &str, body: Option<Value>) -> Answer {
-        let mut request = self.http.request(method.clone(), format!("{}{path}", self.base));
+        let mut request = self
+            .http
+            .request(method.clone(), format!("{}{path}", self.base));
         if let Some(cookie) = self.session.lock().unwrap().clone() {
             request = request.header("cookie", cookie);
         }
@@ -46,16 +58,35 @@ impl Site {
         let r = request.send().await.unwrap();
         let (status, headers) = (r.status(), r.headers().clone());
         if let Some(body) = &body {
-            super::spec_tests::check_request(&method, path, status, "application/json", &body.to_string());
+            super::spec_tests::check_request(
+                &method,
+                path,
+                status,
+                "application/json",
+                &body.to_string(),
+            );
         }
-        if let Some(cookie) = headers.get("set-cookie").and_then(|c| c.to_str().unwrap().strip_prefix("session=")) {
+        if let Some(cookie) = headers
+            .get("set-cookie")
+            .and_then(|c| c.to_str().unwrap().strip_prefix("session="))
+        {
             let token = cookie.split(';').next().unwrap();
             *self.session.lock().unwrap() = (!token.is_empty()).then(|| format!("session={token}"));
         }
         let text = r.text().await.unwrap();
-        super::spec_tests::check(&method, path, status, headers.get("content-type").map(|m| m.to_str().unwrap()), &text);
+        super::spec_tests::check(
+            &method,
+            path,
+            status,
+            headers.get("content-type").map(|m| m.to_str().unwrap()),
+            &text,
+        );
         let body = serde_json::from_str(&text).unwrap_or(Value::Null);
-        Answer { status, headers, body }
+        Answer {
+            status,
+            headers,
+            body,
+        }
     }
 
     pub(super) async fn get(&self, path: &str) -> Answer {
@@ -89,7 +120,10 @@ pub(super) async fn site_with(pool: &PgPool, sql: &'static str) -> Site {
         .unwrap();
     sqlx::raw_sql(sql).execute(pool).await.unwrap();
     let catalog = Catalog::build(crate::db::load_docs(pool).await.unwrap(), 0, None).unwrap();
-    let avatars = Lookup::new(vec![(vec!["shinano".into()], avatar("shinano", "Shinano"), 2), (vec!["airi".into()], avatar("airi", "Airi"), 1)]);
+    let avatars = Lookup::new(vec![
+        (vec!["shinano".into()], avatar("shinano", "Shinano"), 2),
+        (vec!["airi".into()], avatar("airi", "Airi"), 1),
+    ]);
     Site::new(crate::search_tests::app(pool.clone(), catalog, avatars)).await
 }
 
@@ -101,53 +135,172 @@ async fn the_catalogue_answers_in_the_specs_shapes(pool: PgPool) {
         let page = site.get("/items?per_page=2&sort=newest&order=asc").await;
         assert_eq!(page.status, StatusCode::OK);
         assert!(page.headers.contains_key("server-timing"));
-        let expected = ["expanded_with", "items", "name_typo", "order", "page", "per_page", "recognized", "semantic", "sort", "total", "total_pages", "trace", "typo_tolerant"];
+        let expected = [
+            "expanded_with",
+            "items",
+            "name_typo",
+            "order",
+            "page",
+            "per_page",
+            "recognized",
+            "semantic",
+            "sort",
+            "total",
+            "total_pages",
+            "trace",
+            "typo_tolerant",
+        ];
         assert_eq!(keys(&page.body), expected);
         let b = &page.body;
-        assert_eq!((&b["total"], &b["page"], &b["per_page"], &b["total_pages"], &b["sort"], &b["order"]), (&json!(3), &json!(1), &json!(2), &json!(2), &json!("newest"), &json!("asc")));
+        assert_eq!(
+            (
+                &b["total"],
+                &b["page"],
+                &b["per_page"],
+                &b["total_pages"],
+                &b["sort"],
+                &b["order"]
+            ),
+            (
+                &json!(3),
+                &json!(1),
+                &json!(2),
+                &json!(2),
+                &json!("newest"),
+                &json!("asc")
+            )
+        );
         assert_eq!(b["items"].as_array().unwrap().len(), 2);
         assert_eq!(site.get("/items").await.body["sort"], "trending");
-        assert_eq!(site.get("/items?q=t&semantic=false").await.body["sort"], "relevance");
+        assert_eq!(
+            site.get("/items?q=t&semantic=false").await.body["sort"],
+            "relevance"
+        );
         let misspelt = site.get("/items?q=Shinnano&semantic=false").await.body;
-        let recognized = json!([{ "kind": "avatar", "slug": "shinano", "words": ["Shinnano"], "typo": true }]);
-        assert_eq!((&misspelt["recognized"], &misspelt["typo_tolerant"], &misspelt["name_typo"]), (&recognized, &json!(true), &json!(true)), "{misspelt}");
+        let recognized =
+            json!([{ "kind": "avatar", "slug": "shinano", "words": ["Shinnano"], "typo": true }]);
+        assert_eq!(
+            (
+                &misspelt["recognized"],
+                &misspelt["typo_tolerant"],
+                &misspelt["name_typo"]
+            ),
+            (&recognized, &json!(true), &json!(true)),
+            "{misspelt}"
+        );
         // head loads the first records only; the page stays the whole page
         let head = site.get("/items?per_page=2&head=1").await.body;
-        assert_eq!((head["items"].as_array().unwrap().len(), &head["per_page"]), (1, &json!(2)));
-        assert_eq!(site.get("/items?per_page=2&head=0").await.body["items"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            (head["items"].as_array().unwrap().len(), &head["per_page"]),
+            (1, &json!(2))
+        );
+        assert_eq!(
+            site.get("/items?per_page=2&head=0").await.body["items"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
 
-        let facets = site.get("/items/facets?category=none&without=category&without=free").await;
-        assert_eq!(keys(&facets.body), ["booth_categories", "categories", "features", "wider_counts"]);
+        let facets = site
+            .get("/items/facets?category=none&without=category&without=free")
+            .await;
+        assert_eq!(
+            keys(&facets.body),
+            ["booth_categories", "categories", "features", "wider_counts"]
+        );
         assert_eq!(facets.body["wider_counts"], json!([3, 0]));
         // without `kind` the search counts the items view, which leaves the avatar bodies out
-        assert_eq!(site.get("/items/facets?kind=avatar&without=kind").await.body["wider_counts"], json!([3]));
+        assert_eq!(
+            site.get("/items/facets?kind=avatar&without=kind")
+                .await
+                .body["wider_counts"],
+            json!([3])
+        );
 
         let batch = site.get("/items/batch?id=2&id=1&id=99").await;
-        let ids: Vec<&Value> = batch.body["items"].as_array().unwrap().iter().map(|i| &i["id"]).collect();
-        assert_eq!((ids, batch.headers.get("cache-control")), (vec![&json!(2), &json!(1)], None));
+        let ids: Vec<&Value> = batch.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| &i["id"])
+            .collect();
+        assert_eq!(
+            (ids, batch.headers.get("cache-control")),
+            (vec![&json!(2), &json!(1)], None)
+        );
         let one = site.get("/items/1").await;
-        assert_eq!((one.status, &one.body["id"], one.headers["cache-control"].to_str().unwrap()), (StatusCode::OK, &json!(1), crate::items::ITEMS_CACHE));
+        assert_eq!(
+            (
+                one.status,
+                &one.body["id"],
+                one.headers["cache-control"].to_str().unwrap()
+            ),
+            (StatusCode::OK, &json!(1), crate::items::ITEMS_CACHE)
+        );
         let unknown = site.get("/items/99").await;
-        assert_eq!((unknown.status, unknown.body["code"].as_str()), (StatusCode::NOT_FOUND, Some("unknown_item")));
+        assert_eq!(
+            (unknown.status, unknown.body["code"].as_str()),
+            (StatusCode::NOT_FOUND, Some("unknown_item"))
+        );
         assert_eq!(site.get("/items/x").await.body["code"], "bad_request");
         let feed = site.get("/items/feed?tag=none").await;
-        assert_eq!(feed.headers["content-type"], "application/rss+xml; charset=utf-8");
+        assert_eq!(
+            feed.headers["content-type"],
+            "application/rss+xml; charset=utf-8"
+        );
 
         let avatars = site.get("/avatars?q=SHI").await.body;
         assert_eq!(avatars["items"][0]["slug"], "shinano");
-        assert_eq!(site.get("/avatars?per_page=1&page=2").await.body["items"][0]["slug"], "airi");
+        assert_eq!(
+            site.get("/avatars?per_page=1&page=2").await.body["items"][0]["slug"],
+            "airi"
+        );
         assert_eq!(site.get("/categories").await.body, json!({ "items": [] }));
         // a required parameter missing: the problem names it
-        for path in ["/search/suggestions", "/search/suggestions?q=%20", "/items/batch", "/items/batch?id=x"] {
+        for path in [
+            "/search/suggestions",
+            "/search/suggestions?q=%20",
+            "/items/batch",
+            "/items/batch?id=x",
+        ] {
             let refused = site.get(path).await;
-            assert_eq!((refused.status, &refused.body["code"]), (StatusCode::BAD_REQUEST, &json!("bad_request")), "{path}");
-            assert_eq!(refused.headers["content-type"], "application/problem+json", "{path}");
-            let name = if path.starts_with("/items") { "`id`" } else { "`q`" };
-            assert!(refused.body["detail"].as_str().unwrap().contains(name), "{path}: {}", refused.body);
+            assert_eq!(
+                (refused.status, &refused.body["code"]),
+                (StatusCode::BAD_REQUEST, &json!("bad_request")),
+                "{path}"
+            );
+            assert_eq!(
+                refused.headers["content-type"], "application/problem+json",
+                "{path}"
+            );
+            let name = if path.starts_with("/items") {
+                "`id`"
+            } else {
+                "`q`"
+            };
+            assert!(
+                refused.body["detail"].as_str().unwrap().contains(name),
+                "{path}: {}",
+                refused.body
+            );
         }
         let suggested = site.get("/search/suggestions?q=shinano").await.body;
-        assert_eq!(keys(&suggested), ["avatars", "categories", "item_count", "items", "shops", "tags"]);
-        assert_eq!(site.get("/search/related?q=t").await.body, json!({ "searches": [] }));
+        assert_eq!(
+            keys(&suggested),
+            [
+                "avatars",
+                "categories",
+                "item_count",
+                "items",
+                "shops",
+                "tags"
+            ]
+        );
+        assert_eq!(
+            site.get("/search/related?q=t").await.body,
+            json!({ "searches": [] })
+        );
     })
     .await;
 }

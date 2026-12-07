@@ -57,8 +57,20 @@ fn row(a: &Authenticator, counter: u32, backup_eligible: bool) -> Row {
 fn a_well_formed_assertion_passes_the_public_checks() {
     let mut a = authenticator(Key::es384(4));
     a.counter = 7;
-    let ok = check_discover(signed(&a, &client("webauthn.get"), &a.auth_data(UP | UV | BE | BS, None))).unwrap();
-    assert_eq!((ok.credential_id.clone(), ok.user_handle.clone(), ok.sign_count), (a.credential_id.clone(), Some(HANDLE.to_vec()), 7));
+    let ok = check_discover(signed(
+        &a,
+        &client("webauthn.get"),
+        &a.auth_data(UP | UV | BE | BS, None),
+    ))
+    .unwrap();
+    assert_eq!(
+        (
+            ok.credential_id.clone(),
+            ok.user_handle.clone(),
+            ok.sign_count
+        ),
+        (a.credential_id.clone(), Some(HANDLE.to_vec()), 7)
+    );
     // extensions, flagged, as one CBOR map
     let mut with_extensions = a.auth_data(UP | UV | 0x80, None);
     with_extensions.push(0xa0);
@@ -78,14 +90,26 @@ fn every_public_field_is_checked_before_any_lookup() {
     };
     edit("type", &|v| v["type"] = json!("public-key "));
     edit("rawId", &|v| v["rawId"] = json!(to_b64url(b"another")));
-    edit("padded id", &|v| v["id"] = json!(format!("{}=", v["id"].as_str().unwrap())));
+    edit("padded id", &|v| {
+        v["id"] = json!(format!("{}=", v["id"].as_str().unwrap()))
+    });
     edit("empty id", &|v| v["id"] = json!(""));
     edit("long id", &|v| v["id"] = json!(to_b64url(&[1; 1024])));
-    edit("handle absent", &|v| v["response"]["userHandle"] = Value::Null);
-    edit("short handle", &|v| v["response"]["userHandle"] = json!(to_b64url(&[9; 15])));
-    edit("padded handle", &|v| v["response"]["userHandle"] = json!(format!("{}==", to_b64url(&HANDLE))));
-    edit("empty signature", &|v| v["response"]["signature"] = json!(""));
-    edit("long signature", &|v| v["response"]["signature"] = json!(to_b64url(&[1; 4628])));
+    edit("handle absent", &|v| {
+        v["response"]["userHandle"] = Value::Null
+    });
+    edit("short handle", &|v| {
+        v["response"]["userHandle"] = json!(to_b64url(&[9; 15]))
+    });
+    edit("padded handle", &|v| {
+        v["response"]["userHandle"] = json!(format!("{}==", to_b64url(&HANDLE)))
+    });
+    edit("empty signature", &|v| {
+        v["response"]["signature"] = json!("")
+    });
+    edit("long signature", &|v| {
+        v["response"]["signature"] = json!(to_b64url(&[1; 4628]))
+    });
     for (what, v) in refused {
         assert_eq!(check_discover(v).err(), Some(Rejected), "{what}");
     }
@@ -96,24 +120,36 @@ fn every_public_field_is_checked_before_any_lookup() {
     c = client("webauthn.get");
     c["challenge"] = json!(to_b64url(b"another challenge"));
     assert!(check_discover(with_client(c)).is_err(), "challenge");
-    for origin in ["http://localhost:3001", "https://localhost:3000", "http://evil.localhost:3000"] {
+    for origin in [
+        "http://localhost:3001",
+        "https://localhost:3000",
+        "http://evil.localhost:3000",
+    ] {
         let mut c = client("webauthn.get");
         c["origin"] = json!(origin);
         assert!(check_discover(with_client(c)).is_err(), "{origin}");
     }
-    for (key, value) in [("crossOrigin", json!(true)), ("crossOrigin", json!("false")), ("topOrigin", json!(ORIGIN))] {
+    for (key, value) in [
+        ("crossOrigin", json!(true)),
+        ("crossOrigin", json!("false")),
+        ("topOrigin", json!(ORIGIN)),
+    ] {
         let mut c = client("webauthn.get");
         c[key] = value;
         assert!(check_discover(with_client(c)).is_err(), "{key}");
     }
     let mut long = client("webauthn.get");
     long["padding"] = json!("x".repeat(4096));
-    assert!(check_discover(with_client(long)).is_err(), "clientDataJSON over 4096 bytes");
+    assert!(
+        check_discover(with_client(long)).is_err(),
+        "clientDataJSON over 4096 bytes"
+    );
     let not_json = a.assertion_json(b"{", &good);
     assert!(check_discover(not_json).is_err());
 
     let with_auth_data = |d: Vec<u8>| signed(&a, &client("webauthn.get"), &d);
-    let other_rp = Authenticator::new(Key::es384(4), "http://other.localhost:3000").auth_data(UP | UV, None);
+    let other_rp =
+        Authenticator::new(Key::es384(4), "http://other.localhost:3000").auth_data(UP | UV, None);
     let mut trailing = good.clone();
     trailing.push(0);
     let mut not_a_map = a.auth_data(UP | UV | 0x80, None);
@@ -142,8 +178,24 @@ fn a_step_up_takes_its_own_handle_or_none() {
         read(v)
     };
     assert!(check(&rp, CHALLENGE, &assertion(None), Handle::Expect(&HANDLE)).is_ok());
-    assert!(check(&rp, CHALLENGE, &assertion(Some(&HANDLE)), Handle::Expect(&HANDLE)).is_ok());
-    assert!(check(&rp, CHALLENGE, &assertion(Some(&[8; 16])), Handle::Expect(&HANDLE)).is_err());
+    assert!(
+        check(
+            &rp,
+            CHALLENGE,
+            &assertion(Some(&HANDLE)),
+            Handle::Expect(&HANDLE)
+        )
+        .is_ok()
+    );
+    assert!(
+        check(
+            &rp,
+            CHALLENGE,
+            &assertion(Some(&[8; 16])),
+            Handle::Expect(&HANDLE)
+        )
+        .is_err()
+    );
     assert!(check(&rp, CHALLENGE, &assertion(None), Handle::Discover).is_err());
 }
 
@@ -151,31 +203,83 @@ fn a_step_up_takes_its_own_handle_or_none() {
 fn after_the_signature_the_counter_grows_and_backup_eligibility_stays() {
     let mut a = authenticator(Key::ml_dsa(ML_DSA_44, 3));
     let verify = |a: &Authenticator, flags: u8, stored: Row| {
-        let checked = check_discover(signed(a, &client("webauthn.get"), &a.auth_data(flags, None))).unwrap();
+        let checked = check_discover(signed(
+            a,
+            &client("webauthn.get"),
+            &a.auth_data(flags, None),
+        ))
+        .unwrap();
         verify_once(&checked, Some(&stored))
     };
     a.counter = 0;
-    assert_eq!(verify(&a, UP | UV | BE, row(&a, 0, true)), Ok(Verified { counter: 0, backup_state: false }));
-    assert_eq!(verify(&a, UP | UV | BE, row(&a, 3, true)), Err(Rejected), "a counter that stops at 0");
+    assert_eq!(
+        verify(&a, UP | UV | BE, row(&a, 0, true)),
+        Ok(Verified {
+            counter: 0,
+            backup_state: false
+        })
+    );
+    assert_eq!(
+        verify(&a, UP | UV | BE, row(&a, 3, true)),
+        Err(Rejected),
+        "a counter that stops at 0"
+    );
     a.counter = 5;
-    assert_eq!(verify(&a, UP | UV | BE | BS, row(&a, 4, true)), Ok(Verified { counter: 5, backup_state: true }));
-    assert_eq!(verify(&a, UP | UV | BE | BS, row(&a, 0, true)), Ok(Verified { counter: 5, backup_state: true }));
-    assert_eq!(verify(&a, UP | UV | BE, row(&a, 5, true)), Err(Rejected), "a replayed counter");
-    assert_eq!(verify(&a, UP | UV | BE, row(&a, 9, true)), Err(Rejected), "a counter that went back");
-    assert_eq!(verify(&a, UP | UV | BE, row(&a, 4, false)), Err(Rejected), "BE set later");
-    assert_eq!(verify(&a, UP | UV, row(&a, 4, true)), Err(Rejected), "BE cleared");
+    assert_eq!(
+        verify(&a, UP | UV | BE | BS, row(&a, 4, true)),
+        Ok(Verified {
+            counter: 5,
+            backup_state: true
+        })
+    );
+    assert_eq!(
+        verify(&a, UP | UV | BE | BS, row(&a, 0, true)),
+        Ok(Verified {
+            counter: 5,
+            backup_state: true
+        })
+    );
+    assert_eq!(
+        verify(&a, UP | UV | BE, row(&a, 5, true)),
+        Err(Rejected),
+        "a replayed counter"
+    );
+    assert_eq!(
+        verify(&a, UP | UV | BE, row(&a, 9, true)),
+        Err(Rejected),
+        "a counter that went back"
+    );
+    assert_eq!(
+        verify(&a, UP | UV | BE, row(&a, 4, false)),
+        Err(Rejected),
+        "BE set later"
+    );
+    assert_eq!(
+        verify(&a, UP | UV, row(&a, 4, true)),
+        Err(Rejected),
+        "BE cleared"
+    );
 }
 
 #[test]
 fn a_row_that_does_not_fit_fails_closed() {
     let mut a = authenticator(Key::es384(4));
     a.counter = 1;
-    let checked = check_discover(signed(&a, &client("webauthn.get"), &a.auth_data(UP | UV | BE | BS, None))).unwrap();
+    let checked = check_discover(signed(
+        &a,
+        &client("webauthn.get"),
+        &a.auth_data(UP | UV | BE | BS, None),
+    ))
+    .unwrap();
     assert!(verify_once(&checked, Some(&row(&a, 0, true))).is_ok());
     assert_eq!(verify_once(&checked, None), Err(Rejected));
     let mut other_alg = row(&a, 0, true);
     other_alg.algorithm = ML_DSA_44 as i32;
-    assert_eq!(verify_once(&checked, Some(&other_alg)), Err(Rejected), "the column and the key disagree");
+    assert_eq!(
+        verify_once(&checked, Some(&other_alg)),
+        Err(Rejected),
+        "the column and the key disagree"
+    );
     let mut unreadable = row(&a, 0, true);
     unreadable.passkey = None;
     assert_eq!(verify_once(&checked, Some(&unreadable)), Err(Rejected));
@@ -187,5 +291,8 @@ fn a_row_that_does_not_fit_fails_closed() {
     assert_eq!(verify_once(&checked, Some(&banned)), Err(Rejected));
     // another key of the same algorithm: the signature fails
     let stranger = authenticator(Key::es384(5));
-    assert_eq!(verify_once(&checked, Some(&row(&stranger, 0, true))), Err(Rejected));
+    assert_eq!(
+        verify_once(&checked, Some(&row(&stranger, 0, true))),
+        Err(Rejected)
+    );
 }

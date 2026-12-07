@@ -1,16 +1,16 @@
 //! Job implementations. Each returns a one-line summary; progress/cancel go through `Ctx`.
 
-mod avatar_kit;
-mod crawl;
-mod embed;
-mod enrich;
-mod localize;
 #[cfg(test)]
 mod ai_params_tests;
+mod avatar_kit;
+mod crawl;
 #[cfg(test)]
 mod crawl_params_tests;
+mod embed;
+mod enrich;
 #[cfg(test)]
 mod enrich_tests;
+mod localize;
 #[cfg(test)]
 mod localize_extra_tests;
 #[cfg(test)]
@@ -44,36 +44,67 @@ pub struct Ctx<'a> {
 
 impl<'a> Ctx<'a> {
     pub fn new(pool: &'a PgPool, booth: &'a Booth, provider: &'a Provider, id: i64) -> Self {
-        Self { pool, booth, provider, id, again: false, last_write: None }
+        Self {
+            pool,
+            booth,
+            provider,
+            id,
+            again: false,
+            last_write: None,
+        }
     }
 
     /// Records progress (throttled to one write per 2 s unless `force`); returns false once cancel was requested.
-    pub async fn progress(&mut self, done: i64, total: Option<i64>, message: &str, force: bool) -> Result<bool> {
-        if !force && self.last_write.is_some_and(|t| t.elapsed() < Duration::from_secs(2)) {
+    pub async fn progress(
+        &mut self,
+        done: i64,
+        total: Option<i64>,
+        message: &str,
+        force: bool,
+    ) -> Result<bool> {
+        if !force
+            && self
+                .last_write
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(2))
+        {
             return Ok(true);
         }
         self.last_write = Some(Instant::now());
-        let status: String = sqlx::query_scalar("update jobs set done = $2, total = $3, message = $4 where id = $1 returning status")
-            .bind(self.id)
-            .bind(done)
-            .bind(total)
-            .bind(message)
-            .fetch_one(self.pool)
-            .await?;
+        let status: String = sqlx::query_scalar(
+            "update jobs set done = $2, total = $3, message = $4 where id = $1 returning status",
+        )
+        .bind(self.id)
+        .bind(done)
+        .bind(total)
+        .bind(message)
+        .fetch_one(self.pool)
+        .await?;
         Ok(status != "cancelling")
     }
 
     pub async fn log(&self, line: &str) -> Result<()> {
         let stamped = format!("{} {line}\n", chrono_now());
         // keep only the newest ~16 KB
-        sqlx::query("update jobs set log = right(log || $2, 16000) where id = $1").bind(self.id).bind(stamped).execute(self.pool).await?;
+        sqlx::query("update jobs set log = right(log || $2, 16000) where id = $1")
+            .bind(self.id)
+            .bind(stamped)
+            .execute(self.pool)
+            .await?;
         Ok(())
     }
 }
 
 fn chrono_now() -> String {
-    let s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    format!("[{:02}:{:02}:{:02}Z]", (s / 3600) % 24, (s / 60) % 60, s % 60)
+    let s = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    format!(
+        "[{:02}:{:02}:{:02}Z]",
+        (s / 3600) % 24,
+        (s / 60) % 60,
+        s % 60
+    )
 }
 
 pub async fn bump_catalog(pool: &PgPool) -> Result<()> {

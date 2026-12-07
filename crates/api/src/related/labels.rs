@@ -27,7 +27,11 @@ struct Label {
 impl Label {
     /// Its keywords count: search finds the tag's items by them as by its values (tag_words.rs).
     fn spellings(&self) -> impl Iterator<Item = &str> {
-        self.values.iter().flatten().chain(self.keywords.iter()).map(|v| &**v)
+        self.values
+            .iter()
+            .flatten()
+            .chain(self.keywords.iter())
+            .map(|v| &**v)
     }
 }
 
@@ -36,7 +40,9 @@ impl TagLabels {
         // pick one row per canonical tag, preferring an exact spelling match when case/width variants both exist
         let mut chosen: FxHashMap<&str, (&TagRow, bool)> = FxHashMap::default();
         for r in rows {
-            let Some(t) = tags.id(&fold(&r.tag)) else { continue };
+            let Some(t) = tags.id(&fold(&r.tag)) else {
+                continue;
+            };
             let canonical = tags.name(t);
             let exact = r.tag == canonical;
             match chosen.get(canonical) {
@@ -51,8 +57,14 @@ impl TagLabels {
         for (canonical, (r, _)) in chosen {
             let row = out.rows.len() as u32;
             let values = std::array::from_fn(|k| r.values[k].as_deref().map(Box::from));
-            let label = Label { values, keywords: r.keywords.iter().map(|k| Box::from(k.as_str())).collect() };
-            for spelling in std::iter::once(r.tag.as_str()).chain(label.spellings()).map(compact) {
+            let label = Label {
+                values,
+                keywords: r.keywords.iter().map(|k| Box::from(k.as_str())).collect(),
+            };
+            for spelling in std::iter::once(r.tag.as_str())
+                .chain(label.spellings())
+                .map(compact)
+            {
                 for form in forms(&spelling) {
                     let rows = out.spelt.entry(form.into()).or_default();
                     if rows.last() != Some(&row) {
@@ -82,10 +94,17 @@ impl TagLabels {
 
     /// The forms (`forms`) of the values in `LANGUAGES[k]` of the tags with a tag, value or keyword that respells one
     /// of `phrases`: what that language calls them.
-    pub(super) fn translations<'p>(&self, k: usize, phrases: impl IntoIterator<Item = &'p str>) -> FxHashSet<String> {
+    pub(super) fn translations<'p>(
+        &self,
+        k: usize,
+        phrases: impl IntoIterator<Item = &'p str>,
+    ) -> FxHashSet<String> {
         let mut out = FxHashSet::default();
         for phrase in phrases.into_iter().map(compact) {
-            for &row in forms(&phrase).filter_map(|form| self.spelt.get(form)).flatten() {
+            for &row in forms(&phrase)
+                .filter_map(|form| self.spelt.get(form))
+                .flatten()
+            {
                 if let Some(value) = self.rows[row as usize].values[k].as_deref().map(compact) {
                     out.extend(forms(&value).map(str::to_owned));
                 }
@@ -122,7 +141,10 @@ impl AvatarNames {
                     phrases.insert(name.clone());
                 }
             } else if !name.is_ascii() && chars.len() >= 2 {
-                out.inside.entry((chars[0], chars[1])).or_default().push(chars);
+                out.inside
+                    .entry((chars[0], chars[1]))
+                    .or_default()
+                    .push(chars);
             }
             out.exact.insert(name);
         }
@@ -134,16 +156,22 @@ impl AvatarNames {
     pub(crate) fn named_in(&self, tag: &str) -> bool {
         let chars: Vec<char> = tag.chars().collect();
         self.exact.contains(tag)
-            || tag.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| self.words.contains(w))
+            || tag
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|w| self.words.contains(w))
             || self.phrases.iter().any(|p| {
                 tag.match_indices(p.as_str()).any(|(i, _)| {
                     let before = tag[..i].chars().next_back();
                     let after = tag[i + p.len()..].chars().next();
-                    !before.is_some_and(|c| c.is_ascii_alphanumeric()) && !after.is_some_and(|c| c.is_ascii_alphanumeric())
+                    !before.is_some_and(|c| c.is_ascii_alphanumeric())
+                        && !after.is_some_and(|c| c.is_ascii_alphanumeric())
                 })
             })
-            || (0..chars.len().saturating_sub(1))
-                .any(|i| self.inside.get(&(chars[i], chars[i + 1])).is_some_and(|names| names.iter().any(|n| chars[i..].starts_with(n))))
+            || (0..chars.len().saturating_sub(1)).any(|i| {
+                self.inside
+                    .get(&(chars[i], chars[i + 1]))
+                    .is_some_and(|names| names.iter().any(|n| chars[i..].starts_with(n)))
+            })
     }
 }
 
@@ -162,6 +190,10 @@ pub(super) fn forms(s: &str) -> impl Iterator<Item = &str> {
     if s.is_empty() {
         return [None, None, None].into_iter().flatten();
     }
-    let stem = |suffix: &str| s.strip_suffix(suffix).filter(|rest| rest.len() >= 2 && rest.as_bytes().last().is_some_and(u8::is_ascii_lowercase));
+    let stem = |suffix: &str| {
+        s.strip_suffix(suffix).filter(|rest| {
+            rest.len() >= 2 && rest.as_bytes().last().is_some_and(u8::is_ascii_lowercase)
+        })
+    };
     [Some(s), stem("s"), stem("es")].into_iter().flatten()
 }

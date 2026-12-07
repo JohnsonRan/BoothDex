@@ -3,8 +3,8 @@ use std::net::IpAddr;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 use argon2::Argon2;
+use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 
 use crate::error::Refusal;
 use crate::limit::Check;
@@ -29,7 +29,9 @@ impl LoginThrottle {
     fn locked_at(&self, key: &str, now: Instant) -> Option<Duration> {
         let map = self.0.lock().unwrap();
         let (_, start) = map.get(key).filter(|(n, _)| *n >= MAX_FAILURES)?;
-        LOCKOUT.checked_sub(now.duration_since(*start)).filter(|left| !left.is_zero())
+        LOCKOUT
+            .checked_sub(now.duration_since(*start))
+            .filter(|left| !left.is_zero())
     }
     /// True when this failure locks the key: once per window, at exactly `MAX_FAILURES`.
     pub(crate) fn fail(&self, key: &str) -> bool {
@@ -51,7 +53,10 @@ impl LoginThrottle {
 static ARGON2_SEMAPHORE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
 
 async fn argon2<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, ApiError> {
-    let permit = ARGON2_SEMAPHORE.acquire().await.map_err(|e| anyhow::anyhow!("{e}"))?;
+    let permit = ARGON2_SEMAPHORE
+        .acquire()
+        .await
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
     Ok(tokio::task::spawn_blocking(move || {
         let _permit = permit;
         f()
@@ -60,13 +65,22 @@ async fn argon2<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Re
 }
 
 pub async fn hash_password(password: String) -> Result<String, ApiError> {
-    argon2(move || Argon2::default().hash_password(password.as_bytes()).map(|h| h.to_string()))
-        .await?
-        .map_err(|e| anyhow::anyhow!("hash: {e}").into())
+    argon2(move || {
+        Argon2::default()
+            .hash_password(password.as_bytes())
+            .map(|h| h.to_string())
+    })
+    .await?
+    .map_err(|e| anyhow::anyhow!("hash: {e}").into())
 }
 
 pub(super) async fn verify_password(password: String, hash: String) -> Result<bool, ApiError> {
-    argon2(move || Argon2::default().verify_password(password.as_bytes(), hash.as_str()).is_ok()).await
+    argon2(move || {
+        Argon2::default()
+            .verify_password(password.as_bytes(), hash.as_str())
+            .is_ok()
+    })
+    .await
 }
 
 pub(super) fn valid_password(p: &str) -> bool {
@@ -77,14 +91,26 @@ pub(super) fn valid_password(p: &str) -> bool {
 /// drawn from the IP's `auth` bucket, and failures count against the username, so a session cookie alone can't be
 /// used to guess the password and take the account over. Returns the hash it checked against, for a caller that must
 /// see it unchanged under a lock.
-pub(super) async fn check_own_password(s: &AppState, ip: IpAddr, user_id: i64, password: String, wrong: Refusal) -> Result<String, ApiError> {
+pub(super) async fn check_own_password(
+    s: &AppState,
+    ip: IpAddr,
+    user_id: i64,
+    password: String,
+    wrong: Refusal,
+) -> Result<String, ApiError> {
     s.limits.auth.check(ip)?;
     let (username, hash): (String, String) =
-        sqlx::query_as("select username, password_hash from users where id = $1").bind(user_id).fetch_one(&s.pool).await?;
+        sqlx::query_as("select username, password_hash from users where id = $1")
+            .bind(user_id)
+            .fetch_one(&s.pool)
+            .await?;
     let key = username.to_lowercase();
     // its 429 and its time left are visible: the caller is signed in to this account
     if let Some(left) = s.throttle.locked_for(&key) {
-        return Err(ApiError::Locked(Refusal::TooManyAttempts, left.as_secs() + u64::from(left.subsec_nanos() > 0)));
+        return Err(ApiError::Locked(
+            Refusal::TooManyAttempts,
+            left.as_secs() + u64::from(left.subsec_nanos() > 0),
+        ));
     }
     if !verify_password(password, hash.clone()).await? {
         let locked_now = s.throttle.fail(&key);
@@ -105,7 +131,10 @@ pub(super) fn log_attempt(event: &str, account: Option<&str>, ip: IpAddr) {
 pub(super) fn log_failure(event: &str, account: Option<&str>, ip: IpAddr, locked_now: bool) {
     log_attempt(event, account, ip);
     if locked_now {
-        eprintln!("warn: sign-in locked: {} after {MAX_FAILURES} failed password checks, the last from {ip}", who(account));
+        eprintln!(
+            "warn: sign-in locked: {} after {MAX_FAILURES} failed password checks, the last from {ip}",
+            who(account)
+        );
     }
 }
 
@@ -115,22 +144,25 @@ fn who(account: Option<&str>) -> String {
 
 /// Hash used to equalise login timing for unknown users.
 pub fn dummy_hash() -> String {
-    Argon2::default().hash_password(b"timing-equaliser-not-a-password").expect("argon2").to_string()
+    Argon2::default()
+        .hash_password(b"timing-equaliser-not-a-password")
+        .expect("argon2")
+        .to_string()
 }
 
 #[cfg(test)]
 mod tests {
+    use axum::Json;
     use axum::extract::State;
     use axum::http::StatusCode;
     use axum::response::IntoResponse;
-    use axum::Json;
     use sqlx::PgPool;
 
     use super::*;
     use crate::account::profile::{ChangePassword, DeleteAccount};
-    use crate::v1::account::{change_password, delete_me};
     use crate::account::test_state;
     use crate::account::tests::{headers, signed_in};
+    use crate::v1::account::{change_password, delete_me};
 
     #[test]
     fn throttle_blocks_after_limit() {
@@ -175,8 +207,13 @@ mod tests {
         let t = LoginThrottle::default();
         let start = Instant::now();
         let now = start + LOCKOUT;
-        t.0.lock().unwrap().insert("expired".into(), (MAX_FAILURES, start));
-        assert_eq!(t.locked_at("expired", now - Duration::from_nanos(1)), Some(Duration::from_nanos(1)));
+        t.0.lock()
+            .unwrap()
+            .insert("expired".into(), (MAX_FAILURES, start));
+        assert_eq!(
+            t.locked_at("expired", now - Duration::from_nanos(1)),
+            Some(Duration::from_nanos(1))
+        );
         assert!(t.locked_at("expired", now).is_none());
         t.fail_at("expired", now);
         assert_eq!(t.0.lock().unwrap()["expired"], (1, now));
@@ -229,7 +266,10 @@ mod tests {
             }
         })
         .await;
-        assert!(returned.is_ok(), "permit must return after closure finishes");
+        assert!(
+            returned.is_ok(),
+            "permit must return after closure finishes"
+        );
         assert_eq!(ARGON2_SEMAPHORE.available_permits(), 4);
     }
 
@@ -239,10 +279,15 @@ mod tests {
         signed_in(&pool).await;
         let state = test_state(pool.clone());
         let change = |ip: [u8; 4]| {
-            change_password(State(state.clone()), crate::limit::ClientIp(ip.into()), headers(), Json(ChangePassword {
-                current: "not-the-password".into(),
-                new: "0123456789".into(),
-            }))
+            change_password(
+                State(state.clone()),
+                crate::limit::ClientIp(ip.into()),
+                headers(),
+                Json(ChangePassword {
+                    current: "not-the-password".into(),
+                    new: "0123456789".into(),
+                }),
+            )
         };
         fn status<T: IntoResponse>(r: Result<T, ApiError>) -> StatusCode {
             r.into_response().status()
@@ -252,18 +297,35 @@ mod tests {
         let busy = [203, 0, 113, 1];
         while state.limits.auth.check(busy.into()).is_ok() {}
         assert_eq!(status(change(busy).await), StatusCode::TOO_MANY_REQUESTS);
-        let delete = delete_me(State(state.clone()), crate::limit::ClientIp(busy.into()), headers(), Json(DeleteAccount { password: "x".into() }));
+        let delete = delete_me(
+            State(state.clone()),
+            crate::limit::ClientIp(busy.into()),
+            headers(),
+            Json(DeleteAccount {
+                password: "x".into(),
+            }),
+        );
         assert_eq!(status(delete.await), StatusCode::TOO_MANY_REQUESTS);
 
         // wrong guesses from many IPs lock the account's name, as failed sign-ins do
         for i in 0..MAX_FAILURES as u8 {
-            assert_eq!(status(change([198, 51, 100, i]).await), StatusCode::FORBIDDEN);
+            assert_eq!(
+                status(change([198, 51, 100, i]).await),
+                StatusCode::FORBIDDEN
+            );
         }
         // the lockout says when it lifts, rounded up to a whole second
         let locked = change([198, 51, 100, 200]).await.into_response();
         assert_eq!(locked.status(), StatusCode::TOO_MANY_REQUESTS);
-        let retry_after: u64 = locked.headers()["retry-after"].to_str().unwrap().parse().unwrap();
-        assert!((LOCKOUT.as_secs() - 60..=LOCKOUT.as_secs()).contains(&retry_after), "{retry_after}");
+        let retry_after: u64 = locked.headers()["retry-after"]
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(
+            (LOCKOUT.as_secs() - 60..=LOCKOUT.as_secs()).contains(&retry_after),
+            "{retry_after}"
+        );
         assert!(state.throttle.blocked("a"));
     }
 }
