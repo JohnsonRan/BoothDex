@@ -358,7 +358,7 @@ export const zh = {
   "passkey.exists": "此设备上已为该账号注册过同一把通行密钥",
   "passkey.limit": "每个账号最多保存 20 把通行密钥",
   "passkey.unknown": "找不到该通行密钥",
-  "passkey.badName": "名称无效或包含敏感信息，请换一个简短设备名称",
+  "passkey.badName": "名称需为 1–64 个字符",
   "passkey.none": "此账号还没有注册通行密钥",
   "passkey.failed": "通行密钥验证失败，请重试",
   "reauth.title": "确认你的身份",

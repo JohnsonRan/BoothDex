@@ -383,8 +383,7 @@ export const ja: Dict = {
   "passkey.exists": "このパスキーはすでにこのアカウントに登録されています",
   "passkey.limit": "1 アカウントあたり最大 20 個まで登録できます",
   "passkey.unknown": "パスキーが見つかりません",
-  "passkey.badName":
-    "機密情報やカード番号を含まない短い端末名を入力してください",
+  "passkey.badName": "名前は 1〜64 文字で入力してください",
   "passkey.none": "このアカウントにはパスキーが登録されていません",
   "passkey.failed": "パスキーの検証に失敗しました。もう一度お試しください",
   "reauth.title": "本人確認",

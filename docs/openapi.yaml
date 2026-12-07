@@ -2445,7 +2445,7 @@ components:
               items: { type: string, enum: [usb, nfc, ble, smart-card, hybrid, internal] }
 
     PasskeyName:
-      description: 1 to 64 characters; a value that looks like a password, key, token or card number is refused.
+      description: 1 to 64 characters once trimmed.
       type: string
       minLength: 1
       maxLength: 64
