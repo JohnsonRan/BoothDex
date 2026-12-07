@@ -612,8 +612,8 @@ fn owned_avatars_do_not_take_over_a_history_without_avatar_items() {
     assert!(!with_owned.contains(catalog.doc(101).unwrap()));
 }
 
-/// A cluster's scoped search takes the owned avatars, the cluster's own first, then in registration order, and none
-/// for a cluster without avatar items.
+/// A cluster's scoped search takes up to three eligible owned avatars, the cluster's own first, then in registration
+/// order, and none for a cluster without avatar items.
 #[test]
 fn cluster_scope_prefers_owned_avatars() {
     let now = 1_700_000_000i64;
@@ -633,14 +633,89 @@ fn cluster_scope_prefers_owned_avatars() {
             .collect()
     };
     let top = |ids: &[i64], owned: &[&str]| {
-        super::candidates::cluster_top_avatars(&catalog, &cluster(ids), &slugs(owned))
+        super::candidates::cluster_top_avatars_with_min(&catalog, &cluster(ids), &slugs(owned), 1)
     };
 
     assert!(top(&[7], &["c-own"]).is_empty());
     assert_eq!(
         top(&[1, 2, 3, 6], &["e-own", "b-own", "gone", "c-own", "d-own"]),
-        ["c-own", "b-own", "e-own", "d-own"]
+        ["c-own", "b-own", "e-own"]
     );
     // without an owned avatar in the catalogue, the cluster's own avatars
     assert_eq!(top(&[1, 2, 3, 6], &["gone"]), ["c-own", "b-own", "other"]);
+    // with the production HNSW cutoff, owned avatars below it fall back to the cluster's history
+    assert_eq!(
+        super::candidates::cluster_top_avatars(
+            &catalog,
+            &cluster(&[1, 2, 3, 6]),
+            &slugs(&["e-own", "b-own", "c-own", "d-own"]),
+        ),
+        ["c-own", "b-own", "other"]
+    );
+}
+
+/// Niche owned avatars below the scoped HNSW cutoff neither disable the cluster's history scope nor consume a slot.
+#[test]
+fn cluster_scope_ignores_niche_owned_avatars_below_cutoff() {
+    let now = 1_700_000_000i64;
+    let mut docs = Vec::new();
+    docs.extend((1..=5).map(|id| fits(id, "s", &["manuka"], "hair", 10)));
+    docs.extend((11..=14).map(|id| fits(id, "s", &["c-pop"], "hair", 10)));
+    docs.extend((21..=23).map(|id| fits(id, "s", &["b-pop"], "hair", 10)));
+    docs.extend((31..=33).map(|id| fits(id, "s", &["d-pop"], "hair", 10)));
+    docs.extend((41..=43).map(|id| fits(id, "s", &["e-pop"], "hair", 10)));
+    docs.push(fits(51, "s", &["epbopo"], "hair", 10));
+    docs.extend((52..=53).map(|id| fits(id, "s", &["other-niche"], "hair", 10)));
+    docs.push(fits(60, "s", &[], "world--prop", 10));
+    let catalog = Catalog::build(docs, now, None).unwrap();
+    let cluster = |items: &[(i64, f32)]| -> Vec<(u32, f32)> {
+        items
+            .iter()
+            .map(|&(id, w)| (catalog.doc(id).unwrap(), w))
+            .collect()
+    };
+
+    // owning only niche avatars below min_items falls back to the cluster's eligible history avatar
+    let manuka_cluster = cluster(&[(1, 1.0), (2, 1.0), (3, 1.0)]);
+    assert_eq!(
+        super::candidates::cluster_top_avatars_with_min(
+            &catalog,
+            &manuka_cluster,
+            &slugs(&["epbopo"]),
+            3,
+        ),
+        ["manuka"]
+    );
+    assert_eq!(
+        super::candidates::cluster_top_avatars_with_min(
+            &catalog,
+            &manuka_cluster,
+            &slugs(&["epbopo", "other-niche"]),
+            3,
+        ),
+        ["manuka"]
+    );
+
+    // owning both niche and popular avatars selects up to 3 popular ones; niche avatars do not consume a slot
+    let mixed_cluster = cluster(&[(51, 3.0), (11, 1.0), (12, 1.0), (21, 1.0)]);
+    assert_eq!(
+        super::candidates::cluster_top_avatars_with_min(
+            &catalog,
+            &mixed_cluster,
+            &slugs(&["epbopo", "e-pop", "other-niche", "b-pop", "c-pop", "d-pop"]),
+            3,
+        ),
+        ["c-pop", "b-pop", "e-pop"]
+    );
+
+    // a non-avatar cluster still returns empty even with eligible owned avatars
+    assert!(
+        super::candidates::cluster_top_avatars_with_min(
+            &catalog,
+            &cluster(&[(60, 1.0)]),
+            &slugs(&["c-pop", "epbopo"]),
+            3,
+        )
+        .is_empty()
+    );
 }

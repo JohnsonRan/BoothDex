@@ -8,6 +8,8 @@ mod avatars;
 mod recall;
 
 pub(super) use avatars::cluster_top_avatars;
+#[cfg(test)]
+pub(super) use avatars::cluster_top_avatars_with_min;
 
 const BROAD_TAG_SHARE: f32 = 0.15;
 /// The tag score divides the matched affinity by the root of an item's tag count, at least this many, so a long tag

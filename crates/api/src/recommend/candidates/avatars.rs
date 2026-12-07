@@ -48,13 +48,27 @@ pub(super) fn avatar_affinity(raw: FxHashMap<u32, f32>, owned: &[u32]) -> FxHash
     aff
 }
 
-/// Avatar slugs that scope a cluster's neighbour search; none for a cluster without avatar items. The owned avatars
-/// come first by their weight in the cluster, then in registration order; without one in the catalogue, the cluster's
-/// top avatars that carry at least `MIN_AVATAR_SHARE` of its avatar weight.
+/// Avatar slugs that scope a cluster's neighbour search; none for a cluster without avatar items. Owned avatars large
+/// enough for scoped HNSW come first by their weight in the cluster, then in registration order; without an eligible
+/// owned avatar, the cluster's top avatars that carry at least `MIN_AVATAR_SHARE` of its avatar weight.
 pub(crate) fn cluster_top_avatars(
     catalog: &Catalog,
     cluster_docs: &[(u32, f32)],
     owned_slugs: &[String],
+) -> Vec<String> {
+    cluster_top_avatars_with_min(
+        catalog,
+        cluster_docs,
+        owned_slugs,
+        super::super::hnsw::MIN_SCOPED_AVATAR_ITEMS,
+    )
+}
+
+pub(crate) fn cluster_top_avatars_with_min(
+    catalog: &Catalog,
+    cluster_docs: &[(u32, f32)],
+    owned_slugs: &[String],
+    min_items: u64,
 ) -> Vec<String> {
     let mut avatar_seed_w = 0.0f32;
     let mut counts: FxHashMap<u32, f32> = FxHashMap::default();
@@ -71,13 +85,17 @@ pub(crate) fn cluster_top_avatars(
     if avatar_seed_w <= 0.0 {
         return Vec::new();
     }
-    let mut owned = owned_ids(catalog, owned_slugs);
+    let mut owned: Vec<u32> = owned_ids(catalog, owned_slugs)
+        .into_iter()
+        .filter(|&a| catalog.avatars.len(catalog.profile.avatar_name(a)) >= min_items)
+        .collect();
     if !owned.is_empty() {
         let weight = |a: &u32| counts.get(a).copied().unwrap_or(0.0);
         // a stable sort keeps registration order among equal weights
         owned.sort_by(|a, b| weight(b).total_cmp(&weight(a)));
         return owned
             .into_iter()
+            .take(MAX_CLUSTER_AVATARS)
             .map(|a| catalog.profile.avatar_name(a).to_owned())
             .collect();
     }
