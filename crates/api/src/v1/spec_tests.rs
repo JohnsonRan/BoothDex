@@ -116,7 +116,7 @@ fn token(key: &str) -> String {
 /// Panics unless the answer to `method` `path` (relative to `/api/v1`, its query included) is one the spec gives for
 /// the operation and `status`: the media type the spec names, and a JSON body of its schema. An error status the
 /// operation does not list, or a path no operation serves, must answer a `Problem`, as the spec's conventions say.
-pub(super) fn check(method: &Method, path: &str, status: StatusCode, media: Option<&str>, body: &str) {
+pub(crate) fn check(method: &Method, path: &str, status: StatusCode, media: Option<&str>, body: &str) {
     let path = path.split('?').next().unwrap();
     let media = media.map(|m| m.split(';').next().unwrap().trim());
     let at = template(method, path).map(|t| format!("/paths/{}/{}/responses/{}", token(t), method.as_str().to_lowercase(), status.as_str()));
@@ -151,7 +151,7 @@ pub(super) fn takes_body(method: &Method, path: &str) -> bool {
 
 /// Panics unless a request body the API accepted (`status` a success) is one the operation's `requestBody` takes: the
 /// media type it lists, and a JSON body of its schema.
-pub(super) fn check_request(method: &Method, path: &str, status: StatusCode, media: &str, body: &str) {
+pub(crate) fn check_request(method: &Method, path: &str, status: StatusCode, media: &str, body: &str) {
     let path = path.split('?').next().unwrap();
     let Some(template) = template(method, path).filter(|_| status.is_success()) else { return };
     let at = format!("/paths/{}/{}/requestBody", token(template), method.as_str().to_lowercase());

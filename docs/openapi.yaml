@@ -466,12 +466,15 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [open, site_key]
+                required: [open, site_key, passkeys]
                 properties:
                   open: { type: boolean }
                   site_key:
                     description: The Turnstile site key the sign-in and registration forms show; null when they show none.
                     type: [string, "null"]
+                  passkeys:
+                    description: Whether the site offers passkeys; false where `SITE_URL` is an IP address or plain HTTP other than `localhost`.
+                    type: boolean
 
   /auth/register:
     post:
@@ -587,6 +590,69 @@ paths:
         "413": { $ref: "#/components/responses/Problem" }
         "415": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /auth/passkey/options:
+    post:
+      tags: [auth]
+      operationId: passkeyLoginOptions
+      summary: Start a passkey sign-in
+      security: []
+      description: |
+        A challenge for a discoverable credential, valid for 5 minutes and for one sign-in. The response sets the
+        `pk_ctx` cookie, which binds the challenge to this browser; `POST /auth/passkey/login` needs it. Passkeys are
+        offered only when `GET /auth/registration` reports `passkeys`; otherwise this answers 503
+        `passkeys_unavailable`.
+      responses:
+        "200":
+          description: The ceremony; pass `options` to `PublicKeyCredential.parseRequestOptionsFromJSON`.
+          headers:
+            Set-Cookie: { $ref: "#/components/headers/PasskeyContextCookie" }
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ceremony" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /auth/passkey/login:
+    post:
+      tags: [auth]
+      operationId: passkeyLogin
+      summary: Sign in with a passkey
+      security: []
+      description: |
+        An unknown passkey, a passkey of no account and a wrong signature all answer 401 `bad_credentials`. Only the
+        algorithms ML-DSA-87, ML-DSA-65, ML-DSA-44, ES384 and RS256 are accepted. A passkey sign-in is not a step-up
+        (`GET /me/reauth`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge_id, credential]
+              properties:
+                challenge_id:
+                  description: The `challenge_id` of `POST /auth/passkey/options`.
+                  type: string
+                credential: { $ref: "#/components/schemas/AssertionCredential" }
+                keep: { type: boolean, default: false }
+      responses:
+        "200":
+          description: Signed in; the response sets the `session` cookie.
+          headers:
+            Set-Cookie: { $ref: "#/components/headers/SessionCookie" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "415": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/Problem" }
 
   /me:
@@ -1185,6 +1251,247 @@ paths:
           description: Signed out
         "401": { $ref: "#/components/responses/Problem" }
 
+  /me/reauth:
+    get:
+      tags: [me]
+      operationId: getReauth
+      summary: Read how this account steps up, and whether this session is fresh
+      security: [{ session: [] }]
+      description: |
+        Admin writes, adding a passkey to an account that has one, and an admin's removal of a passkey need a fresh
+        session: one that stepped up within the last 10 minutes. An account with a passkey steps up only with a
+        passkey; an account without one steps up with its password. This answers whether or not the site offers
+        passkeys.
+      responses:
+        "200":
+          description: The step-up state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReauthStatus" }
+        "401": { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [me]
+      operationId: reauth
+      summary: Step up with a passkey
+      security: [{ session: [] }]
+      description: |
+        Answers a challenge of `POST /me/reauth/options` with one of the passkeys it listed. The session gets a new
+        token in place: its id, expiry and other details stay, and the response sets the new `session` cookie.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge_id, credential]
+              properties:
+                challenge_id: { type: string }
+                credential: { $ref: "#/components/schemas/AssertionCredential" }
+      responses:
+        "200":
+          description: Stepped up; the response sets the `session` cookie.
+          headers:
+            Set-Cookie: { $ref: "#/components/headers/SessionCookie" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReauthStatus" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "415": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /me/reauth/options:
+    post:
+      tags: [me]
+      operationId: reauthOptions
+      summary: Start a passkey step-up
+      security: [{ session: [] }]
+      description: A challenge for the account's own passkeys, valid for 5 minutes, for this session only.
+      responses:
+        "200":
+          description: The ceremony; pass `options` to `PublicKeyCredential.parseRequestOptionsFromJSON`.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ceremony" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /me/reauth/password:
+    post:
+      tags: [me]
+      operationId: reauthPassword
+      summary: Step up with the password
+      security: [{ session: [] }]
+      description: |
+        Only for an account without a passkey; an account with one gets 403 `passkey_reauth_required`, also where the
+        site offers no passkeys. The session gets a new token in place, as with `POST /me/reauth`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, writeOnly: true }
+      responses:
+        "200":
+          description: Stepped up; the response sets the `session` cookie.
+          headers:
+            Set-Cookie: { $ref: "#/components/headers/SessionCookie" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReauthStatus" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "415": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /me/passkeys:
+    get:
+      tags: [me]
+      operationId: listPasskeys
+      summary: List the account's passkeys
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: Every passkey, newest first
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PasskeyList" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [me]
+      operationId: addPasskey
+      summary: Add a passkey
+      security: [{ session: [] }]
+      description: |
+        Answers a challenge of `POST /me/passkeys/options`. Only `none` attestation and the algorithms ML-DSA-87,
+        ML-DSA-65, ML-DSA-44, ES384 and RS256 are accepted; any other algorithm, the 256-bit elliptic curves (ES256,
+        EdDSA) included, is refused with `unsupported_passkey_algorithm`. An account keeps at most 20 passkeys. The
+        first passkey ends every password step-up of the account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge_id, name, credential]
+              properties:
+                challenge_id: { type: string }
+                name: { $ref: "#/components/schemas/PasskeyName" }
+                credential: { $ref: "#/components/schemas/RegistrationCredential" }
+      responses:
+        "201":
+          description: Added
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PasskeyItem" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "415": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /me/passkeys/options:
+    post:
+      tags: [me]
+      operationId: addPasskeyOptions
+      summary: Start adding a passkey
+      security: [{ session: [] }]
+      description: |
+        An account without a passkey sends its current `password`, or comes from a fresh session. An account with a
+        passkey needs a session that stepped up with a passkey (`POST /me/reauth`): 403 `passkey_reauth_required`
+        when it sends a password, 403 `reauth_required` otherwise.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password: { type: string, writeOnly: true }
+      responses:
+        "200":
+          description: The ceremony; pass `options` to `PublicKeyCredential.parseCreationOptionsFromJSON`.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ceremony" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "415": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  /me/passkeys/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The credential id, unpadded Base64URL.
+        schema: { type: string, pattern: "^[A-Za-z0-9_-]{2,1364}$" }
+    patch:
+      tags: [me]
+      operationId: renamePasskey
+      summary: Rename a passkey
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { $ref: "#/components/schemas/PasskeyName" }
+      responses:
+        "200":
+          description: Renamed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PasskeyItem" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "415": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [me]
+      operationId: deletePasskey
+      summary: Remove a passkey
+      security: [{ session: [] }]
+      description: An admin needs a session that stepped up with a passkey; otherwise 403 `reauth_required`.
+      responses:
+        "204":
+          description: Removed
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
   /guestbook/entries:
     get:
       tags: [guestbook]
@@ -1266,6 +1573,12 @@ components:
     SessionCookie:
       description: "`session=<token>`, HttpOnly, SameSite=Lax, Secure on HTTPS."
       schema: { type: string }
+    PasskeyContextCookie:
+      description: "`pk_ctx=<random>`, Path=/api/v1/auth/passkey, HttpOnly, SameSite=Lax, Max-Age=300, Secure on HTTPS: binds a passkey sign-in to this browser."
+      schema: { type: string }
+    NoStore:
+      description: "`no-store`: a challenge is good for one ceremony."
+      schema: { type: string, const: no-store }
     Server-Timing:
       description: Where the search's time went, as named steps.
       schema: { type: string }
@@ -1557,6 +1870,15 @@ components:
         - verification_failed
         - verification_required
         - bad_guestbook_entry
+        - passkeys_unavailable
+        - unsupported_passkey_algorithm
+        - passkey_reauth_required
+        - reauth_required
+        - passkey_limit_reached
+        - passkey_exists
+        - unknown_passkey
+        - bad_passkey_name
+        - no_passkeys
 
     Language:
       type: string
@@ -2066,6 +2388,115 @@ components:
         current:
           description: The session this request was sent with.
           type: boolean
+
+    Ceremony:
+      type: object
+      required: [challenge_id, options]
+      properties:
+        challenge_id:
+          description: Names the ceremony in the request that finishes it.
+          type: string
+        options:
+          description: |
+            `PublicKeyCredentialRequestOptionsJSON` or `PublicKeyCredentialCreationOptionsJSON` (WebAuthn Level 3).
+            A creation's `pubKeyCredParams` lists, in this order, ML-DSA-87 (-50), ML-DSA-65 (-49), ML-DSA-44 (-48),
+            ES384 (-35) and RS256 (-257).
+          type: object
+
+    AssertionCredential:
+      description: "`PublicKeyCredential.toJSON()` of an assertion (`AuthenticationResponseJSON`); binary values are unpadded Base64URL."
+      type: object
+      required: [id, type, response]
+      additionalProperties: true
+      properties:
+        id: { type: string }
+        rawId: { type: string }
+        type: { type: string, const: public-key }
+        response:
+          type: object
+          required: [clientDataJSON, authenticatorData, signature]
+          additionalProperties: true
+          properties:
+            clientDataJSON: { type: string }
+            authenticatorData: { type: string }
+            signature: { type: string }
+            userHandle: { type: [string, "null"] }
+
+    RegistrationCredential:
+      description: "`PublicKeyCredential.toJSON()` of a new credential (`RegistrationResponseJSON`); binary values are unpadded Base64URL."
+      type: object
+      required: [id, type, response]
+      additionalProperties: true
+      properties:
+        id: { type: string }
+        rawId: { type: string }
+        type: { type: string, const: public-key }
+        response:
+          type: object
+          required: [clientDataJSON, attestationObject]
+          additionalProperties: true
+          properties:
+            clientDataJSON: { type: string }
+            attestationObject: { type: string }
+            transports:
+              type: array
+              maxItems: 6
+              uniqueItems: true
+              items: { type: string, enum: [usb, nfc, ble, smart-card, hybrid, internal] }
+
+    PasskeyName:
+      description: 1 to 64 characters; a value that looks like a password, key, token or card number is refused.
+      type: string
+      minLength: 1
+      maxLength: 64
+
+    PasskeyItem:
+      type: object
+      required: [id, name, backed_up, created_at, last_used_at]
+      properties:
+        id:
+          description: The credential id, unpadded Base64URL.
+          type: string
+        name: { type: string }
+        backed_up:
+          description: Synced or backed up by its provider.
+          type: boolean
+        created_at: { type: string, format: date-time }
+        last_used_at: { type: [string, "null"], format: date-time }
+
+    PasskeyList:
+      type: object
+      required: [rp_id, user_id, items]
+      properties:
+        rp_id:
+          description: The relying party id the passkeys belong to.
+          type: string
+        user_id:
+          description: The account's WebAuthn user handle, unpadded Base64URL.
+          type: string
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/PasskeyItem" }
+
+    ReauthStatus:
+      type: object
+      required: [method, has_passkeys, passkeys_available, fresh, fresh_until]
+      properties:
+        method:
+          description: |
+            How this account steps up here: `passkey` (it has one), `password` (it has none), or `unavailable` (it has
+            one and the site offers no passkeys, so it cannot step up until the site's address is restored or an
+            admin resets its password).
+          type: string
+          enum: [passkey, password, unavailable]
+        has_passkeys: { type: boolean }
+        passkeys_available:
+          description: Whether the site offers passkeys.
+          type: boolean
+        fresh:
+          description: Whether this session may do what needs a step-up.
+          type: boolean
+        fresh_until: { type: [string, "null"], format: date-time }
 
     GuestbookPage:
       type: object

@@ -76,6 +76,13 @@ async fn a_sole_admin_is_reset_through_a_temporary_account(pool: PgPool) {
 
     let (state, lines) = start(&pool, Some("rescue, boss")).await;
     assert_eq!(lines, ["info: ADMIN_USERNAMES changing rescue to admin", "info: ADMIN_USERNAMES made rescue an admin"]);
+    // a console write needs a step-up (H4); the temporary account has no passkey, so its password gives one
+    assert_eq!(reset_as(&state, cookie(&token), "boss").await, refused("reauth_required"));
+    let form = serde_json::from_value(json!({ "password": "rescue-password-1" })).unwrap();
+    let stepped = crate::account::passkey::reauth::password(State(state.clone()), IP, cookie(&token), Json(form)).await.into_response();
+    assert_eq!(stepped.status().as_u16(), 200);
+    let set_cookie = stepped.headers()[header::SET_COOKIE].to_str().unwrap();
+    let token = set_cookie.split(';').next().unwrap().strip_prefix("session=").unwrap().to_owned();
     let (status, body) = reset_as(&state, cookie(&token), "boss").await;
     assert_eq!(status, 200);
     only_the_new_password_opens(&state, "boss", body["password"].as_str().unwrap()).await;

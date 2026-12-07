@@ -62,7 +62,7 @@ async fn admin_session(pool: &PgPool) -> HeaderMap {
         .fetch_one(pool)
         .await
         .unwrap();
-    sqlx::query("insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + interval '1 day')")
+    sqlx::query("insert into sessions (token_hash, user_id, expires_at, reauth_at, reauth_method) values ($1, $2, now() + interval '1 day', now(), 'password')")
         .bind(account::token_hash("tok-boss"))
         .bind(boss)
         .execute(pool)

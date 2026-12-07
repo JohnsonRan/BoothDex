@@ -75,8 +75,9 @@ pub(super) fn valid_password(p: &str) -> bool {
 
 /// The signed-in account's own password, checked under the same limits as a sign-in: each check is an Argon2 hash
 /// drawn from the IP's `auth` bucket, and failures count against the username, so a session cookie alone can't be
-/// used to guess the password and take the account over.
-pub(super) async fn check_own_password(s: &AppState, ip: IpAddr, user_id: i64, password: String, wrong: Refusal) -> Result<(), ApiError> {
+/// used to guess the password and take the account over. Returns the hash it checked against, for a caller that must
+/// see it unchanged under a lock.
+pub(super) async fn check_own_password(s: &AppState, ip: IpAddr, user_id: i64, password: String, wrong: Refusal) -> Result<String, ApiError> {
     s.limits.auth.check(ip)?;
     let (username, hash): (String, String) =
         sqlx::query_as("select username, password_hash from users where id = $1").bind(user_id).fetch_one(&s.pool).await?;
@@ -85,13 +86,13 @@ pub(super) async fn check_own_password(s: &AppState, ip: IpAddr, user_id: i64, p
     if let Some(left) = s.throttle.locked_for(&key) {
         return Err(ApiError::Locked(Refusal::TooManyAttempts, left.as_secs() + u64::from(left.subsec_nanos() > 0)));
     }
-    if !verify_password(password, hash).await? {
+    if !verify_password(password, hash.clone()).await? {
         let locked_now = s.throttle.fail(&key);
         log_failure("password check failed", Some(&key), ip, locked_now);
         return Err(wrong.into());
     }
     s.throttle.clear(&key);
-    Ok(())
+    Ok(hash)
 }
 
 /// One sign-in log line on stdout: `{event}: {who} from {ip}`. `account` is the lowercased username from the

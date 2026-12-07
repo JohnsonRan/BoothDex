@@ -77,6 +77,19 @@ pub(crate) enum Refusal {
     BadTurnstileSettings,
     BadGuestbookEntry,
     NoSuchEntry,
+    /// `SITE_URL` is an IP address, or plain HTTP other than localhost (account/passkey)
+    PasskeysUnavailable,
+    /// a new passkey of an algorithm outside ML-DSA, ES384 and RS256, a 256-bit elliptic curve included
+    UnsupportedPasskeyAlgorithm,
+    /// the account has a passkey, so only a passkey step-up is accepted
+    PasskeyReauthRequired,
+    /// a write that needs a session stepped up within the last 10 minutes (account/passkey/step_up.rs)
+    ReauthRequired,
+    PasskeyLimitReached,
+    PasskeyExists,
+    UnknownPasskey,
+    BadPasskeyName,
+    NoPasskeys,
 }
 
 impl Refusal {
@@ -131,6 +144,15 @@ impl Refusal {
             Self::BadTurnstileSettings => (S::BAD_REQUEST, "Keys must be 1-200 printable ASCII characters."),
             Self::BadGuestbookEntry => (S::BAD_REQUEST, "Nickname must be 1-24 characters and message 1-500 characters in at most 10 lines."),
             Self::NoSuchEntry => (S::NOT_FOUND, "No such message"),
+            Self::PasskeysUnavailable => (S::SERVICE_UNAVAILABLE, "Passkeys aren't available at this site address."),
+            Self::UnsupportedPasskeyAlgorithm => (S::BAD_REQUEST, "This passkey uses an algorithm BoothDex doesn't accept. Use a passkey with ML-DSA, ES384 or RS256."),
+            Self::PasskeyReauthRequired => (S::FORBIDDEN, "Confirm with one of your passkeys first."),
+            Self::ReauthRequired => (S::FORBIDDEN, "Confirm it's you first."),
+            Self::PasskeyLimitReached => (S::CONFLICT, "Passkey limit reached."),
+            Self::PasskeyExists => (S::CONFLICT, "This passkey is already registered."),
+            Self::UnknownPasskey => (S::NOT_FOUND, "Unknown passkey."),
+            Self::BadPasskeyName => (S::BAD_REQUEST, "Name must be 1-64 characters and must not look like a password, key or card number."),
+            Self::NoPasskeys => (S::BAD_REQUEST, "This account has no passkeys."),
         }
     }
 

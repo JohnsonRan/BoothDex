@@ -16,7 +16,7 @@ pub(super) async fn session(pool: &sqlx::PgPool, name: &str, is_admin: bool) -> 
         .fetch_one(pool)
         .await
         .unwrap();
-    sqlx::query("insert into sessions (token_hash, user_id, expires_at) values ($1, $2, now() + interval '1 day')")
+    sqlx::query("insert into sessions (token_hash, user_id, expires_at, reauth_at, reauth_method) values ($1, $2, now() + interval '1 day', now(), 'password')")
         .bind(account::token_hash(&format!("tok-{name}")))
         .bind(id)
         .execute(pool)

@@ -1,7 +1,7 @@
 use std::net::IpAddr;
 use axum::http::{HeaderMap, header};
 use serde_json::Value;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 
 use super::{cookie_token, require_user, token_hash};
 use crate::limit::is_internal;
@@ -9,7 +9,8 @@ use crate::{ApiError, AppState};
 
 const COOKIE: &str = "session";
 const KEEP_DAYS: i64 = 30;
-const SHORT_HOURS: i64 = 12;
+/// A session without "keep me signed in" lasts this long; a longer one was kept (`session_cookie`).
+pub(super) const SHORT_HOURS: i64 = 12;
 
 pub(crate) fn secure_flag() -> &'static str {
     if std::env::var("COOKIE_SECURE").as_deref() == Ok("0") { "" } else { "; Secure" }
@@ -19,11 +20,49 @@ pub(crate) fn secure_flag() -> &'static str {
 const INSERT_SESSION: &str = "with s as (insert into sessions (token_hash, user_id, expires_at, user_agent, ip, turnstile_passed) values ($1, $2, now() + $3, $4, $5, $6) returning user_id)
      update users set last_sign_in_at = now() from s where users.id = s.user_id";
 
+/// A new session token: 32 random bytes as hex. Only its SHA-256 is stored.
+pub(super) fn new_token() -> Result<String, ApiError> {
+    let mut raw = [0u8; 32];
+    getrandom::fill(&mut raw).map_err(|e| anyhow::anyhow!("rng: {e}"))?;
+    Ok(raw.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// The Set-Cookie value for `token`: a browser-session cookie, or one kept for `max_age` seconds.
+pub(super) fn session_cookie(token: &str, max_age: Option<i64>) -> String {
+    let max_age = max_age.map(|s| format!("; Max-Age={s}")).unwrap_or_default();
+    format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax{}{max_age}", secure_flag())
+}
+
+/// Inserts a session for `token` on `conn` and returns its Set-Cookie value. `ip` is the limiter's client IP; an
+/// internal one (web's container or a LAN address) is stored as NULL. `turnstile_passed` records whether the sign-in
+/// passed a Turnstile check (turnstile.rs `require_for_account`).
+pub(super) async fn insert_session(
+    conn: &mut PgConnection,
+    token: &str,
+    user_id: i64,
+    keep: bool,
+    headers: &HeaderMap,
+    ip: IpAddr,
+    turnstile_passed: bool,
+) -> Result<String, ApiError> {
+    let ttl = if keep { chrono::Duration::days(KEEP_DAYS) } else { chrono::Duration::hours(SHORT_HOURS) };
+    let ua = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).map(|s| s.chars().take(300).collect::<String>());
+    let ip = Some(ip).filter(|ip| !is_internal(*ip)).map(|ip| ip.to_string());
+    sqlx::query(INSERT_SESSION)
+        .bind(token_hash(token))
+        .bind(user_id)
+        .bind(ttl)
+        .bind(ua)
+        .bind(ip)
+        .bind(turnstile_passed)
+        .execute(conn)
+        .await?;
+    Ok(session_cookie(token, keep.then_some(KEEP_DAYS * 86_400)))
+}
+
 /// Creates a session row and returns the Set-Cookie value.
 /// If `verified_hash` is Some, the session is only inserted if the user's current password hash matches it and the
 /// account isn't disabled, preventing an in-flight login from creating a session after a concurrent reset or disable.
-/// `ip` is the limiter's client IP; an internal one (web's container or a LAN address) is stored as NULL.
-/// `turnstile_passed` records whether the sign-in passed a Turnstile check (turnstile.rs `require_for_account`).
 pub(super) async fn start_session(
     pool: &PgPool,
     user_id: i64,
@@ -33,57 +72,23 @@ pub(super) async fn start_session(
     turnstile_passed: bool,
     verified_hash: Option<&str>,
 ) -> Result<Option<String>, ApiError> {
-    let mut raw = [0u8; 32];
-    getrandom::fill(&mut raw).map_err(|e| anyhow::anyhow!("rng: {e}"))?;
-    let token: String = raw.iter().map(|b| format!("{b:02x}")).collect();
-    let ttl = if keep { chrono::Duration::days(KEEP_DAYS) } else { chrono::Duration::hours(SHORT_HOURS) };
-    let ua = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).map(|s| s.chars().take(300).collect::<String>());
-    let ip = Some(ip).filter(|ip| !is_internal(*ip)).map(|ip| ip.to_string());
-
-    match verified_hash {
-        Some(expected_hash) => {
-            // Row lock on `users` serializes with admin `reset_password` and disable (both lock the row, then delete sessions):
-            // if the admin commits first, `FOR UPDATE` sees the new hash or disabled_at and rejects;
-            // if login locks first, the admin's lock waits until login commits, and then its DELETE removes this session.
-            let mut tx = pool.begin().await?;
-            let current_hash: Option<String> = sqlx::query_scalar(
-                "select password_hash from users where id = $1 and disabled_at is null for update",
-            )
+    let token = new_token()?;
+    // Row lock on `users` serializes with admin `reset_password` and disable (both lock the row, then delete sessions):
+    // if the admin commits first, `FOR UPDATE` sees the new hash or disabled_at and rejects;
+    // if login locks first, the admin's lock waits until login commits, and then its DELETE removes this session.
+    let mut tx = pool.begin().await?;
+    if let Some(expected_hash) = verified_hash {
+        let current_hash: Option<String> = sqlx::query_scalar("select password_hash from users where id = $1 and disabled_at is null for update")
             .bind(user_id)
             .fetch_optional(&mut *tx)
             .await?;
-
-            if current_hash.as_deref() != Some(expected_hash) {
-                return Ok(None);
-            }
-
-            sqlx::query(INSERT_SESSION)
-                .bind(token_hash(&token))
-                .bind(user_id)
-                .bind(ttl)
-                .bind(ua)
-                .bind(ip)
-                .bind(turnstile_passed)
-                .execute(&mut *tx)
-                .await?;
-
-            tx.commit().await?;
-        }
-        None => {
-            sqlx::query(INSERT_SESSION)
-                .bind(token_hash(&token))
-                .bind(user_id)
-                .bind(ttl)
-                .bind(ua)
-                .bind(ip)
-                .bind(turnstile_passed)
-                .execute(pool)
-                .await?;
+        if current_hash.as_deref() != Some(expected_hash) {
+            return Ok(None);
         }
     }
-
-    let max_age = if keep { format!("; Max-Age={}", KEEP_DAYS * 86_400) } else { String::new() };
-    Ok(Some(format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax{}{max_age}", secure_flag())))
+    let cookie = insert_session(&mut tx, &token, user_id, keep, headers, ip, turnstile_passed).await?;
+    tx.commit().await?;
+    Ok(Some(cookie))
 }
 
 pub(crate) fn clear_cookie() -> String {

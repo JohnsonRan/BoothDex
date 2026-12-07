@@ -11,6 +11,7 @@
 pub(crate) mod favourites;
 pub(crate) mod owned;
 mod password;
+pub(crate) mod passkey;
 pub(crate) mod profile;
 pub(crate) mod searches;
 pub(crate) mod session;
