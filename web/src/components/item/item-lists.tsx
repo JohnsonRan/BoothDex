@@ -188,10 +188,10 @@ export function FitsAvatars({
             }
             endContent={
               isActive ? (
-                <Icon
-                  icon={isOwned ? "site:ownedAvatars" : "check"}
-                  size="xsm"
-                />
+                <>
+                  {isOwned && <Icon icon="site:ownedAvatars" size="xsm" />}
+                  {isPicked && <Icon icon="check" size="xsm" />}
+                </>
               ) : undefined
             }
             aria-describedby={

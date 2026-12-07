@@ -118,6 +118,7 @@ test("FitsAvatars chips pair green styling with non-color icons and aria-describ
   const ownedChip = chipBlock(html, "ownedOnly");
   expect(ownedChip).toContain('data-color="green"');
   expect(ownedChip).toContain("lucide-user-check");
+  expect(ownedChip).not.toContain("lucide-check");
   expect(ownedChip).toMatch(
     new RegExp(`<button[^>]*aria-describedby="${ownedId}"`),
   );
@@ -125,6 +126,7 @@ test("FitsAvatars chips pair green styling with non-color icons and aria-describ
   const pickedChip = chipBlock(html, "pickedOnly");
   expect(pickedChip).toContain('data-color="green"');
   expect(pickedChip).toContain("lucide-check");
+  expect(pickedChip).not.toContain("lucide-user-check");
   expect(pickedChip).toMatch(
     new RegExp(`<button[^>]*aria-describedby="${pickedId}"`),
   );
@@ -132,6 +134,7 @@ test("FitsAvatars chips pair green styling with non-color icons and aria-describ
   const bothChip = chipBlock(html, "both");
   expect(bothChip).toContain('data-color="green"');
   expect(bothChip).toContain("lucide-user-check");
+  expect(bothChip).toContain("lucide-check");
   expect(bothChip).toMatch(
     new RegExp(`<button[^>]*aria-describedby="${ownedId} ${pickedId}"`),
   );
