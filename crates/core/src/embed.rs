@@ -222,7 +222,7 @@ mod tests {
             Arc,
             atomic::{AtomicUsize, Ordering},
         };
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let lookups = Arc::new(AtomicUsize::new(0));
         let counted = lookups.clone();
         let lookup: crate::provider::Lookup = Arc::new(move |_| {

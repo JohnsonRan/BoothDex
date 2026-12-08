@@ -20,14 +20,14 @@ fn from_env(url: &str) -> AiConfig {
 }
 
 fn provider() -> Provider {
-    rustls::crypto::ring::default_provider()
+    rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .ok();
     Provider::new(None).unwrap()
 }
 
 fn loopback(lookup: Option<Lookup>) -> Provider {
-    rustls::crypto::ring::default_provider()
+    rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .ok();
     Provider::loopback(None, lookup).unwrap()
@@ -311,7 +311,7 @@ async fn a_saved_url_needs_every_address_public() {
         let answer = answer.iter().map(|a| a.parse().unwrap()).collect();
         Box::pin(async move { Ok(answer) })
     });
-    rustls::crypto::ring::default_provider()
+    rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .ok();
     let checked = Provider::with_lookup(None, lookup).unwrap();

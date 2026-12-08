@@ -652,7 +652,7 @@ mod tests {
     /// the peer's own address when no header names one (served on [::1], whose bucket is not 127.0.0.1's).
     #[tokio::test]
     async fn every_image_route_limits_the_client_ip() {
-        rustls::crypto::ring::default_provider()
+        rustls::crypto::aws_lc_rs::default_provider()
             .install_default()
             .ok();
         let dead_end = reqwest::Client::builder()
