@@ -113,7 +113,7 @@ fn follow_redirect(previous: &[Url], to: &Url) -> bool {
 /// host itself, past `PublicOnly`.
 pub(crate) fn upstream_client() -> reqwest::Result<reqwest::Client> {
     // reqwest is built with `rustls-no-provider`, so building a client panics until a provider is installed
-    rustls::crypto::ring::default_provider()
+    rustls::crypto::aws_lc_rs::default_provider()
         .install_default()
         .ok();
     let policy = Policy::custom(|a| {
@@ -430,6 +430,99 @@ mod tests {
             !connected.load(Ordering::SeqCst),
             "the request went to the proxy"
         );
+    }
+
+    /// Set only in the child process of `the_installed_provider_is_the_post_quantum_one`.
+    const PROVIDER_CHILD: &str = "IMGPROXY_TEST_PROVIDER_CHILD";
+
+    /// The provider `upstream_client` installs is the post-quantum one, and it completes a real handshake. The default
+    /// provider is process-global, so a sibling test could install it first and hide a regression in the installer:
+    /// this runs in a child copy of this test binary (`provider_child`) where nothing has installed one yet, so
+    /// `upstream_client` is the only candidate. A compile check cannot show the swap works: the handshake needs ECDSA
+    /// signing and a key exchange group from the installed provider, and the certificate is signed by that provider's
+    /// own key pair.
+    #[test]
+    fn the_installed_provider_is_the_post_quantum_one() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "upstream::tests::provider_child"])
+            .env(PROVIDER_CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    /// The child half of `the_installed_provider_is_the_post_quantum_one`; it passes without doing anything in a
+    /// normal run.
+    #[tokio::test]
+    async fn provider_child() {
+        use std::sync::Arc;
+        use tokio::io::AsyncWriteExt;
+        use tokio_rustls::TlsAcceptor;
+
+        if std::env::var_os(PROVIDER_CHILD).is_none() {
+            return;
+        }
+        // the production installer, and in this process the only thing that installs a provider
+        upstream_client().unwrap();
+        let provider = rustls::crypto::CryptoProvider::get_default()
+            .expect("upstream_client installs a provider");
+        let groups = provider
+            .kx_groups
+            .iter()
+            .map(|g| format!("{:?}", g.name()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            groups.first().map(String::as_str),
+            Some("X25519MLKEM768"),
+            "{groups:?}"
+        );
+
+        let rcgen::CertifiedKey { cert, signing_key } =
+            rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
+        let cert_der = cert.der().clone();
+        let key_der = signing_key.serialize_der();
+
+        let config = rustls::ServerConfig::builder_with_provider(Arc::clone(provider))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![cert_der.clone()],
+                rustls::pki_types::PrivateKeyDer::try_from(key_der).unwrap(),
+            )
+            .unwrap();
+        let acceptor = TlsAcceptor::from(Arc::new(config));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let Ok((stream, _)) = listener.accept().await else {
+                return;
+            };
+            let Ok(mut tls) = acceptor.accept(stream).await else {
+                return;
+            };
+            let _ = tls
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok")
+                .await;
+        });
+
+        let client = reqwest::Client::builder()
+            .tls_certs_only([reqwest::Certificate::from_der(cert_der.as_ref()).unwrap()])
+            .resolve("localhost", ([127, 0, 0, 1], port).into())
+            .build()
+            .unwrap();
+        let response = client
+            .get("https://localhost/i")
+            .send()
+            .await
+            .expect("the handshake completes");
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        assert_eq!(response.text().await.unwrap(), "ok");
     }
 
     /// The child half of `the_client_ignores_proxy_variables`; it passes without doing anything in a normal run.

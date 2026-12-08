@@ -1,0 +1,7 @@
+# cargo deny check advisories (.github/workflows/audit.yml). Every ignored advisory names why it cannot be fixed yet.
+[advisories]
+ignore = [
+  # chrono is unmaintained (no vulnerability). Its replacement, jiff, needs sqlx support (sqlx issue #3487) and may
+  # change the API's JSON timestamps, so the move waits for work on time handling or a real chrono advisory.
+  { id = "RUSTSEC-2026-0543", reason = "unmaintained only; the jiff move waits for sqlx support" },
+]

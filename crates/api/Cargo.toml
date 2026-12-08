@@ -28,7 +28,7 @@ passkey-auth = { version = "0.3.2", features = ["pqc", "es384"] }
 moka = { version = "0.12", features = ["sync"] }
 percent-encoding = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "http2"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 lindera-tantivy = { version = "6.2", features = ["embed-ipadic"] }
 roaring = "0.12"
 rsa = { version = "0.10", default-features = false, features = ["std", "pkcs1v15"] }

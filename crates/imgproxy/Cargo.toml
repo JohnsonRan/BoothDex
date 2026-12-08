@@ -23,8 +23,14 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2"] }
 serde.workspace = true
 serde_json.workspace = true
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 tokio = { workspace = true, features = ["fs", "net", "sync"] }
+
+[dev-dependencies]
+# the handshake test serves TLS from a loopback rustls server with a certificate it generates; rcgen's default
+# features would bring ring back for its own key pair, so it uses the same provider as the crate
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+tokio-rustls = "0.26"
 
 [build-dependencies]
 cc = { version = "1", optional = true }

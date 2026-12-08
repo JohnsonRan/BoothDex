@@ -47,7 +47,7 @@ const LEGACY_SETTINGS = "settings";
 
 type Look = Pick<Settings, "theme" | "black" | "motion">;
 
-/** Astryx 0.7.16's private mark (core privateAttributes/reducedMotion.stylex.ts): its animator reduces the motion of
+/** Astryx's private mark, through 0.7.20 (core privateAttributes/reducedMotion.stylex.ts): its animator reduces the motion of
  *  every element inside it. On <body>, as the root Theme rewrites the one on <html> whenever it renders a mode. */
 const ASTRYX_REDUCED_MOTION = "data-astryx-reduced-motion";
 
