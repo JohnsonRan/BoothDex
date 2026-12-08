@@ -432,42 +432,62 @@ mod tests {
         );
     }
 
-    /// The installed provider offers the hybrid post-quantum group first, which ring cannot: rustls deprecated
-    /// `ring::default_provider` for exactly this reason, so the swap is what buys it.
+    /// Set only in the child process of `the_installed_provider_is_the_post_quantum_one`.
+    const PROVIDER_CHILD: &str = "IMGPROXY_TEST_PROVIDER_CHILD";
+
+    /// The provider `upstream_client` installs is the post-quantum one, and it completes a real handshake. The default
+    /// provider is process-global, so a sibling test could install it first and hide a regression in the installer:
+    /// this runs in a child copy of this test binary (`provider_child`) where nothing has installed one yet, so
+    /// `upstream_client` is the only candidate. A compile check cannot show the swap works: the handshake needs ECDSA
+    /// signing and a key exchange group from the installed provider, and the certificate is signed by that provider's
+    /// own key pair.
     #[test]
-    fn the_installed_provider_offers_a_post_quantum_key_exchange_first() {
-        let groups = rustls::crypto::aws_lc_rs::default_provider()
-            .kx_groups
-            .iter()
-            .map(|g| g.name())
-            .collect::<Vec<_>>();
-        assert_eq!(
-            groups.first().map(|n| format!("{n:?}")).as_deref(),
-            Some("X25519MLKEM768"),
-            "{groups:?}"
+    fn the_installed_provider_is_the_post_quantum_one() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "upstream::tests::provider_child"])
+            .env(PROVIDER_CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
         );
     }
 
-    /// The provider the binaries install completes a real handshake. A compile check cannot show this: the handshake
-    /// needs ECDSA signing and a key exchange group from the provider, and the certificate is signed by that provider's
-    /// own key pair. The client trusts only this certificate, and reaches the server through `.resolve` because
-    /// `upstream_client`'s `PublicOnly` refuses loopback.
+    /// The child half of `the_installed_provider_is_the_post_quantum_one`; it passes without doing anything in a
+    /// normal run.
     #[tokio::test]
-    async fn the_installed_provider_completes_a_tls_handshake() {
+    async fn provider_child() {
         use std::sync::Arc;
         use tokio::io::AsyncWriteExt;
         use tokio_rustls::TlsAcceptor;
 
-        rustls::crypto::aws_lc_rs::default_provider()
-            .install_default()
-            .ok();
+        if std::env::var_os(PROVIDER_CHILD).is_none() {
+            return;
+        }
+        // the production installer, and in this process the only thing that installs a provider
+        upstream_client().unwrap();
+        let provider = rustls::crypto::CryptoProvider::get_default()
+            .expect("upstream_client installs a provider");
+        let groups = provider
+            .kx_groups
+            .iter()
+            .map(|g| format!("{:?}", g.name()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            groups.first().map(String::as_str),
+            Some("X25519MLKEM768"),
+            "{groups:?}"
+        );
+
         let rcgen::CertifiedKey { cert, signing_key } =
             rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).unwrap();
         let cert_der = cert.der().clone();
         let key_der = signing_key.serialize_der();
 
-        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-        let config = rustls::ServerConfig::builder_with_provider(provider)
+        let config = rustls::ServerConfig::builder_with_provider(Arc::clone(provider))
             .with_safe_default_protocol_versions()
             .unwrap()
             .with_no_client_auth()
