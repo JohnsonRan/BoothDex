@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::Json;
 use axum::extract::State;
-use axum::http::header;
+use axum::http::{HeaderValue, header};
 use axum::response::IntoResponse;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
@@ -184,6 +184,11 @@ fn refused(body: Value, retry_after: bool) -> Refused {
     }
 }
 
+/// A header value as a visitor may send it, bytes outside ASCII included (http 1.6 rejects those in a `&str`).
+fn raw(value: &str) -> HeaderValue {
+    HeaderValue::from_bytes(value.as_bytes()).unwrap()
+}
+
 impl Site {
     /// How many requests to `path` from the visitor at `ip` (the address the front proxy appends), with `cookie` if
     /// any, pass before the first 429, and that refusal.
@@ -197,7 +202,7 @@ impl Site {
     async fn send(&self, path: &str, headers: &[(&str, &str)]) -> reqwest::Response {
         let mut request = self.http.get(format!("{}{path}", self.base));
         for (name, value) in headers {
-            request = request.header(*name, *value);
+            request = request.header(*name, raw(value));
         }
         request.send().await.unwrap()
     }
@@ -249,7 +254,7 @@ impl Site {
         let mut request = self
             .http
             .post(format!("{}/api/v1/auth/verification", self.base))
-            .header("x-forwarded-for", ip)
+            .header("x-forwarded-for", raw(ip))
             .json(&json!({ "token": token }));
         if let Some(site) = site {
             request = request.header("sec-fetch-site", site);
