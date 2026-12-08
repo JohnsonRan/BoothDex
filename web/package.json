@@ -16,8 +16,8 @@
     "format": "biome format --write"
   },
   "dependencies": {
-    "@astryxdesign/core": "^0.7.16",
-    "@astryxdesign/theme-neutral": "^0.7.16",
+    "@astryxdesign/core": "^0.7.20",
+    "@astryxdesign/theme-neutral": "^0.7.20",
     "@fontsource/figtree": "5.3.1",
     "@stylexjs/stylex": "^0.19.2",
     "lucide-react": "^1.89.0",
@@ -28,7 +28,7 @@
     "webauthn-polyfills": "^0.1.7"
   },
   "devDependencies": {
-    "@astryxdesign/cli": "0.7.16",
+    "@astryxdesign/cli": "0.7.20",
     "@biomejs/biome": "2.6.10",
     "@types/bun": "^1.4.5",
     "@types/node": "^26.6.11",

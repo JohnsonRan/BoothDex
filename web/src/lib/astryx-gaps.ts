@@ -1,12 +1,14 @@
-// Component-library strings that Astryx 0.7.16 ships in English only, translated for the site's other
-// interface languages (51 keys the bundled components reference; Microsoft style guides for each locale, the
+// Component-library strings that Astryx 0.7.20 ships in English only, translated for the site's other
+// interface languages (57 keys the bundled components reference; Microsoft style guides for each locale, the
 // library's own terms). componentCatalogue (server-data.ts) lays the library's catalogue over these, so a key
 // upstream translates later takes upstream's wording; astryx-gaps.test.ts fails when a key leaves the library.
 
 export const ASTRYX_GAPS: Record<"zh" | "ja" | "ko", Record<string, string>> = {
   zh: {
     "@astryx.codeBlock.copyFailed": "无法复制到剪贴板。",
+    "@astryx.codeBlock.diffLabel": "{language} diff",
     "@astryx.dropdownMenu.backTo": "返回 {parent}",
+    "@astryx.field.errorFallback": "值无效",
     "@astryx.field.labelTooltip": "关于 {label}",
     "@astryx.infoTip.label": "更多信息",
     "@astryx.inputClearButton.tooltip": "清除",
@@ -33,12 +35,15 @@ export const ASTRYX_GAPS: Record<"zh" | "ja" | "ko", Record<string, string>> = {
     "@astryx.lightbox.captionMore": "展开",
     "@astryx.multiSelector.createOption": "创建“{query}”",
     "@astryx.multiSelector.optionCreated": "已创建 {label}",
+    "@astryx.multiSelector.overflowCount": "+{count, number}",
     "@astryx.multiSelector.selectedCount":
       "{count, plural, other {已选择 # 项}}",
     "@astryx.numberInput.invalidNumber": "数字无效",
     "@astryx.scrollRegion.label": "内容",
     "@astryx.switch.loading": "加载中",
+    "@astryx.textArea.counter": "{count, number}/{limit, number}",
     "@astryx.timestamp.copyFailed": "无法复制到剪贴板。",
+    "@astryx.timestamp.relativeLabel": "{relative}，{date}",
     "@astryx.tokenizer.add": "添加",
     "@astryx.tokenizer.addValue": "添加 {value}",
     "@astryx.tokenizer.allRemoved": "已移除全部项目",
@@ -54,6 +59,7 @@ export const ASTRYX_GAPS: Record<"zh" | "ja" | "ko", Record<string, string>> = {
     "@astryx.tokenizer.keepEditing": "继续编辑",
     "@astryx.tokenizer.noResultsDescription": "换个搜索词再试。",
     "@astryx.tokenizer.nothingToClear": "未选择任何项目",
+    "@astryx.tokenizer.overflowCount": "还有 {count, number} 个",
     "@astryx.tokenizer.save": "保存",
     "@astryx.tokenizer.search": "搜索 {label}",
     "@astryx.tokenizer.searchPlaceholder": "搜索…",
@@ -63,7 +69,9 @@ export const ASTRYX_GAPS: Record<"zh" | "ja" | "ko", Record<string, string>> = {
   },
   ja: {
     "@astryx.codeBlock.copyFailed": "クリップボードにコピーできませんでした。",
+    "@astryx.codeBlock.diffLabel": "{language} diff",
     "@astryx.dropdownMenu.backTo": "{parent} に戻る",
+    "@astryx.field.errorFallback": "無効な値",
     "@astryx.field.labelTooltip": "{label} について",
     "@astryx.infoTip.label": "詳細情報",
     "@astryx.inputClearButton.tooltip": "クリア",
@@ -90,12 +98,15 @@ export const ASTRYX_GAPS: Record<"zh" | "ja" | "ko", Record<string, string>> = {
     "@astryx.lightbox.captionMore": "もっと見る",
     "@astryx.multiSelector.createOption": "“{query}” を作成",
     "@astryx.multiSelector.optionCreated": "{label} を作成しました",
+    "@astryx.multiSelector.overflowCount": "+{count, number}",
     "@astryx.multiSelector.selectedCount":
       "{count, plural, other {# 件選択済み}}",
     "@astryx.numberInput.invalidNumber": "無効な数値",
     "@astryx.scrollRegion.label": "コンテンツ",
     "@astryx.switch.loading": "読み込み中",
+    "@astryx.textArea.counter": "{count, number}/{limit, number}",
     "@astryx.timestamp.copyFailed": "クリップボードにコピーできませんでした。",
+    "@astryx.timestamp.relativeLabel": "{relative}、{date}",
     "@astryx.tokenizer.add": "追加",
     "@astryx.tokenizer.addValue": "{value} を追加",
     "@astryx.tokenizer.allRemoved": "すべてのアイテムを削除しました",
@@ -113,6 +124,7 @@ export const ASTRYX_GAPS: Record<"zh" | "ja" | "ko", Record<string, string>> = {
     "@astryx.tokenizer.noResultsDescription":
       "別のキーワードで検索してください。",
     "@astryx.tokenizer.nothingToClear": "選択したアイテムはありません",
+    "@astryx.tokenizer.overflowCount": "他 {count, number} 件",
     "@astryx.tokenizer.save": "保存",
     "@astryx.tokenizer.search": "{label} を検索",
     "@astryx.tokenizer.searchPlaceholder": "検索…",
@@ -122,7 +134,9 @@ export const ASTRYX_GAPS: Record<"zh" | "ja" | "ko", Record<string, string>> = {
   },
   ko: {
     "@astryx.codeBlock.copyFailed": "클립보드에 복사하지 못했습니다.",
+    "@astryx.codeBlock.diffLabel": "{language} diff",
     "@astryx.dropdownMenu.backTo": "{parent}(으)로 돌아가기",
+    "@astryx.field.errorFallback": "유효하지 않은 값",
     "@astryx.field.labelTooltip": "{label} 정보",
     "@astryx.infoTip.label": "추가 정보",
     "@astryx.inputClearButton.tooltip": "지우기",
@@ -149,12 +163,15 @@ export const ASTRYX_GAPS: Record<"zh" | "ja" | "ko", Record<string, string>> = {
     "@astryx.lightbox.captionMore": "더 보기",
     "@astryx.multiSelector.createOption": '"{query}" 만들기',
     "@astryx.multiSelector.optionCreated": "{label} 생성됨",
+    "@astryx.multiSelector.overflowCount": "+{count, number}",
     "@astryx.multiSelector.selectedCount":
       "{count, plural, other {#개 선택됨}}",
     "@astryx.numberInput.invalidNumber": "유효하지 않은 숫자",
     "@astryx.scrollRegion.label": "콘텐츠",
     "@astryx.switch.loading": "불러오는 중",
+    "@astryx.textArea.counter": "{count, number}/{limit, number}",
     "@astryx.timestamp.copyFailed": "클립보드에 복사하지 못했습니다.",
+    "@astryx.timestamp.relativeLabel": "{relative}, {date}",
     "@astryx.tokenizer.add": "추가",
     "@astryx.tokenizer.addValue": "{value} 추가",
     "@astryx.tokenizer.allRemoved": "모든 항목 제거됨",
@@ -170,6 +187,7 @@ export const ASTRYX_GAPS: Record<"zh" | "ja" | "ko", Record<string, string>> = {
     "@astryx.tokenizer.keepEditing": "계속 편집",
     "@astryx.tokenizer.noResultsDescription": "다른 검색어로 검색해 보세요.",
     "@astryx.tokenizer.nothingToClear": "선택된 항목 없음",
+    "@astryx.tokenizer.overflowCount": "{count, number}개 더",
     "@astryx.tokenizer.save": "저장",
     "@astryx.tokenizer.search": "{label} 검색",
     "@astryx.tokenizer.searchPlaceholder": "검색…",
