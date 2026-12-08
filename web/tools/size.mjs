@@ -56,8 +56,13 @@ const page = new URL(process.argv[2] ?? "http://127.0.0.1:3100/");
 // 9 API error code mappings in messages.ts (+126 B), and the /api/admin reauth hook in api.ts (+61 B; zero passkey
 // or polyfill code in first load): HTML 55,537 B (against 54,645 B on master a485d13, +892 B), JS 534,032 B (against
 // 533,147 B on master, +885 B; size-diff.mjs first-load modules +184 B), CSS 51,846 B (+0 B) over 3 reads on the same
-// 300-item database: HTML to 56,000 and JS to 534,500 (owner, 2026-12-07: "A").
-const BUDGET = { html: 56_000, js: 534_500, css: 52_000 };
+// 300-item database: HTML to 56,000 and JS to 534,500 (owner, 2026-12-07: "A"). Next.js 16.5.1 with Astryx 0.7.20: HTML
+// 56,573 B, JS 566,441 B and CSS 58,179 B over 3 reads on the 224,519-item development database, against master's
+// 56,041 / 534,075 / 51,846 B on the same host; the Next.js upgrade alone reads 55,673 / 531,314 / 51,846 B, so Astryx
+// 0.7.20 is where all of the growth is (the filter rail's preloads: 25,040 to 54,448 B, through the swipe runtime
+// `Item.js` now imports). Every budget to the next 500 B: HTML to 57,000, JS to 566,500, CSS to 58,500 (owner,
+// 2026-12-08: "提高预算").
+const BUDGET = { html: 57_000, js: 566_500, css: 58_500 };
 
 const gz = (buf) => gzipSync(buf, { level: 9 }).length;
 const get = async (url) => {
