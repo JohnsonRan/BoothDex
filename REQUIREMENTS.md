@@ -18,6 +18,7 @@ as the baseline; then the limit, as the baseline plus a margin (start at 20%).
 | --- | --- | --- | --- | --- |
 | Merge gate | `cargo fmt --all -- --check`, `cargo test --workspace -- --include-ignored` with `DATABASE_URL` set as in the README, `cargo clippy --workspace --all-targets -- -D warnings` with `CARGO_BUILD_WARNINGS=deny`, `cargo test -p imgproxy --features libavif`; in `web/`: `bun test`, `bunx next typegen`, `bunx tsc --noEmit`, `bunx biome check`; `python3 scripts/check-requirements.py`; `npx --yes @redocly/cli@2.87.0 lint docs/openapi.yaml`, then its self-test `scripts/lint-spec-selftest.sh` with `REDOCLY=@redocly/cli@2.87.0` set | CI: `.github/workflows/requirements.yml` and `.github/workflows/test.yml` on every pull request, both required to merge into master; on a push to master, requirements.yml always and test.yml through `.github/workflows/images.yml` | 3.5 min | 174 s, 188 s, 154 s, slowest job `rust` (2026-11-11, GitHub-hosted ubuntu-latest, load not recorded) |
 | Merge gate, when a migration changes | `cargo build -p worker`; with `PODMAN=docker WORKER_BIN=target/debug/worker` set: `scripts/test-restore-selftest.sh`, then the public data bundle's `catalogue.dump` checked against its `SHA256SUMS` and `scripts/test-restore.sh bundle` | CI: `.github/workflows/migrations.yml` on a pull request that changes `crates/core/migrations`, `scripts/test-restore.sh` or the workflow; not required to merge, because a path-filtered required check stays pending on every other pull request | 9 min | 435 s, 340 s, 368 s, of which the self-test 13 s and restoring the bundle about 5 min (2026-11-12, GitHub-hosted ubuntu-latest, load not recorded) |
+| Scheduled advisory scan | `cargo deny --all-features check advisories`, reading `deny.toml`; in `web/`: `bun audit` | CI: `.github/workflows/audit.yml` daily, and on a pull request that changes `Cargo.lock`, `deny.toml`, `web/bun.lock` or the workflow; not required to merge, because a new advisory fails it without any change in the pull request | - | - |
 | Release | `docker buildx bake -f deploy/docker-bake.hcl images`, after the merge gate | CI: `.github/workflows/images.yml` on every `v*` tag and on a push to master that changes a path in its `paths` filter; builds the Rust group and `web` on native AMD64 and ARM64 runners, then publishes the four dual-platform indexes to ghcr.io | 17 min | Dual-platform workflow: 852 s (PR #96), 685 s (PR #97), 378 s (PR #98), merge gate included (2026-11-24 to 2026-11-25, GitHub-hosted ubuntu-26.04 and ubuntu-26.04-arm, load not recorded); earlier AMD64-only workflow: 280 s, 394 s, 344 s (2026-11-11, ubuntu-24.04) |
 
 `python3 scripts/test_check_requirements.py` runs with the requirements check. Point `DATABASE_URL`
@@ -233,6 +234,7 @@ body.
 
 | Row | Current state | Plan | Due |
 | --- | --- | --- | --- |
+| Commands: Scheduled advisory scan | The workflow has not run on GitHub yet, so there is no baseline | Record three runs of `audit.yml` after it merges, then set the limit at the baseline plus 20% | 2026-12-22 |
 
 ## Deferred options
 
