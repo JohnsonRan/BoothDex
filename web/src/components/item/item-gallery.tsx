@@ -117,7 +117,7 @@ export function ItemGallery({
         hasEdgeFade={false}
         handleRef={carousel}
         ref={strip}
-        aria-label={t("detail.label")}
+        label={t("detail.label")}
       >
         {images.map((i) => (
           // one slide is the gallery's width (the Carousel sizes slides by their content)

@@ -16,7 +16,6 @@ import {
   filtersToQuery,
   parseFilters,
 } from "@/lib/catalog";
-import { copyText } from "@/lib/clipboard";
 import { API_ERRORS, type MessageKey } from "@/lib/messages";
 
 export type Saved = SavedSearch;
@@ -114,12 +113,6 @@ export function useSavedSearches(account: number | undefined) {
       change(
         () => api(`/api/v1/me/saved-searches/${s.id}`, { method: "DELETE" }),
         "saved.deleteFailed",
-      ),
-    // feed links point at this site's origin, whatever the API was told
-    copyFeed: (s: Saved) =>
-      copyText(`${location.origin}/api/v1/items/feed?${s.query}`).then(
-        () => toast({ body: t("saved.copied"), uniqueID: "saved" }),
-        (err) => fail(err, "saved.copyFailed"),
       ),
   };
 }

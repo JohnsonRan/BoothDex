@@ -1,13 +1,15 @@
 "use client";
 // The appearance cards, copied from template settings-dialog (page.tsx:1058-1218: ThemePreviewCanvas,
-// ThemePreviewMock, ThemeChoiceCards): a SelectableCard per choice with a miniature page drawn by a nested Theme,
-// then its icon and name. The colour mode's three are drawn in the neutral theme, each in its mode (System shows
-// light and dark halves). The miniature's StyleX rules (page.tsx:294-322) are inline token styles here.
+// ThemePreviewMock, ThemeChoiceCards): a SelectableCardGroup of one SelectableCard per choice, each with a miniature
+// page drawn by a nested Theme, then its icon and name. The colour mode's three are drawn in the neutral theme, each
+// in its mode (System shows light and dark halves). The miniature's StyleX rules (page.tsx:294-322) are inline token
+// styles here.
 
 import { AspectRatio } from "@astryxdesign/core/AspectRatio";
 import { Grid } from "@astryxdesign/core/Grid";
 import { Icon } from "@astryxdesign/core/Icon";
 import { SelectableCard } from "@astryxdesign/core/SelectableCard";
+import { SelectableCardGroup } from "@astryxdesign/core/SelectableCardGroup";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import {
@@ -111,28 +113,29 @@ export function ThemeChoiceCards({
 }) {
   const { t } = useUi();
   return (
-    <Grid
-      role="radiogroup"
-      aria-label={t("settings.theme")}
-      // the template's 96 px floor (page.tsx:1179) wraps System onto a row of its own in a phone's 264-294 px
-      // panel; 80 keeps three across down to a 360 px screen
-      columns={{ minWidth: 80, max: 3 }}
-      gap={2}
-      // the template's 30rem for three, so every card has the same width
-      maxWidth="30rem"
+    // a radio group: one Tab stop, the arrow keys choose, and the chosen card never fires again. The settings row
+    // shows the name, so the group's label is hidden. Vertical, so the Grid inside takes the row's width.
+    <SelectableCardGroup
+      label={t("settings.theme")}
+      isLabelHidden
+      orientation="vertical"
+      value={value}
+      onChange={(v) => onChange(v as Theme)}
     >
-      {MODES.map((m) => {
-        const isSelected = m.value === value;
-        return (
+      <Grid
+        // the template's 96 px floor (page.tsx:1179) wraps System onto a row of its own in a phone's 264-294 px
+        // panel; 80 keeps three across down to a 360 px screen
+        columns={{ minWidth: 80, max: 3 }}
+        gap={2}
+        // the template's 30rem for three, so every card has the same width
+        maxWidth="30rem"
+      >
+        {MODES.map((m) => (
           <SelectableCard
             key={m.value}
+            value={m.value}
             label={t(m.label)}
-            isSelected={isSelected}
             padding={2}
-            // the selected card is passed on too, so a choice of the same mode is not saved again
-            onChange={() => {
-              if (!isSelected) onChange(m.value);
-            }}
           >
             <VStack gap={1.5}>
               <ThemePreviewMock scheme={m.value} />
@@ -140,15 +143,15 @@ export function ThemeChoiceCards({
                 <Icon icon={m.icon} size="sm" color="secondary" />
                 <Text
                   type="supporting"
-                  weight={isSelected ? "semibold" : undefined}
+                  weight={m.value === value ? "semibold" : undefined}
                 >
                   {t(m.label)}
                 </Text>
               </HStack>
             </VStack>
           </SelectableCard>
-        );
-      })}
-    </Grid>
+        ))}
+      </Grid>
+    </SelectableCardGroup>
   );
 }

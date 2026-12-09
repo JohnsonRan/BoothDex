@@ -1,4 +1,4 @@
-// Component-library strings that Astryx 0.7.20 ships in English only, translated for the site's other
+// Component-library strings that Astryx 0.7.21 ships in English only, translated for the site's other
 // interface languages (57 keys the bundled components reference; Microsoft style guides for each locale, the
 // library's own terms). componentCatalogue (server-data.ts) lays the library's catalogue over these, so a key
 // upstream translates later takes upstream's wording; astryx-gaps.test.ts fails when a key leaves the library.

@@ -3,7 +3,8 @@
 // search field of template table-filter (page.tsx:3419-3430, size sm with the search glyph) above the template
 // incident-console's rows (page.tsx:347-380: List with dividers, Tokens and a relative Timestamp at the end, the
 // row opens the details) and its EmptyState (:325-332); Pagination under the rows. The search and page are in
-// the URL (?q=&page=), so Back restores the view.
+// the URL (?q=&page=), so Back restores the view. Each page number is a link, so a new tab opens it; a page and a
+// search both replace the address.
 
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Icon } from "@astryxdesign/core/Icon";
@@ -15,7 +16,8 @@ import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { type ComponentProps, useEffect, useState } from "react";
+import { AppLink } from "@/components/providers";
 import { api } from "@/lib/api";
 import { errorText, useAdminT } from "./messages";
 import { PageFrame } from "./page-frame";
@@ -24,6 +26,12 @@ import { UserDialog, UserTokens } from "./user-dialog";
 
 const PAGE = 50;
 const PAUSE_MS = 300;
+
+/** A page link replaces the address, as a search does: the search field is read from the URL only on mount, so a
+ *  page pushed onto the history would come back on Back under another search's text. */
+function ReplaceLink(props: ComponentProps<typeof AppLink>) {
+  return <AppLink {...props} replace scroll={false} />;
+}
 
 function UserList() {
   const t = useAdminT();
@@ -39,14 +47,14 @@ function UserList() {
   // bumped after a change in the dialog, so the page is read again
   const [version, setVersion] = useState(0);
 
-  const go = (next: { q?: string; page?: number }) => {
+  const hrefOf = (next: { q?: string; page?: number }) => {
     const params = new URLSearchParams(query);
     for (const [k, v] of Object.entries(next)) {
       if (!v || v === 1) params.delete(k);
       else params.set(k, String(v));
     }
     const qs = params.toString();
-    router.replace(qs ? `${path}?${qs}` : path, { scroll: false });
+    return qs ? `${path}?${qs}` : path;
   };
 
   // a pause in typing searches, from the first page
@@ -54,7 +62,10 @@ function UserList() {
   useEffect(() => {
     const term = text.trim();
     if (term === q) return;
-    const timer = setTimeout(() => go({ q: term, page: 1 }), PAUSE_MS);
+    const timer = setTimeout(
+      () => router.replace(hrefOf({ q: term, page: 1 }), { scroll: false }),
+      PAUSE_MS,
+    );
     return () => clearTimeout(timer);
   }, [text]);
 
@@ -150,7 +161,10 @@ function UserList() {
           </List>
           <Pagination
             page={page}
-            onChange={(p) => go({ page: p })}
+            // the page links navigate; the page is read from the URL
+            onChange={() => {}}
+            getPageHref={(p) => hrefOf({ page: p })}
+            as={ReplaceLink}
             totalItems={data.total}
             pageSize={PAGE}
             size="sm"
