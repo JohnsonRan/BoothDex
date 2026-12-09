@@ -3,6 +3,7 @@
 // page.tsx:4558-4628) with their summary (`ViewSummaryList`, :1961-2006). Loaded on first use (lib/lazy).
 
 import { Button } from "@astryxdesign/core/Button";
+import { useClipboard } from "@astryxdesign/core/hooks";
 import { Icon } from "@astryxdesign/core/Icon";
 import {
   MetadataList,
@@ -14,6 +15,7 @@ import { TextInput } from "@astryxdesign/core/TextInput";
 import { Token } from "@astryxdesign/core/Token";
 import { useEffect, useRef, useState } from "react";
 import { useUi } from "@/components/providers";
+import { useToast } from "@/components/toasts";
 import { type Filters, parseFilters } from "@/lib/catalog";
 import "@/lib/icons-on-demand";
 import {
@@ -136,6 +138,15 @@ export function EditSavedForm({
   store: Store;
 }) {
   const { t } = useUi();
+  const toast = useToast();
+  const { copy } = useClipboard();
+  // the feed link points at this site's origin, whatever the API was told
+  const copyFeed = async (s: Saved) =>
+    toast(
+      (await copy(`${location.origin}/api/v1/items/feed?${s.query}`))
+        ? { body: t("saved.copied"), uniqueID: "saved" }
+        : { type: "error", body: t("saved.copyFailed"), uniqueID: "saved" },
+    );
   const inputRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
   const [checked, setChecked] = useState(false);
@@ -216,7 +227,7 @@ export function EditSavedForm({
                     label={t("saved.copy")}
                     variant="secondary"
                     icon={<Icon icon="site:feed" size="sm" />}
-                    onClick={() => saved && store.copyFeed(saved)}
+                    onClick={() => saved && copyFeed(saved)}
                   />
                 )}
                 <Button

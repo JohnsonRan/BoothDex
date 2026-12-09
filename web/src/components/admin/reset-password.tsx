@@ -6,17 +6,40 @@
 import { AlertDialog } from "@astryxdesign/core/AlertDialog";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
+import { useClipboard } from "@astryxdesign/core/hooks";
 import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { Text } from "@astryxdesign/core/Text";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useToast } from "@/components/toasts";
 import { api } from "@/lib/api";
-import { copyText } from "@/lib/clipboard";
 import { errorText, useAdminT } from "./messages";
 
 type Result = { username: string; password: string; sessions_revoked: number };
-const COPY_RESET_MS = 2000;
+
+/** Mounted once per password (keyed by it), so a new password never shows the last one's check. */
+function CopyPassword({ password }: { password: string }) {
+  const t = useAdminT();
+  const toast = useToast();
+  const { copy, isCopied } = useClipboard();
+  return (
+    <Button
+      label={t("reset.copy")}
+      variant="secondary"
+      size="sm"
+      icon={<Icon icon={isCopied ? "check" : "admin:copy"} size="sm" />}
+      onClick={() =>
+        copy(password).then((ok) =>
+          toast(
+            ok
+              ? { body: t("reset.copied") }
+              : { type: "error", body: t("reset.copyFailed") },
+          ),
+        )
+      }
+    />
+  );
+}
 
 export function ResetPassword({
   username,
@@ -34,15 +57,10 @@ export function ResetPassword({
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result>();
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
 
   const reset = async () => {
     setBusy(true);
     try {
-      setCopied(false);
-      clearTimeout(timer.current);
       setResult(
         await api<Result>("/api/admin/users/reset-password", {
           method: "POST",
@@ -76,37 +94,15 @@ export function ResetPassword({
             <VStack gap={2}>
               <Text type="code">{result.password}</Text>
               <HStack gap={2}>
-                <Button
-                  label={t("reset.copy")}
-                  variant="secondary"
-                  size="sm"
-                  icon={
-                    <Icon icon={copied ? "check" : "admin:copy"} size="sm" />
-                  }
-                  onClick={() =>
-                    copyText(result.password).then(
-                      () => {
-                        setCopied(true);
-                        clearTimeout(timer.current);
-                        timer.current = setTimeout(
-                          () => setCopied(false),
-                          COPY_RESET_MS,
-                        );
-                        toast({ body: t("reset.copied") });
-                      },
-                      () =>
-                        toast({ type: "error", body: t("reset.copyFailed") }),
-                    )
-                  }
+                <CopyPassword
+                  key={result.password}
+                  password={result.password}
                 />
                 <Button
                   label={t("reset.hide")}
                   variant="ghost"
                   size="sm"
-                  onClick={() => {
-                    setCopied(false);
-                    setResult(undefined);
-                  }}
+                  onClick={() => setResult(undefined)}
                 />
               </HStack>
               <Text type="supporting" color="secondary">

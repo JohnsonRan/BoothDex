@@ -5,11 +5,12 @@
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Banner } from "@astryxdesign/core/Banner";
 import { Button } from "@astryxdesign/core/Button";
+import { useClipboard } from "@astryxdesign/core/hooks";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { HStack, StackItem } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useAccount } from "@/components/account/session";
 import { useFilterUrl } from "@/components/catalog/filter/filter-url";
 import { useUi } from "@/components/providers";
@@ -23,7 +24,6 @@ import {
   imageSrc,
   priceOf,
 } from "@/lib/catalog";
-import { copyText } from "@/lib/clipboard";
 import { OWNED_MAX, saveOwned, useOwnedAvatars } from "@/lib/owned-avatars";
 import { formatPrice, type Rates } from "@/lib/settings-core";
 import { boothUrl } from "./item-data";
@@ -181,35 +181,29 @@ export function OwnAvatar({
   );
 }
 
-const COPY_RESET_MS = 2000;
-
 /** Copies the Booth link and says so in a toast (master's CopyButton). */
 export function CopyLink({ id }: { id: number }) {
   const { t } = useUi();
   const toast = useToast();
-  const [copied, setCopied] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  // the toast speaks the result, so the hook announces nothing of its own
+  const { copy, isCopied } = useClipboard();
   return (
     <Button
       label={t("detail.copy")}
       size="lg"
       width="100%"
-      icon={<Icon icon={copied ? "check" : "copy"} />}
+      icon={<Icon icon={isCopied ? "check" : "copy"} />}
       onClick={() =>
-        copyText(boothUrl(id)).then(
-          () => {
-            setCopied(true);
-            clearTimeout(timer.current);
-            timer.current = setTimeout(() => setCopied(false), COPY_RESET_MS);
-            toast({ body: t("detail.copied"), uniqueID: "copied" });
-          },
-          () =>
-            toast({
-              type: "error",
-              body: t("detail.copyFailed"),
-              uniqueID: "copied",
-            }),
+        copy(boothUrl(id)).then((ok) =>
+          toast(
+            ok
+              ? { body: t("detail.copied"), uniqueID: "copied" }
+              : {
+                  type: "error",
+                  body: t("detail.copyFailed"),
+                  uniqueID: "copied",
+                },
+          ),
         )
       }
     />
