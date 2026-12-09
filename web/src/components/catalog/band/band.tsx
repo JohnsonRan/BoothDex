@@ -17,9 +17,10 @@
 // (`--strip-d` 0, as covered() and changeTop() read it) and the scroll morphs nothing. Expanded, it grows back in
 // place, or, scrolled past, comes back with the window as far down and opens over the results. Part-way shrunk,
 // it scrolls to the shrink's end. A start past page 1 opens with its strip folded (home-screen.tsx).
-// The state is the page's own, as the Collapsible blocks' custom disclosure (CollapsibleHookUsage.tsx:14-42: the
-// open state, a trigger with aria-expanded and aria-controls, the content it shows).
+// The state is the page's own; useCollapsible, controlled by it, hands the toggle its trigger props (aria-expanded,
+// aria-controls and the click) and the strip its region id.
 
+import { useCollapsible } from "@astryxdesign/core/Collapsible";
 import { Section } from "@astryxdesign/core/Section";
 import { VStack } from "@astryxdesign/core/Stack";
 import {
@@ -27,7 +28,6 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -117,7 +117,6 @@ export function FilterBand({
   const barRef = useRef<HTMLDivElement>(null);
   const stripRef = useRef<HTMLDivElement>(null);
   const resultsRef = useRef<HTMLDivElement>(null);
-  const id = useId();
   // How the server drew the first paint. The band takes over from there and sets its marks itself (`data-morph`,
   // `data-shrink`, the strip's `data-chips`), so a later render with another page (a filter change from a start
   // past page 1, which goes to page 1) must not take them back.
@@ -362,25 +361,28 @@ export function FilterBand({
     if (openNow.current && !turning.current) turn(false);
   }, [turn]);
 
+  const expanded = open || (!tucked && !shrunk);
+  const disclosure = useCollapsible({
+    isCollapsible: { isOpen: expanded, onOpenChange: toggle },
+  });
+  const region = disclosure.regionProps.id;
   const strip = useMemo(
     () =>
       shown && (
         <AvatarStrip
           avatars={shown}
           facets={facets}
-          controls={id}
+          controls={region}
           onPick={picked}
           folded={folded}
           morph={morph}
         />
       ),
-    [shown, facets, id, picked, folded],
+    [shown, facets, region, picked, folded],
   );
-  const expanded = open || (!tucked && !shrunk);
-  const toggleState = useMemo<StripToggleState | null>(
-    () => (hasStrip ? { expanded, controls: id, onToggle: toggle } : null),
-    [hasStrip, expanded, id, toggle],
-  );
+  const toggleState: StripToggleState | null = hasStrip
+    ? { expanded, trigger: disclosure.triggerProps }
+    : null;
 
   return (
     <VStack gap={0}>
