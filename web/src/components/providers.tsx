@@ -47,8 +47,9 @@ const LEGACY_SETTINGS = "settings";
 
 type Look = Pick<Settings, "theme" | "black" | "motion">;
 
-/** Astryx's private mark, through 0.7.20 (core privateAttributes/reducedMotion.stylex.ts): its animator reduces the motion of
- *  every element inside it. On <body>, as the root Theme rewrites the one on <html> whenever it renders a mode. */
+/** Astryx's private mark, through 0.7.21 (core privateAttributes/reducedMotion.stylex.ts): its script motion that holds
+ *  an element (the animator, Carousel, Dialog, sheets, press feedback) reduces the motion of every element inside it.
+ *  On <body>, as the root Theme rewrites the one on <html> whenever it renders a mode. */
 const ASTRYX_REDUCED_MOTION = "data-astryx-reduced-motion";
 
 /** Keeps <meta name="color-scheme"> aligned with the active or system theme. */
@@ -66,7 +67,7 @@ function showLook({ theme, black, motion }: Look) {
   html.toggleAttribute("data-black", black === "on");
   if (motion === "reduce") html.dataset.motion = motion;
   else delete html.dataset.motion;
-  // Astryx's own animator reads its mark on <body> (the root Theme rewrites <html>): set in the same task
+  // Astryx's script motion reads its mark on <body> (the root Theme rewrites <html>): set in the same task
   document.body.toggleAttribute(ASTRYX_REDUCED_MOTION, motion === "reduce");
   for (const el of [html, html.querySelector("body [data-astryx-theme]")]) {
     if (!el) continue;

@@ -5,8 +5,8 @@
     "": {
       "name": "boothdex-web",
       "dependencies": {
-        "@astryxdesign/core": "^0.7.20",
-        "@astryxdesign/theme-neutral": "^0.7.20",
+        "@astryxdesign/core": "^0.7.21",
+        "@astryxdesign/theme-neutral": "^0.7.21",
         "@fontsource/figtree": "5.3.1",
         "@stylexjs/stylex": "^0.19.2",
         "lucide-react": "^1.89.0",
@@ -17,7 +17,7 @@
         "webauthn-polyfills": "^0.1.7",
       },
       "devDependencies": {
-        "@astryxdesign/cli": "0.7.20",
+        "@astryxdesign/cli": "0.7.21",
         "@biomejs/biome": "2.6.10",
         "@types/bun": "^1.4.5",
         "@types/node": "^26.6.11",
@@ -31,11 +31,11 @@
     "sharp",
   ],
   "packages": {
-    "@astryxdesign/cli": ["@astryxdesign/cli@0.7.20", "", { "dependencies": { "@babel/core": "7.29.7", "@babel/parser": "7.29.8", "@babel/plugin-transform-react-jsx": "7.29.7", "@babel/plugin-transform-typescript": "7.29.7", "@babel/types": "7.29.8", "@csstools/css-syntax-patches-for-csstree": "1.1.6", "@stylexjs/babel-plugin": "^0.19.1", "ast-types": "0.16.3", "commander": "^12.1.0", "css-tree": "3.2.1", "esbuild-wasm": "^0.28.2", "globals": "17.14.0", "ignore": "^7.0.14", "jiti": "^2.7.0", "jscodeshift": "^17.4.0", "linkedom": "^0.18.15", "node-diff3": "3.2.1", "postcss": "^8.5.23", "postcss-selector-parser": "^7.1.6", "recast": "0.23.21", "zod": "^4.6.7" }, "peerDependencies": { "@astryxdesign/core": "*" }, "optionalPeers": ["@astryxdesign/core"], "hasInstallScript": true, "bin": { "cli": "./clients/cli/bin/astryx.mjs", "astryx": "./clients/cli/bin/astryx.mjs" } }, "sha512-V1uIK8LtCxXIWEwK8grDl3yx7UJ/86eV1xU8v4mv4WDSl1e89Z+pM89cjabsQS1vXk2DnsaQLOxSq8k8vNISsg=="],
+    "@astryxdesign/cli": ["@astryxdesign/cli@0.7.21", "", { "dependencies": { "@babel/core": "7.29.7", "@babel/parser": "7.29.8", "@babel/plugin-transform-react-jsx": "7.29.7", "@babel/plugin-transform-typescript": "7.29.7", "@babel/types": "7.29.8", "@csstools/css-syntax-patches-for-csstree": "1.1.6", "@stylexjs/babel-plugin": "^0.19.1", "ast-types": "0.16.3", "commander": "^12.1.0", "css-tree": "3.2.1", "esbuild-wasm": "^0.28.2", "globals": "17.14.0", "ignore": "^7.0.14", "jiti": "^2.7.0", "jscodeshift": "^17.4.0", "linkedom": "^0.18.15", "node-diff3": "3.2.1", "postcss": "^8.5.23", "postcss-selector-parser": "^7.1.6", "recast": "0.23.21", "zod": "^4.6.7" }, "peerDependencies": { "@astryxdesign/core": "*" }, "optionalPeers": ["@astryxdesign/core"], "hasInstallScript": true, "bin": { "cli": "./clients/cli/bin/astryx.mjs", "astryx": "./clients/cli/bin/astryx.mjs" } }, "sha512-bBsUYY+puHCHREjA5KDNP2M39mLaDsjiLuM8ibjK9riicJaZjzcTYcHRjz52PsDrrRjGex/XIrABe90yChny+g=="],
 
-    "@astryxdesign/core": ["@astryxdesign/core@0.7.20", "", { "dependencies": { "intl-messageformat": "^11.2.9" }, "peerDependencies": { "@stylexjs/stylex": "^0.19.0", "react": ">=19.0.0", "react-dom": ">=19.0.0" }, "hasInstallScript": true }, "sha512-b7ZwK1gL8+ONiiZqeIgZqA6A4RucKwL8UC2eYSrbp4lF+VqCMa+i0pHlPZnKrptEDlmfZ+YYhTsPVGBMrXMdSA=="],
+    "@astryxdesign/core": ["@astryxdesign/core@0.7.21", "", { "dependencies": { "intl-messageformat": "^11.2.9" }, "peerDependencies": { "@stylexjs/stylex": "^0.19.0", "react": ">=19.0.0", "react-dom": ">=19.0.0" }, "hasInstallScript": true }, "sha512-WtxVT3ZG8sMYe+qIHPii3lJxvnJje0DJ8+FKX4yRof9G32RoLi6eE2xtJE3hg42vfJHjXShX5VSn/ywB7a/0Tw=="],
 
-    "@astryxdesign/theme-neutral": ["@astryxdesign/theme-neutral@0.7.20", "", { "dependencies": { "lucide-react": "^1.66.0" }, "peerDependencies": { "@astryxdesign/core": "0.7.20", "react": ">=19" } }, "sha512-WIvA94QFUqu1k1ZtAASLcBsCIInHhgasL0DjHJmMRZNpA1/f6qCZv9dEJG1FgDI8hOgbBXGMkEeoZwxmwn9bgw=="],
+    "@astryxdesign/theme-neutral": ["@astryxdesign/theme-neutral@0.7.21", "", { "dependencies": { "lucide-react": "^1.66.0" }, "peerDependencies": { "@astryxdesign/core": "0.7.21", "react": ">=19" } }, "sha512-QhVjW4JNEZryWMOFvV6dOePSLUmFhv7f4HEBmNh+05EPnB6hdpcgq3o0AyIfY45L+s8Gv7AfDiCMpMi8WsI3vQ=="],
 
     "@babel/code-frame": ["@babel/code-frame@7.29.7", "", { "dependencies": { "@babel/helper-validator-identifier": "^7.29.7", "js-tokens": "^4.0.0", "picocolors": "^1.1.1" } }, "sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw=="],
 
