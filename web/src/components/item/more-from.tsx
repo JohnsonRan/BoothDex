@@ -103,7 +103,7 @@ export function MoreFrom({
           hasSnap
           hasButtons={false}
           handleRef={strip}
-          aria-label={t("detail.moreFrom", { name: author })}
+          label={t("detail.moreFrom", { name: author })}
         >
           {items
             ? items.map((x) => (
