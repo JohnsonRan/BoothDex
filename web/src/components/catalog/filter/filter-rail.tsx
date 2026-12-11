@@ -7,11 +7,14 @@
 // trigger's own `large`), its
 // choices laid out as a shop's sidebar does: one of many as a RadioList led by its "any" choice, the features as
 // a CheckboxList, both with the result counts the row's menus show. The models are too many to lay out and the tags
-// have no fixed list, so those keep their pickers. The search, the count and the sort stay in the toolbar
-// (filter-bar.tsx). It sticks under the top bar as the band does (band.tsx), scrolling on its own when taller than
-// the window. At 1024 px and below it has no room (NO_RAIL_QUERY): the row keeps the clauses there
-// (app/filter-row.css hides the server's rail before this knows).
+// have no fixed list, so those keep their pickers. The avatar view and its known-avatars filter are CheckboxInputs,
+// not Switches: a Switch brings Astryx's touch-drag gesture runtime into the chunks the page preloads for the rail,
+// and the swap took 30,129 B off the home page's first-load JS (gzip -9, 2026-12-11). The search, the count and the
+// sort stay in the toolbar (filter-bar.tsx). It sticks under the top bar as the band does (band.tsx), scrolling on
+// its own when taller than the window. At 1024 px and below it has no room (NO_RAIL_QUERY): the row keeps the
+// clauses there (app/filter-row.css hides the server's rail before this knows).
 
+import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
 import {
   CheckboxList,
   CheckboxListItem,
@@ -26,7 +29,6 @@ import { RadioList, RadioListItem } from "@astryxdesign/core/RadioList";
 import { ResizeHandle, useResizable } from "@astryxdesign/core/Resizable";
 import { Selector } from "@astryxdesign/core/Selector";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
-import { Switch } from "@astryxdesign/core/Switch";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import {
@@ -453,7 +455,7 @@ const RailFields = memo(function RailFields({
         </CollapsibleGroup>
         <VStack gap={3}>
           {f.view !== "favourites" && f.view !== "for-you" && (
-            <Switch
+            <CheckboxInput
               label={t("view.avatars")}
               size="sm"
               value={avatars}
@@ -468,7 +470,7 @@ const RailFields = memo(function RailFields({
             />
           )}
           {avatars && (
-            <Switch
+            <CheckboxInput
               label={t("filter.supportedOnly")}
               size="sm"
               value={f.asup === "supported"}

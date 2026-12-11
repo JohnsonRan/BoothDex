@@ -59,9 +59,12 @@ const page = new URL(process.argv[2] ?? "http://127.0.0.1:3100/");
 // 300-item database: HTML to 56,000 and JS to 534,500 (owner, 2026-12-07: "A"). Next.js 16.5.1 with Astryx 0.7.20: HTML
 // 56,573 B, JS 566,441 B and CSS 58,179 B over 3 reads on the 224,519-item development database, against master's
 // 56,041 / 534,075 / 51,846 B on the same host; the Next.js upgrade alone reads 55,673 / 531,314 / 51,846 B, so Astryx
-// 0.7.20 is where all of the growth is (the filter rail's preloads: 25,040 to 54,448 B, through the swipe runtime
-// `Item.js` now imports). Every budget to the next 500 B: HTML to 57,000, JS to 566,500, CSS to 58,500 (owner,
-// 2026-12-08: "提高预算").
+// 0.7.20 is where all of the growth is (the filter rail's preloads: 25,040 to 54,448 B, through the gesture runtime
+// the rail's `Switch` imports for its touch drag; first written as `Item.js`'s swipe runtime, corrected 2026-12-11).
+// Every budget to the next 500 B: HTML to 57,000, JS to 566,500, CSS to 58,500 (owner, 2026-12-08: "提高预算").
+// The rail's two view toggles as `CheckboxInput`s, so its preloads carry no gesture runtime (54,196 to 24,887 B):
+// HTML 55,902 B, JS 535,998 B and CSS 58,179 B over 3 reads, against master's 56,434 / 566,127 / 58,179 B on the
+// same host and development database (2026-12-11, CPU load 51 to 56 %); the budgets left as they were.
 const BUDGET = { html: 57_000, js: 566_500, css: 58_500 };
 
 const gz = (buf) => gzipSync(buf, { level: 9 }).length;
