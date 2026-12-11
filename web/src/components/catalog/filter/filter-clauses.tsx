@@ -2,15 +2,14 @@
 // The Filterable Table template's clause controls (page table-filter `filterControls`, page.tsx:3278-3406): one
 // closed `sm` trigger per filter field that doubles as its own chip — the bare field name unset, the whole clause
 // once set (`renderValue`, :3250), with a clear (×) and the filled surface (:3253). One-of-many fields are
-// Selectors (`renderFilterControl`, :3232-3271), the features a MultiSelector (:3302-3326), price and tags
-// ComplexSelectors as the template's Quote (:3335-3405), the view switches preset ToggleButtons (:3279-3300).
+// Selectors (`renderFilterControl`, :3232-3271), price, features and tags ComplexSelectors as the template's
+// Quote (:3335-3405), the view switches preset ToggleButtons (:3279-3300).
 
-import { MultiSelector } from "@astryxdesign/core/MultiSelector";
 import { Selector } from "@astryxdesign/core/Selector";
 import { ToggleButton } from "@astryxdesign/core/ToggleButton";
 import type { ReactElement } from "react";
 import { useUi } from "@/components/providers";
-import { FEATURES, type Feature, type Filters, RANGES } from "@/lib/catalog";
+import { type Filters, RANGES } from "@/lib/catalog";
 import { picksOwned, useOwnedAvatars } from "@/lib/owned-avatars";
 import { LOCALES } from "@/lib/settings-core";
 import { avatarChoices } from "./avatar-choices";
@@ -20,6 +19,7 @@ import {
   type ClauseNames,
   clauseTexts,
 } from "./clause-text";
+import { FeatureClause } from "./feature-clause";
 import {
   CONTROL_SIZE,
   type Facets,
@@ -166,23 +166,10 @@ export function useClauses(
       f.range,
       (v) => apply({ range: v as Filters["range"] }),
     ),
-    <MultiSelector
+    <FeatureClause
       key="features"
-      label={t("filter.features")}
-      isLabelHidden
-      placeholder={t("filter.features")}
-      size={CONTROL_SIZE}
-      hasClear
-      triggerDisplay="labels"
-      formatValue={() => texts.features ?? ""}
-      options={(Object.keys(FEATURES) as Feature[]).map((x) => ({
-        value: x,
-        label: FEATURES[x],
-        description: count(facets?.features[x]),
-      }))}
-      value={f.features}
-      controlStyle={f.features.length ? FILTER_FILL : undefined}
-      onChange={(v) => apply({ features: v as Feature[] })}
+      label={texts.features}
+      counts={facets?.features ?? null}
     />,
     <TagClause key="tags" label={texts.tags} />,
     f.view !== "favourites" &&
