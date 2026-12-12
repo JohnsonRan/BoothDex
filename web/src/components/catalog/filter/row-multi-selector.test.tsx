@@ -14,6 +14,7 @@ test("the server draws the features clause in full, so the browser can keep it u
     <AppRouterContext value={{} as AppRouterInstance}>
       <Providers settings={DEFAULT_SETTINGS} messages={browserMessages("en")}>
         <RowMultiSelector
+          text="Quest"
           label="Features"
           isLabelHidden
           placeholder="Features"

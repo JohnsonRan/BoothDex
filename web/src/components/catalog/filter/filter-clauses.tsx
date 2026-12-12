@@ -169,6 +169,7 @@ export function useClauses(
     ),
     <RowMultiSelector
       key="features"
+      text={texts.features ?? t("filter.features")}
       label={t("filter.features")}
       isLabelHidden
       placeholder={t("filter.features")}
