@@ -15,6 +15,10 @@
 // clauses there (app/filter-row.css hides the server's rail before this knows).
 
 import { CheckboxInput } from "@astryxdesign/core/CheckboxInput";
+import {
+  CheckboxList,
+  CheckboxListItem,
+} from "@astryxdesign/core/CheckboxList";
 import { Collapsible, CollapsibleGroup } from "@astryxdesign/core/Collapsible";
 import { Divider } from "@astryxdesign/core/Divider";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
@@ -40,7 +44,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useUi } from "@/components/providers";
-import { type Filters, RANGES } from "@/lib/catalog";
+import { FEATURES, type Feature, type Filters, RANGES } from "@/lib/catalog";
 import { useOwnedAvatars } from "@/lib/owned-avatars";
 import { RAIL_REM, railCookie, railToSave } from "@/lib/rail-width";
 import { LOCALES, SUPPORT_URL } from "@/lib/settings-core";
@@ -54,8 +58,6 @@ import {
   presetKey,
   priceText,
 } from "./clause-text";
-import { Count } from "./facet-count";
-import { FeatureList } from "./feature-list";
 import { type Facets, NO_RAIL_QUERY, useFacets } from "./filter-style";
 import { useFilterUrl } from "./filter-url";
 import { TagClause } from "./tag-clause";
@@ -425,11 +427,24 @@ const RailFields = memo(function RailFields({
             (v) => apply({ range: v as Filters["range"] }),
           )}
           <Section value="features" field={t("filter.features")}>
-            <FeatureList
+            <CheckboxList
+              label={t("filter.features")}
+              isLabelHidden
+              density="compact"
               value={f.features}
-              counts={answered?.features ?? null}
-              onChange={(features) => apply({ features })}
-            />
+              onChange={(v) => apply({ features: v as Feature[] })}
+            >
+              {(Object.keys(FEATURES) as Feature[]).map((x) => (
+                <CheckboxListItem
+                  key={x}
+                  value={x}
+                  label={FEATURES[x]}
+                  endContent={
+                    <Count n={answered ? (answered.features[x] ?? 0) : null} />
+                  }
+                />
+              ))}
+            </CheckboxList>
           </Section>
           <Section value="tags" field={t("filter.tags")}>
             <TagClause
@@ -505,6 +520,38 @@ function Section({
           half as far from it as its first is from the name above; another step at the end evens the two */}
       <VStack paddingBlockEnd={1}>{children}</VStack>
     </Collapsible>
+  );
+}
+
+// the widest count a choice shows: six digits, which the catalogue (about 216,000 items, 2026-11) does not outgrow
+const WIDEST = 999_999;
+const SIZER: CSSProperties = {
+  visibility: "hidden",
+  blockSize: 0,
+  overflow: "hidden",
+};
+
+/**
+ * A choice's result count, once the search answers (`n` null until then). From the first paint its slot is as
+ * wide as the widest count, held by an unseen flat copy, so the label beside it keeps its line breaks when the
+ * count arrives or a refresh clears it: in English, a category's name grew a line and moved every section below.
+ * The number goes without the count's unit ("件", "items"), as a shop's sidebar shows it: six bare digits take less
+ * room than five with the unit did, so no name beside a count takes another line.
+ */
+function Count({ n }: { n: number | null }) {
+  const { ui } = useUi();
+  const text = (v: number) => v.toLocaleString(LOCALES[ui]);
+  return (
+    <VStack hAlign="end">
+      <Text type="supporting" hasTabularNumbers style={SIZER}>
+        {text(WIDEST)}
+      </Text>
+      {n !== null && (
+        <Text type="supporting" color="secondary" hasTabularNumbers>
+          {text(n)}
+        </Text>
+      )}
+    </VStack>
   );
 }
 
