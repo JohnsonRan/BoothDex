@@ -65,9 +65,10 @@ const page = new URL(process.argv[2] ?? "http://127.0.0.1:3100/");
 // The rail's two view toggles as `CheckboxInput`s, so its preloads carry no gesture runtime (54,196 to 24,887 B):
 // HTML 55,902 B, JS 535,998 B and CSS 58,179 B over 3 reads, against master's 56,434 / 566,127 / 58,179 B on the
 // same host and development database (2026-12-11, CPU load 51 to 56 %); the budgets left as they were.
-// The features clause a ComplexSelector whose list loads after the page, so MultiSelector leaves the first load:
-// HTML 55,979 B, JS 526,892 B and CSS 58,179 B over 3 reads, against master's 56,034 / 535,998 / 58,179 B on the
-// same host and development database (2026-12-12, CPU load 0 to 6 %); the budgets left as they were.
+// The features clause a ComplexSelector over the rail's feature list, so MultiSelector leaves the first load (the
+// list's CheckboxList was already in the rail's preloads): HTML 56,008 B, JS 526,747 B and CSS 58,179 B over 3
+// reads, against master's 56,034 / 535,998 / 58,179 B on the same host and development database (2026-12-12, CPU
+// load 0 to 4 %); the budgets left as they were.
 const BUDGET = { html: 57_000, js: 566_500, css: 58_500 };
 
 const gz = (buf) => gzipSync(buf, { level: 9 }).length;
