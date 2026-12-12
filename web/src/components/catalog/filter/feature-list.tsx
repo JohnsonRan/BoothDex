@@ -1,6 +1,6 @@
 "use client";
 // The features as a CheckboxList with the search's counts, applied on each check: the rail's section
-// (filter-rail.tsx) and the row's features clause (feature-clause.tsx), whose popup loads it after the page.
+// (filter-rail.tsx) and the popup of the row's features clause (feature-clause.tsx).
 
 import {
   CheckboxList,
