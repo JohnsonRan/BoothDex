@@ -65,12 +65,12 @@ const page = new URL(process.argv[2] ?? "http://127.0.0.1:3100/");
 // The rail's two view toggles as `CheckboxInput`s, so its preloads carry no gesture runtime (54,196 to 24,887 B):
 // HTML 55,902 B, JS 535,998 B and CSS 58,179 B over 3 reads, against master's 56,434 / 566,127 / 58,179 B on the
 // same host and development database (2026-12-11, CPU load 51 to 56 %); the budgets left as they were.
-// The features clause's MultiSelector loaded only where the filter row is shown (catalog/filter/row-multi-selector):
-// HTML 56,037 B, JS 526,548 B and CSS 58,179 B over 3 reads, against master's 56,034 / 535,998 / 58,179 B on the
-// same host and development database (2026-12-12, CPU load 36 to 51 %; the JS bytes do not depend on it). JS down
-// to the next 500 B, 527,000 (owner, 2026-12-12: "预算是不是可以降降了"); CSS is already at
-// the next 500 B, and HTML stays at 57,000: it carries live titles, so it moves with the development data, and its
-// reading on the calibrated 300-item fixture is still deferred (REQUIREMENTS.md, "Deferred options").
+// The features clause's MultiSelector loaded only where the filter row is shown (catalog/filter/row-multi-selector),
+// with what is done to it before its code arrives kept: HTML 56,039 B, JS 526,995 B and CSS 58,179 B over 3 reads,
+// against master's 56,034 / 535,998 / 58,179 B on the same host and development database (2026-12-12, CPU load 1 to
+// 6 %). JS down to the next 500 B, 527,000 (owner, 2026-12-12: "预算是不是可以降降了"); CSS is already at the next
+// 500 B, and HTML stays at 57,000: it carries live titles, so it moves with the development data, and its reading on
+// the calibrated 300-item fixture is still deferred (REQUIREMENTS.md, "Deferred options").
 const BUDGET = { html: 57_000, js: 527_000, css: 58_500 };
 
 const gz = (buf) => gzipSync(buf, { level: 9 }).length;
