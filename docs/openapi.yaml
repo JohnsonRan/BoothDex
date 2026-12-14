@@ -2352,7 +2352,11 @@ components:
         theme: { type: string, pattern: "^[a-z]{0,20}$" }
         style: { type: string, pattern: "^[a-z0-9]{0,20}$" }
         black: { type: string, enum: ["on", "off", ""] }
-        motion: { type: string, enum: [system, reduce, ""] }
+        motion:
+          description: Accepted and stored, but the site ignores it; motion follows the system's reduced-motion setting.
+          type: string
+          enum: [system, reduce, ""]
+          deprecated: true
         filters: { type: string, enum: [side, row, ""] }
         adult: { type: string, enum: [safe, suggestive, include, adult_only, ""] }
         avatar:

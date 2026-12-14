@@ -11,7 +11,8 @@ import type {
   RelatedResponse,
   RelatedSearch,
 } from "./api-types";
-import { ASTRYX_GAPS } from "./astryx-gaps";
+import ASTRYX_KEYS from "./astryx-keys.json";
+import { ASTRYX_WORDING } from "./astryx-wording";
 import {
   type Avatar,
   type Category,
@@ -313,12 +314,15 @@ const CATALOGUES = {
 
 /**
  * The component library's own strings (pagination, close buttons) in the interface language; English is built in.
- * The strings the library ships in English only come from ASTRYX_GAPS, under the library's own.
+ * ASTRYX_WORDING overrides the entries the site words its own way. The page carries only the keys the site's
+ * bundles look up (astryx-keys.json, tools/astryx-keys.mjs), not the whole catalogue.
  */
 export async function componentCatalogue(
   ui: Settings["ui"],
 ): Promise<Record<string, string> | undefined> {
-  return ui === "en"
-    ? undefined
-    : { ...ASTRYX_GAPS[ui], ...(await CATALOGUES[ui]()).default };
+  if (ui === "en") return undefined;
+  const all = { ...(await CATALOGUES[ui]()).default, ...ASTRYX_WORDING[ui] };
+  return Object.fromEntries(
+    ASTRYX_KEYS.keys.flatMap((k) => (k in all ? [[k, all[k]]] : [])),
+  );
 }

@@ -239,9 +239,6 @@
   @media (prefers-reduced-motion: reduce) {
     animation: none;
   }
-  :where(:root[data-motion="reduce"]) & {
-    animation: none;
-  }
 }
 @supports not (animation-timeline: scroll()) {
   :is(

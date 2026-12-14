@@ -100,8 +100,8 @@ Browsing and accounts:
 Appearance and languages:
 
 - Built on Meta's [Astryx](https://github.com/meta/astryx) design system.
-- Light, dark or system mode, pure black for dark mode, and reduced motion (off, the site follows the system's
-  setting). The choices follow your account.
+- Light, dark or system mode, and pure black for dark mode. The choices follow your account. Motion follows the
+  system's reduced-motion setting.
 - Chinese, English, Japanese and Korean; item titles in the original language or translated; currency conversion; a
   layout that works on phones.
 

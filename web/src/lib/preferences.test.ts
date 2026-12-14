@@ -59,13 +59,8 @@ test("item text that follows the interface language is sent to the account as su
   ]);
 });
 
-test("reduce motion follows the account both ways", () => {
-  expect(
-    sentWhileSignedIn(() => savePreferences({ motion: "reduce" })),
-  ).toEqual([["/api/v1/me/preferences", "PATCH", '{"motion":"reduce"}']]);
-  expect(accountPatch({ motion: "reduce" }, DEFAULT_SETTINGS)).toEqual({
-    motion: "reduce",
-  });
+test("an account's reduce-motion value from the earlier site changes nothing", () => {
+  expect(accountPatch({ motion: "reduce" }, DEFAULT_SETTINGS)).toEqual({});
 });
 
 test("an account's item text that follows the interface language reaches another browser", () => {

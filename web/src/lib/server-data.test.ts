@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import ASTRYX_KEYS from "./astryx-keys.json";
 import { DEFAULT_FILTERS } from "./catalog";
 import {
+  componentCatalogue,
   isPhoneHeaders,
   passOffer,
   relatedSearches,
@@ -298,4 +300,17 @@ test("the API's time for a page is its Server-Timing total", () => {
   // a search's own time is not the total
   expect(serverMs("search;dur=3.5")).toBe(0);
   expect(serverMs(null)).toBe(0);
+});
+
+test("the component catalogue takes the site's wording over the library's, and the library's for the rest", async () => {
+  const ko = await componentCatalogue("ko");
+  expect(ko?.["@astryx.switch.loading"]).toBe("불러오는 중");
+  expect(ko?.["@astryx.pagination.label"]).toBeString();
+  expect(await componentCatalogue("en")).toBeUndefined();
+});
+
+test("the component catalogue carries only the keys the site's bundles look up", async () => {
+  const zh = Object.keys((await componentCatalogue("zh")) ?? {});
+  expect(zh.sort()).toEqual([...ASTRYX_KEYS.keys].sort());
+  expect(zh).not.toContain("@astryx.powersearch.editor.field");
 });

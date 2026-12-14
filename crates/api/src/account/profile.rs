@@ -40,7 +40,8 @@ pub fn validate_preferences(v: &Value) -> Result<(), &'static str> {
                 }
                 // pure black in dark mode (web lib/settings-core.ts BLACK)
                 "black" => ["on", "off"].contains(&s),
-                // reduce motion whatever the system says, or follow it (web lib/settings-core.ts MOTIONS)
+                // the reduce-motion switch the site no longer has (it follows the system's setting): still
+                // accepted so a page open on the earlier site and API clients can save; the site ignores it
                 "motion" => ["system", "reduce"].contains(&s),
                 // the filters in a rail at the side or the toolbar's row (web lib/settings-core.ts FILTER_PLACES); "top",
                 // the row's old name, from a page still open on the earlier site, which now reads it as the rail

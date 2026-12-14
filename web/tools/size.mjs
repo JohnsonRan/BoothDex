@@ -65,7 +65,11 @@ const page = new URL(process.argv[2] ?? "http://127.0.0.1:3100/");
 // The rail's two view toggles as `CheckboxInput`s, so its preloads carry no gesture runtime (54,196 to 24,887 B):
 // HTML 55,902 B, JS 535,998 B and CSS 58,179 B over 3 reads, against master's 56,434 / 566,127 / 58,179 B on the
 // same host and development database (2026-12-11, CPU load 51 to 56 %); the budgets left as they were.
-const BUDGET = { html: 57_000, js: 566_500, css: 58_500 };
+// Astryx 0.7.24, sending only the 176 of 708 library keys the client chunks look up (astryx-keys.json; the whole
+// zh catalogue read 60,108 B): HTML 52,197 B, JS 537,112 B and CSS 58,410 B over 3 reads, against master fee38ca's
+// 55,974 / 535,997 / 58,179 B on the same host and development database (2026-12-14, CPU load 1 to 9 %; owner
+// ruling: "A"); HTML to 53,000 and JS to 538,000, CSS unchanged at 58,500 (owner, 2026-12-14: "53,000 / 538,000 / 58,500").
+const BUDGET = { html: 53_000, js: 538_000, css: 58_500 };
 
 const gz = (buf) => gzipSync(buf, { level: 9 }).length;
 const get = async (url) => {

@@ -350,9 +350,6 @@
   @media (prefers-reduced-motion: reduce) {
     transition-duration: 0s;
   }
-  :where(:root[data-motion="reduce"]) & {
-    transition-duration: 0s;
-  }
 }
 
 /* The search suggestions (catalog/search/search-suggest.tsx). The Typeahead's list takes the field's width and 300 px of
