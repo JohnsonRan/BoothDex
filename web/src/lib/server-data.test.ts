@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_FILTERS } from "./catalog";
 import {
+  componentCatalogue,
   isPhoneHeaders,
   passOffer,
   relatedSearches,
@@ -298,4 +299,11 @@ test("the API's time for a page is its Server-Timing total", () => {
   // a search's own time is not the total
   expect(serverMs("search;dur=3.5")).toBe(0);
   expect(serverMs(null)).toBe(0);
+});
+
+test("the component catalogue takes the site's wording over the library's, and the library's for the rest", async () => {
+  const ko = await componentCatalogue("ko");
+  expect(ko?.["@astryx.switch.loading"]).toBe("불러오는 중");
+  expect(ko?.["@astryx.pagination.label"]).toBeString();
+  expect(await componentCatalogue("en")).toBeUndefined();
 });
