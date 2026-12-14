@@ -175,7 +175,8 @@ fn text_field(tokenizer: &str, positions: bool) -> TextOptions {
 /// 3: tantivy 0.27 and Lindera 6 (dictionary and tokenizer versions changed).
 /// 4: NFKC and kana folding (`fold`).
 /// 5: Chinese titles in a field of their own, segmented as Chinese.
-const FORMAT: u32 = 5;
+/// 6: Lindera 7 (whitespace skipped in the lattice, CC-CEDICT-MeCab 0.1.0-20261021).
+const FORMAT: u32 = 6;
 
 /// Words shorter than this must match exactly in a typo-tolerant retry: one edit in "hair" reaches "hare" and "pair".
 pub(crate) const TYPO_MIN: usize = 5;
@@ -677,12 +678,12 @@ mod tests {
     }
 
     #[test]
-    fn an_index_left_on_disk_by_format_4_is_built_again() {
+    fn an_index_left_on_disk_by_format_5_is_built_again() {
         let root = std::env::temp_dir().join(format!("textidx-format-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let (old, dir) = (root.join("old"), root.join("new"));
         let fp = fingerprint(&sample().collect::<Vec<_>>());
-        // an index of other docs, where format 4 kept the index of these, marked complete
+        // an index of other docs, where format 5 kept the index of these, marked complete
         drop(
             TextIndex::build(
                 vec![doc("Summer Beach Outfit", ""), doc("x", ""), doc("y", "")].into_iter(),
@@ -691,10 +692,16 @@ mod tests {
             )
             .unwrap(),
         );
-        std::fs::create_dir_all(&dir).unwrap();
-        let v4 = dir.join(format!("text-v4-{fp:016x}"));
-        std::fs::rename(old.join(format!("text-v{FORMAT}-{fp:016x}")), &v4).unwrap();
-        std::fs::write(v4.join("READY"), format!("v4:3:{fp:016x}")).unwrap();
+        let v5 = dir.join(format!("text-v5-{fp:016x}"));
+        std::fs::create_dir_all(&v5).unwrap();
+        // Copy files rather than renaming `old`: Tantivy's reader teardown on Windows can still hold a directory handle.
+        for entry in std::fs::read_dir(old.join(format!("text-v{FORMAT}-{fp:016x}"))).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_file() && path.extension().and_then(|e| e.to_str()) != Some("lock") {
+                std::fs::copy(&path, v5.join(path.file_name().unwrap())).unwrap();
+            }
+        }
+        std::fs::write(v5.join("READY"), format!("v5:3:{fp:016x}")).unwrap();
         let idx = TextIndex::build(sample(), Some(&dir), fp).unwrap();
         assert_eq!(
             idx.search("dress").unwrap().hits.iter().collect::<Vec<_>>(),
@@ -727,16 +734,19 @@ mod tests {
             zh("Water Shader", "aleph 9 水着色器"),
             zh("Summer", "夏日水着"),
             zh("Order", "定制服务（委托）"),
-            zh("Uniform", "JK制服"),
+            zh("Uniform", "学生制服"),
             zh("Demon Maid", "恶魔女仆"),
             zh("ボブ", "Short Hair 短发"),
+            zh("School Uniform", "JK制服"),
         ];
         let idx = TextIndex::build(docs.into_iter(), None, 0).unwrap();
         let ids = |q: &str| idx.search(q).unwrap().hits.iter().collect::<Vec<_>>();
-        // CC-CEDICT reads 水|着色|器 and 定制|服务, where IPADIC reads 水着|色|器 and 定|制服|务; 魔女 is no substring
+        // CC-CEDICT reads 水|着色|器 and 定制|服务, where IPADIC reads 水着|色|器 and 定|制服|务; 魔女 is no substring,
+        // and JK制服 is a single dictionary entry in CC-CEDICT 0.1.0-20261021.
         for (q, expected) in [
             ("水着", vec![1]),
             ("制服", vec![3]),
+            ("JK制服", vec![6]),
             ("着色器", vec![0]),
             ("魔女", vec![]),
             ("aleph", vec![0]),
@@ -748,7 +758,7 @@ mod tests {
                 "title words {q:?}"
             );
         }
-        assert!(idx.knows("制服") && !idx.knows("魔女"));
+        assert!(idx.knows("制服") && idx.knows("JK制服") && !idx.knows("魔女"));
         // its Latin words are joined like any title's
         assert_eq!(ids("shorthair"), [5]);
     }
