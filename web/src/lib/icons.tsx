@@ -31,7 +31,6 @@ export const glyph = { size: "1em", "aria-hidden": true } as const;
 const SITE_ICONS = {
   "site:favourite": <Heart {...glyph} />,
   "site:forYou": <Sparkles {...glyph} />,
-  "site:motion": <Sparkles {...glyph} />,
   "site:recent": <History {...glyph} />,
   "site:settings": <Settings {...glyph} />,
   "site:account": <CircleUser {...glyph} />,

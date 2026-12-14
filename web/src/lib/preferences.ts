@@ -12,7 +12,6 @@ const NAMES = {
   currency: "currency",
   theme: "theme",
   black: "black",
-  motion: "motion",
   filters: "filters",
 } as const satisfies Record<keyof Settings, string>;
 

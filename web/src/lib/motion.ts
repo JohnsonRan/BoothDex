@@ -38,10 +38,8 @@ export const PLACEHOLDER = { "data-placeholder": "" } as const;
 
 const QUERY = "(prefers-reduced-motion: reduce)";
 
-/** The system's setting, or the settings' switch (`data-motion` on <html>: layout.tsx, providers.tsx). */
-export const prefersReducedMotion = () =>
-  document.documentElement.dataset.motion === "reduce" ||
-  matchMedia(QUERY).matches;
+/** The system's setting; the site has no switch of its own, so Astryx's motion and the site's follow the same one. */
+export const prefersReducedMotion = () => matchMedia(QUERY).matches;
 
 /** Cancels `running` (each jumps to its end) now and whenever reduced motion turns on; returns the cleanup. */
 export function cancelOnReducedMotion(running: Animation[]): () => void {
@@ -51,13 +49,8 @@ export function cancelOnReducedMotion(running: Animation[]): () => void {
   };
   const onChange = () => prefersReducedMotion() && cancel();
   list.addEventListener("change", onChange);
-  const switched = new MutationObserver(onChange);
-  switched.observe(document.documentElement, {
-    attributeFilter: ["data-motion"],
-  });
   return () => {
     list.removeEventListener("change", onChange);
-    switched.disconnect();
     cancel();
   };
 }
