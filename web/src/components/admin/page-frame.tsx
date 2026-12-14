@@ -33,7 +33,7 @@ export function PageFrame({
 }: {
   title: string;
   meta?: React.ReactNode;
-  /** a `TabList size="lg" isFullBleed` */
+  /** a `TabList size="lg" edge="bleed"` */
   tabs?: React.ReactNode;
   children: React.ReactNode;
 }) {

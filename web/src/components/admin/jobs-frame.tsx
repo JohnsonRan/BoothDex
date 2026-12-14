@@ -26,7 +26,7 @@ export function JobsFrame({
       title={t("nav.jobs")}
       tabs={
         // the tabs are links: navigation selects them, so there is no state to change
-        <TabList value={TABS[tab]} onChange={() => {}} size="lg" isFullBleed>
+        <TabList value={TABS[tab]} onChange={() => {}} size="lg" edge="bleed">
           <Tab value={TABS.tasks} href={TABS.tasks} label={t("jobs.tasks")} />
           <Tab
             value={TABS.history}
