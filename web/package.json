@@ -9,6 +9,7 @@
     "start": "next start -p 3100",
     "lint": "biome check",
     "check:size": "node tools/size.mjs",
+    "astryx-keys": "node tools/astryx-keys.mjs",
     "check:layout": "node tools/loading-layout.cjs",
     "check:motion": "node tools/motion.cjs",
     "check:nav": "node tools/nav.cjs",

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import ASTRYX_KEYS from "./astryx-keys.json";
 import { DEFAULT_FILTERS } from "./catalog";
 import {
   componentCatalogue,
@@ -306,4 +307,10 @@ test("the component catalogue takes the site's wording over the library's, and t
   expect(ko?.["@astryx.switch.loading"]).toBe("불러오는 중");
   expect(ko?.["@astryx.pagination.label"]).toBeString();
   expect(await componentCatalogue("en")).toBeUndefined();
+});
+
+test("the component catalogue carries only the keys the site's bundles look up", async () => {
+  const zh = Object.keys((await componentCatalogue("zh")) ?? {});
+  expect(zh.sort()).toEqual([...ASTRYX_KEYS.keys].sort());
+  expect(zh).not.toContain("@astryx.powersearch.editor.field");
 });
