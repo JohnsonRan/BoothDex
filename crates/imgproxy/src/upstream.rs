@@ -461,7 +461,7 @@ mod tests {
     #[tokio::test]
     async fn provider_child() {
         use std::sync::Arc;
-        use tokio::io::AsyncWriteExt;
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         use tokio_rustls::TlsAcceptor;
 
         if std::env::var_os(PROVIDER_CHILD).is_none() {
@@ -506,6 +506,9 @@ mod tests {
             let Ok(mut tls) = acceptor.accept(stream).await else {
                 return;
             };
+            // Closing with unread request data can reset the connection before the client sees the response.
+            let mut headers = BufReader::new(&mut tls).lines();
+            while !headers.next_line().await.unwrap().unwrap().is_empty() {}
             let _ = tls
                 .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok")
                 .await;
