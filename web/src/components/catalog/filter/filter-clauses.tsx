@@ -31,8 +31,7 @@ import { PriceClause } from "./price-clause";
 import { TagClause } from "./tag-clause";
 
 type Option =
-  | { value: string; label: string; description?: string }
-  | { type: "divider" };
+  { value: string; label: string; description?: string } | { type: "divider" };
 
 /** The row's clauses for the current view, in order; each element is keyed (OverflowList folds by index). */
 export function useClauses(

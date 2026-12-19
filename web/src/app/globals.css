@@ -11,6 +11,8 @@
     var(--font-figtree), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     Helvetica, Arial, sans-serif;
   --font-family-heading: var(--font-family-body);
+  /* Neutral's default field and unchecked radio edges fall below 3:1 in both modes. */
+  --color-border-control: var(--color-icon-secondary);
 }
 
 /* Documented deviation (docs/TEMPLATE-MAP.md): the page density. The root font size is the template's 100 % up

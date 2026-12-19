@@ -6,6 +6,7 @@
 import { Badge } from "@astryxdesign/core/Badge";
 import { Icon } from "@astryxdesign/core/Icon";
 import { TopNavItem } from "@astryxdesign/core/TopNav";
+import { Heart, History, LayoutGrid, Sparkles } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useAccount } from "@/components/account/session";
 import { useFilterUrl } from "@/components/catalog/filter/filter-url";
@@ -108,7 +109,7 @@ export function SiteNav() {
       <TopNavItem
         label={t("title.all")}
         href="/"
-        icon={<Icon icon="site:allAvatars" size="sm" />}
+        icon={<Icon icon={LayoutGrid} size="sm" />}
         isSelected={active === "all"}
         onClick={(e) => {
           if (!plainClick(e)) return;
@@ -121,7 +122,7 @@ export function SiteNav() {
         <TopNavItem
           label={t("title.forYou")}
           href="/?view=recommendations"
-          icon={<Icon icon="site:forYou" size="sm" />}
+          icon={<Icon icon={Sparkles} size="sm" />}
           isSelected={active === "for-you"}
           onClick={(e) => {
             if (!plainClick(e)) return;
@@ -134,7 +135,7 @@ export function SiteNav() {
       <TopNavItem
         label={t("title.favourites")}
         href="/?view=favorites"
-        icon={<Icon icon="site:favourite" size="sm" />}
+        icon={<Icon icon={Heart} size="sm" />}
         isSelected={active === "favourites"}
         onClick={(e) => {
           if (!plainClick(e)) return;
@@ -161,7 +162,7 @@ export function SiteNav() {
       <TopNavItem
         label={t("title.recent")}
         href="/?view=recent"
-        icon={<Icon icon="site:recent" size="sm" />}
+        icon={<Icon icon={History} size="sm" />}
         isSelected={active === "recent"}
         onClick={(e) => {
           if (!plainClick(e)) return;

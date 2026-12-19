@@ -16,6 +16,7 @@ import { Token } from "@astryxdesign/core/Token";
 import { Tokenizer } from "@astryxdesign/core/Tokenizer";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { TypeaheadItem } from "@astryxdesign/core/Typeahead";
+import { Hash, Shapes, Trash2 } from "lucide-react";
 import { type RefObject, useEffect, useMemo, useRef } from "react";
 import {
   CONTROL_SIZE,
@@ -28,20 +29,19 @@ import { markTokens, queryWords, selectAvatar } from "@/lib/catalog";
 import { loadHistory, saveHistory } from "@/lib/history";
 import { useSearch } from "./search-box";
 import { type Row, searchSource } from "./search-source";
-import "@/lib/icons-on-demand";
 
 // Avatar's sm box (Avatar.d.ts:80): a row with a glyph holds it in the box a row with a picture has, so every
 // row's text starts on one edge, as the component's example leads every row with an Avatar
 // (TypeaheadItemShowcase.tsx:43)
 const AVATAR_SM = 24;
 
-// the theme's semantic icons where it has one (TEMPLATE-MAP rule 6), the site's own otherwise (lib/icons)
+// Use the theme's semantic icons where it has one (TEMPLATE-MAP rule 6).
 const ICONS = {
   history: "clock",
   search: "search",
-  tag: "site:tag",
-  clear: "site:clear",
-  category: "site:category",
+  tag: Hash,
+  clear: Trash2,
+  category: Shapes,
 } as const;
 
 /** Avatar's box in an `sm` token, the size of the token's own glyphs */
@@ -194,7 +194,7 @@ export function SearchSuggest({
           value: mark.name,
         });
         return (
-          <Tooltip content={read}>
+          <Tooltip content={read} maxWidth="24rem">
             <Token
               // a model token is named for the model, so a misspelt name ("shinnano") reads as what was searched;
               // the query keeps the words as typed (`word.label`)

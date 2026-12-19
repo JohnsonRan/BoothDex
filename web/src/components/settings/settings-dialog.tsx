@@ -30,7 +30,6 @@ import {
   SettingsPanelBody,
   usePanelGroups,
 } from "./panels";
-import "@/lib/icons-on-demand";
 
 const NARROW_VIEWPORT = "(max-width: 640px)";
 const PANELS = PANEL_GROUPS.flatMap((group) => group.panels);

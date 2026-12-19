@@ -9,6 +9,7 @@ import { Divider } from "@astryxdesign/core/Divider";
 import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, Stack, StackItem, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
+import type { LucideIcon } from "lucide-react";
 import { Children, type ReactNode } from "react";
 
 /** The one width every selector in a row takes, so the controls form one column (page.tsx:207). */
@@ -57,7 +58,7 @@ export function SettingsRow({
 }: {
   title: string;
   description?: ReactNode;
-  icon: `site:${string}` | "info";
+  icon: LucideIcon | "info";
   control?: ReactNode;
   detail?: ReactNode;
 }) {

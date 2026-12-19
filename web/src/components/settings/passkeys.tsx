@@ -10,6 +10,7 @@ import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Token } from "@astryxdesign/core/Token";
+import { Fingerprint } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { ReauthDialog } from "@/components/account/reauth-dialog";
 import { useUi } from "@/components/providers";
@@ -142,7 +143,7 @@ export function PasskeysSection() {
       <SettingsCard title={t("passkey.title")}>
         <SettingsRow
           title={t("passkey.title")}
-          icon="site:passkey"
+          icon={Fingerprint}
           description={t("passkey.desc")}
           control={
             hasWebAuthn() ? (
@@ -175,7 +176,7 @@ export function PasskeysSection() {
             <SettingsRow
               key={item.id}
               title={item.name}
-              icon="site:passkey"
+              icon={Fingerprint}
               description={
                 <HStack gap={2} vAlign="center" wrap="wrap">
                   {item.backed_up && (

@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 20
     env:
       # the Redocly CLI that lints docs/openapi.yaml, and its self-test
-      REDOCLY: "@redocly/cli@2.87.0"
+      REDOCLY: "@redocly/cli@2.97.0"
     services:
       postgres:
         image: pgvector/pgvector:pg19

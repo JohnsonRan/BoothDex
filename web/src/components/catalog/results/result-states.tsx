@@ -10,6 +10,7 @@ import { Link } from "@astryxdesign/core/Link";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
+import { Heart, type LucideIcon, Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { preloadSignIn, useAccount } from "@/components/account/session";
@@ -35,10 +36,10 @@ import { LOCALES } from "@/lib/settings-core";
 
 /** Favourites or For you visited signed out prompts for sign-in, then refreshes the server results in place. */
 export function SignInRequired({
-  icon = "site:favourite",
+  icon = Heart,
   title,
 }: {
-  icon?: `site:${string}`;
+  icon?: LucideIcon;
   title?: string;
 } = {}) {
   const { t } = useUi();
@@ -72,7 +73,7 @@ export function ForYouEmpty({
   const { apply } = useFilterUrl();
   return (
     <EmptyState
-      icon={<Icon icon="site:forYou" size="lg" />}
+      icon={<Icon icon={Sparkles} size="lg" />}
       title={title}
       description={description}
       actions={

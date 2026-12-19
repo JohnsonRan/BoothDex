@@ -21,6 +21,7 @@ import { Switch } from "@astryxdesign/core/Switch";
 import { Text } from "@astryxdesign/core/Text";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Token } from "@astryxdesign/core/Token";
+import { Play } from "lucide-react";
 import { useUi } from "@/components/providers";
 import { LOCALES } from "@/lib/settings-core";
 import { formatNumber, intervalLabel, jobDuration, jobEta } from "./format";
@@ -130,7 +131,7 @@ export function TaskRow({
             label={t("jobs.stop")}
             variant="secondary"
             size="sm"
-            icon={<Icon icon="admin:stop" size="sm" />}
+            icon={<Icon icon="stop" size="sm" />}
             isDisabled={job.status === "cancelling"}
             onClick={() => onStop(job)}
           />
@@ -139,7 +140,7 @@ export function TaskRow({
             label={t("jobs.run")}
             variant="secondary"
             size="sm"
-            icon={<Icon icon="admin:run" size="sm" />}
+            icon={<Icon icon={Play} size="sm" />}
             onClick={() =>
               act(
                 "/api/admin/jobs",

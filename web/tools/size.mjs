@@ -69,7 +69,12 @@ const page = new URL(process.argv[2] ?? "http://127.0.0.1:3100/");
 // zh catalogue read 60,108 B): HTML 52,197 B, JS 537,112 B and CSS 58,410 B over 3 reads, against master fee38ca's
 // 55,974 / 535,997 / 58,179 B on the same host and development database (2026-12-14, CPU load 1 to 9 %; owner
 // ruling: "A"); HTML to 53,000 and JS to 538,000, CSS unchanged at 58,500 (owner, 2026-12-14: "53,000 / 538,000 / 58,500").
-const BUDGET = { html: 53_000, js: 538_000, css: 58_500 };
+// Astryx 0.7.29: HTML 33,322 B, JS 538,586 B and CSS 59,955 B against 33,240 / 537,112 / 58,410 B on 15ae2ba
+// (3 reads each, same host and local API with 300 synthetic items, CPU load 0 to 6 %). size-diff.mjs attributes
+// most of the growth to Astryx core and the neutral theme. Owner chose option A on 2026-12-19: raise JS and CSS only.
+// Local Lucide imports and control edge contrast: 34,703 / 538,674 / 59,970 B on the same 300-item fixture
+// (3 reads, same host, CPU load 32 to 38 %). No further budget change.
+const BUDGET = { html: 53_000, js: 539_000, css: 60_000 };
 
 const gz = (buf) => gzipSync(buf, { level: 9 }).length;
 const get = async (url) => {

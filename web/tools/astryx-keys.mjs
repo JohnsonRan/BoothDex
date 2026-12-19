@@ -1,6 +1,6 @@
 // Writes src/lib/astryx-keys.json: the Astryx message keys the site's client code can look up, read from a
 // `next build`, and the Astryx version and imports that build was made from. componentCatalogue (lib/server-data.ts) sends only
-// these keys to the browser; the full catalogue is 708 keys, mostly for components the site does not use.
+// these keys to the browser; most of the catalogue is for components the site does not use.
 // Astryx names every message by a literal id, so a key the bundles never mention is never looked up.
 // astryx-keys.test.ts fails when the installed Astryx or the site's imports differ from the ones recorded here.
 //   bunx next build && bun run astryx-keys

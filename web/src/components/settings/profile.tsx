@@ -9,6 +9,7 @@
 import { Button } from "@astryxdesign/core/Button";
 import { VStack } from "@astryxdesign/core/Stack";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { CircleUser, KeyRound } from "lucide-react";
 import { useRef, useState } from "react";
 import { useAccount } from "@/components/account/session";
 import { PasswordField } from "@/components/password-field";
@@ -30,7 +31,7 @@ export function ProfilePanel() {
       <SettingsCard>
         <SettingsRow
           title={t("account.displayName")}
-          icon="site:account"
+          icon={CircleUser}
           description={me?.display_name}
           control={
             <Button
@@ -43,7 +44,7 @@ export function ProfilePanel() {
         />
         <SettingsRow
           title={t("account.password")}
-          icon="site:password"
+          icon={KeyRound}
           description={t("profile.passwordDesc")}
           control={
             <Button

@@ -27,7 +27,7 @@ function CopyPassword({ password }: { password: string }) {
       label={t("reset.copy")}
       variant="secondary"
       size="sm"
-      icon={<Icon icon={isCopied ? "check" : "admin:copy"} size="sm" />}
+      icon={<Icon icon={isCopied ? "check" : "copy"} size="sm" />}
       onClick={() =>
         copy(password).then((ok) =>
           toast(

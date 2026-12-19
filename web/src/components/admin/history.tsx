@@ -15,6 +15,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
+import { Inbox } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { jobDuration } from "./format";
@@ -96,7 +97,7 @@ function JobList() {
               ? t("history.noMatch")
               : t(unresolved ? "history.noUnresolved" : "history.empty")
           }
-          icon={<Icon icon="admin:empty" size="lg" />}
+          icon={<Icon icon={Inbox} size="lg" />}
         />
       ) : (
         <List density="compact" hasDividers edge="outset">

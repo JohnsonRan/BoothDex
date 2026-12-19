@@ -3,6 +3,7 @@
 // the image cache's hit rate, where higher is better, so it gets no bar and no warning colour.
 
 import { Text } from "@astryxdesign/core/Text";
+import { Cpu, HardDrive, Images, MemoryStick } from "lucide-react";
 import { useUi } from "@/components/providers";
 import { LOCALES } from "@/lib/settings-core";
 import { useLive } from "./admin-console";
@@ -30,7 +31,7 @@ export function SystemBand() {
         {s && mem != null && (
           <>
             <MetricCard
-              icon="admin:cpu"
+              icon={Cpu}
               label={t("meter.cpu")}
               value={pct(s.cpu_percent)}
               usage={s.cpu_percent}
@@ -41,7 +42,7 @@ export function SystemBand() {
               })}
             />
             <MetricCard
-              icon="admin:memory"
+              icon={MemoryStick}
               label={t("meter.mem")}
               value={pct(mem)}
               usage={mem}
@@ -52,7 +53,7 @@ export function SystemBand() {
               })}
             />
             <MetricCard
-              icon="admin:disk"
+              icon={HardDrive}
               label={t("meter.disk")}
               value={disk === undefined ? "—" : pct(disk)}
               usage={disk}
@@ -65,7 +66,7 @@ export function SystemBand() {
           </>
         )}
         <MetricCard
-          icon="admin:cache"
+          icon={Images}
           label={t("meter.cache")}
           value={img?.reachable ? pct((img.hit_rate ?? 0) * 100) : "—"}
           attention={img?.reachable ? undefined : "error"}

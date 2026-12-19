@@ -11,6 +11,7 @@
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
+import { Settings } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { useUi } from "@/components/providers";
@@ -65,7 +66,7 @@ export function Account() {
           label={t("settings.title")}
           tooltip={t("settings.title")}
           variant="ghost"
-          icon={<Icon icon="site:settings" size="sm" />}
+          icon={<Icon icon={Settings} size="sm" />}
           onClick={() => setSettings(true)}
           {...preloadOn(SettingsDialog.preload)}
         />

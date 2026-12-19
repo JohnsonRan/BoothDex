@@ -16,6 +16,7 @@ import {
   Theme as AstryxTheme,
   type DefinedTheme,
 } from "@astryxdesign/core/theme";
+import { type LucideIcon, Monitor, Moon, Sun } from "lucide-react";
 import type { CSSProperties } from "react";
 import { defaultThemeSlug, themes } from "@/astryx-themes";
 import { useUi } from "@/components/providers";
@@ -97,10 +98,10 @@ function ThemePreviewMock({ scheme }: { scheme: Theme }) {
   );
 }
 
-const MODES: { value: Theme; label: MessageKey; icon: `site:${string}` }[] = [
-  { value: "light", label: "settings.light", icon: "site:light" },
-  { value: "dark", label: "settings.dark", icon: "site:dark" },
-  { value: "system", label: "settings.system", icon: "site:system" },
+const MODES: { value: Theme; label: MessageKey; icon: LucideIcon }[] = [
+  { value: "light", label: "settings.light", icon: Sun },
+  { value: "dark", label: "settings.dark", icon: Moon },
+  { value: "system", label: "settings.system", icon: Monitor },
 ];
 
 /** The colour mode's cards. */

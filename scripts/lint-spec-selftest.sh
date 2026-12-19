@@ -2,7 +2,7 @@
 # Self-test of the specification lint (.github/AGENTS.md, "Tiers, jobs and gates"). Plants a violation in a copy of
 # docs/openapi.yaml: an operation without a 4XX answer, which redocly.yaml's recommended-strict makes an error where
 # plain recommended only warns. The lint must exit 1 and report that error at the planted operation.
-#   REDOCLY=@redocly/cli@2.87.0 scripts/lint-spec-selftest.sh
+#   REDOCLY=@redocly/cli@2.97.0 scripts/lint-spec-selftest.sh
 # Exit 1: the lint gave a wrong answer. Exit 2: the self-test could not run.
 set -uo pipefail
 cannot() { echo "lint-spec-selftest: $*" >&2; exit 2; }

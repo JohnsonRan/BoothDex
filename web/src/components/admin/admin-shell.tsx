@@ -13,6 +13,15 @@ import {
   SideNavItem,
   SideNavSection,
 } from "@astryxdesign/core/SideNav";
+import {
+  ArrowLeft,
+  LayoutDashboard,
+  ListChecks,
+  type LucideIcon,
+  MessagesSquare,
+  Settings,
+  Users,
+} from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useLayoutEffect, useState } from "react";
 import { ReauthDialog } from "@/components/account/reauth-dialog";
@@ -23,20 +32,19 @@ import {
 import { Logo } from "@/components/frame/logo";
 import { adminReauth } from "@/lib/api";
 import { type AdminKey, useAdminT } from "./messages";
-import "./icons";
 
-type NavLink = { href: string; label: AdminKey; icon: `admin:${string}` };
+type NavLink = { href: string; label: AdminKey; icon: LucideIcon };
 const GROUPS: { title: AdminKey; links: NavLink[] }[] = [
   {
     title: "nav.operate",
     links: [
-      { href: "/admin", label: "nav.overview", icon: "admin:overview" },
-      { href: "/admin/jobs", label: "nav.jobs", icon: "admin:jobs" },
-      { href: "/admin/users", label: "nav.users", icon: "admin:users" },
+      { href: "/admin", label: "nav.overview", icon: LayoutDashboard },
+      { href: "/admin/jobs", label: "nav.jobs", icon: ListChecks },
+      { href: "/admin/users", label: "nav.users", icon: Users },
       {
         href: "/admin/guestbook",
         label: "nav.guestbook",
-        icon: "admin:guestbook",
+        icon: MessagesSquare,
       },
     ],
   },
@@ -46,7 +54,7 @@ const GROUPS: { title: AdminKey; links: NavLink[] }[] = [
       {
         href: "/admin/settings",
         label: "nav.settings",
-        icon: "admin:settings",
+        icon: Settings,
       },
     ],
   },
@@ -105,7 +113,7 @@ export function AdminShell({
             }
             footer={
               <SideNavSection title={t("nav.site")} isHeaderHidden>
-                <SideNavItem label={t("nav.site")} icon="admin:site" href="/" />
+                <SideNavItem label={t("nav.site")} icon={ArrowLeft} href="/" />
               </SideNavSection>
             }
             footerIcons={

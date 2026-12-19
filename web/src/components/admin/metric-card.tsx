@@ -13,6 +13,7 @@ import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { ProgressBar } from "@astryxdesign/core/ProgressBar";
 import { StatusDot } from "@astryxdesign/core/StatusDot";
 import { Heading, Text } from "@astryxdesign/core/Text";
+import type { ComponentProps } from "react";
 import { useAdminT } from "./messages";
 
 /** Usage at or above these percentages turns the bar to warning, then error. */
@@ -29,7 +30,7 @@ export function MetricCard({
   href,
 }: {
   label: string;
-  icon: `admin:${string}`;
+  icon: ComponentProps<typeof Icon>["icon"];
   value: string;
   sub?: React.ReactNode;
   attention?: "warning" | "error";

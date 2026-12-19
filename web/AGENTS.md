@@ -14,12 +14,13 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 <!-- END:nextjs-agent-rules -->
 
 <!-- ASTRYX:START -->
-Astryx v0.7.24 · 178 components
-CLI: run every command as `bunx @astryxdesign/cli@0.7.24 <cmd>` (shown below as `astryx ...`).
+Astryx v0.7.29 · 179 components
+CLI: run every command as `bunx @astryxdesign/cli@0.7.29 <cmd>` (shown below as `astryx ...`).
 
 SETUP (once, in app entry e.g. main.tsx) — without these, components render unstyled:
 import "@astryxdesign/core/reset.css";
 import "@astryxdesign/core/astryx.css";
+reset.css makes the page follow the OS light/dark setting. Existing app whose own colors don't follow it (no light-dark() or prefers-color-scheme): add :where(html:not([data-theme])) { color-scheme: light } after the imports, plus .dark { color-scheme: dark } if it puts .dark on <html>. A <Theme> doesn't change the app's own colors.
 
 WORKFLOW — start every page from a template, never from scratch:
 

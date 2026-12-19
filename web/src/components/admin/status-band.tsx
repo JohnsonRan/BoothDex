@@ -7,6 +7,14 @@
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
+import {
+  Activity,
+  CirclePlay,
+  Globe,
+  ImageOff,
+  RefreshCw,
+  Sparkles,
+} from "lucide-react";
 import { type ComponentProps, useState } from "react";
 import { useUi } from "@/components/providers";
 import { useToast } from "@/components/toasts";
@@ -59,7 +67,7 @@ export function StatusBand({ trends }: { trends?: Trends }) {
   const tiles: (ComponentProps<typeof MetricCard> & { id: string })[] = [
     {
       id: "worker",
-      icon: "admin:worker",
+      icon: Activity,
       label: t("meter.worker"),
       value: w.alive ? t("meter.workerOn") : t("meter.workerOff"),
       attention: w.alive ? undefined : "error",
@@ -72,7 +80,7 @@ export function StatusBand({ trends }: { trends?: Trends }) {
     },
     {
       id: "live",
-      icon: "admin:running",
+      icon: CirclePlay,
       label: t("tile.live"),
       value: n(ov.live_jobs.length),
       sub: ov.live_jobs.length
@@ -81,7 +89,7 @@ export function StatusBand({ trends }: { trends?: Trends }) {
     },
     {
       id: "failed",
-      icon: "admin:failed",
+      icon: "warning",
       label: t("tile.failed"),
       value: trends ? n(failed) : "—",
       sub: t("tile.failedSub", { n: trends ? n(total) : "—" }),
@@ -91,7 +99,7 @@ export function StatusBand({ trends }: { trends?: Trends }) {
     },
     {
       id: "booth",
-      icon: "admin:booth",
+      icon: Globe,
       label: t("tile.booth"),
       value: n(w.booth_requests),
       sub: t("tile.boothSub", {
@@ -102,7 +110,7 @@ export function StatusBand({ trends }: { trends?: Trends }) {
     },
     {
       id: "ai",
-      icon: "admin:ai",
+      icon: Sparkles,
       label: t("tile.ai"),
       value: n(d.needs_enrichment),
       // the count includes the items AI processing gave up on, which wait for an admin's retry, not the worker
@@ -116,7 +124,7 @@ export function StatusBand({ trends }: { trends?: Trends }) {
     },
     {
       id: "images",
-      icon: "admin:images",
+      icon: ImageOff,
       label: t("tile.images"),
       value: n(d.missing_images),
       sub: t("tile.imagesSub"),
@@ -124,7 +132,7 @@ export function StatusBand({ trends }: { trends?: Trends }) {
     },
     {
       id: "index",
-      icon: "admin:index",
+      icon: "search",
       label: t("tile.index"),
       value: n(ov.catalog.docs),
       attention: stale ? "warning" : undefined,
@@ -151,7 +159,7 @@ export function StatusBand({ trends }: { trends?: Trends }) {
         <Button
           label={t("tile.reload")}
           variant="secondary"
-          icon={<Icon icon="admin:reload" size="sm" />}
+          icon={<Icon icon={RefreshCw} size="sm" />}
           isLoading={reloading}
           onClick={reload}
         />

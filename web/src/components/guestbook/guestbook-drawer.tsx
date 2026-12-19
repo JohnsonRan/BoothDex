@@ -23,6 +23,7 @@ import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { Text } from "@astryxdesign/core/Text";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Token } from "@astryxdesign/core/Token";
+import { MessagesSquare } from "lucide-react";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { useToast } from "@/components/toasts";
 import { api } from "@/lib/api";
@@ -177,7 +178,7 @@ export function GuestbookDrawer({
             headingLevel={3}
             title={t("closed")}
             description={t("closedDesc")}
-            icon={<Icon icon="site:guestbook" size="lg" />}
+            icon={<Icon icon={MessagesSquare} size="lg" />}
           />
         )}
         {page.entries.length > 0 ? (
@@ -204,7 +205,7 @@ export function GuestbookDrawer({
               headingLevel={3}
               title={t("empty")}
               description={t("emptyDesc")}
-              icon={<Icon icon="site:guestbook" size="lg" />}
+              icon={<Icon icon={MessagesSquare} size="lg" />}
             />
           )
         )}

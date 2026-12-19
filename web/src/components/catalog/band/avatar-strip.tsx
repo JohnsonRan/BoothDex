@@ -30,6 +30,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { SelectableCard } from "@astryxdesign/core/SelectableCard";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
+import { LayoutGrid, type LucideIcon, UserCheck } from "lucide-react";
 import {
   type CSSProperties,
   memo,
@@ -191,7 +192,7 @@ function lay(el: HTMLElement | null, r: Row, chips: boolean) {
   shift(el, r, area.scrollLeft - s);
 }
 
-const Glyph = ({ icon }: { icon: `site:${string}` }) => (
+const Glyph = ({ icon }: { icon: LucideIcon }) => (
   <VStack height="100%" hAlign="center" vAlign="center" className="strip-glyph">
     <Icon icon={icon} size="lg" color="secondary" />
   </VStack>
@@ -407,14 +408,14 @@ const Cards = memo(function Cards({
     >
       <Tile
         label={t("strip.all")}
-        glyph="site:allAvatars"
+        glyph={LayoutGrid}
         selected={!selected.size}
         onSelect={() => pick("")}
       />
       {owned.length > 1 && (
         <Tile
           label={t("strip.mine")}
-          glyph="site:ownedAvatars"
+          glyph={UserCheck}
           selected={mine}
           onSelect={() => pick(mine ? "" : ownedFilter(owned))}
         />
@@ -441,7 +442,7 @@ function Tile({
   selected,
   onSelect,
   src,
-  glyph = "site:allAvatars",
+  glyph = LayoutGrid,
 }: {
   label: string;
   selected: boolean;
@@ -449,7 +450,7 @@ function Tile({
   /** the avatar's image; without one a glyph sits on the muted card surface, so the card still reads as one */
   src?: string | null;
   /** the glyph of a card that is not one avatar ("all", the visitor's own) */
-  glyph?: `site:${string}`;
+  glyph?: LucideIcon;
 }) {
   const image = (radius?: string) =>
     src ? (

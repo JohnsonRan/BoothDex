@@ -8,9 +8,9 @@
 import { Badge } from "@astryxdesign/core/Badge";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Overlay } from "@astryxdesign/core/Overlay";
+import { Eye } from "lucide-react";
 import { useState } from "react";
 import { useUi } from "@/components/providers";
-import "@/lib/icons-on-demand";
 
 /** The scrim and badge over one viewed cover (loaded on demand by viewed-mark.tsx). */
 export default function ViewedOverlay({
@@ -32,7 +32,7 @@ export default function ViewedOverlay({
       content={
         <Badge
           label={t("viewed.badge")}
-          icon={<Icon icon="site:viewed" size="xsm" />}
+          icon={<Icon icon={Eye} size="xsm" />}
         />
       }
     >

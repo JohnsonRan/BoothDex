@@ -16,6 +16,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { VStack } from "@astryxdesign/core/Layout";
 import { List } from "@astryxdesign/core/List";
 import { Spinner } from "@astryxdesign/core/Spinner";
+import { Inbox } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "@/components/toasts";
 import { ApiError, api } from "@/lib/api";
@@ -131,7 +132,7 @@ function Entries() {
     return (
       <EmptyState
         title={errorText(t, error)}
-        icon={<Icon icon="admin:failed" size="lg" />}
+        icon={<Icon icon="warning" size="lg" />}
         actions={<Button label={t("gate.retry")} onClick={load} />}
       />
     );
@@ -140,7 +141,7 @@ function Entries() {
     return (
       <EmptyState
         title={t("guestbook.empty")}
-        icon={<Icon icon="admin:empty" size="lg" />}
+        icon={<Icon icon={Inbox} size="lg" />}
       />
     );
   return (

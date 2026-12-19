@@ -15,6 +15,7 @@ import { useTranslator } from "@astryxdesign/core/i18n";
 import { Skeleton } from "@astryxdesign/core/Skeleton";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Stack";
 import { Heading, Text } from "@astryxdesign/core/Text";
+import { UserCheck } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useFilterUrl } from "@/components/catalog/filter/filter-url";
 import { SkeletonImage, TextSilhouette } from "@/components/catalog/silhouette";
@@ -131,7 +132,7 @@ export function MoreFrom({
                               .map((a) => a.slug)
                               .join(" ")}
                           >
-                            <Icon icon="site:ownedAvatars" size="xsm" />
+                            <Icon icon={UserCheck} size="xsm" />
                           </span>
                         )}
                       </span>

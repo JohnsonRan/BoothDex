@@ -8,6 +8,7 @@ import { Button } from "@astryxdesign/core/Button";
 import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Icon } from "@astryxdesign/core/Icon";
 import { Spinner } from "@astryxdesign/core/Spinner";
+import { CloudOff, LogIn, type LucideIcon, ShieldAlert } from "lucide-react";
 import dynamic from "next/dynamic";
 import {
   createContext,
@@ -45,19 +46,19 @@ export function useLive(): Live {
 type Gate = "checking" | "login" | "forbidden" | "failed";
 const GATE: Record<
   Exclude<Gate, "checking">,
-  { title: AdminKey; desc?: AdminKey; icon: `admin:${string}` }
+  { title: AdminKey; desc?: AdminKey; icon: LucideIcon }
 > = {
   login: {
     title: "gate.signInTitle",
     desc: "gate.signInDesc",
-    icon: "admin:signIn",
+    icon: LogIn,
   },
   forbidden: {
     title: "gate.forbiddenTitle",
     desc: "gate.forbiddenDesc",
-    icon: "admin:forbidden",
+    icon: ShieldAlert,
   },
-  failed: { title: "gate.failedTitle", icon: "admin:offline" },
+  failed: { title: "gate.failedTitle", icon: CloudOff },
 };
 
 export function AdminConsole({

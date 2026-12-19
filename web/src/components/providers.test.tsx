@@ -1,4 +1,4 @@
-import { afterEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import {
   type LinkComponentType,
   useLinkComponent,
@@ -11,13 +11,14 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MESSAGES } from "@/lib/dictionaries";
 import { DEFAULT_SETTINGS, SETTINGS_COOKIE } from "@/lib/settings-core";
+import { AppLink, Providers, useUi } from "./providers";
 
-// the server renderer has no transitions; run the refresh at once
-mock.module("react", () => ({
-  ...React,
-  useTransition: () => [false, (run: () => void) => run()],
-}));
-const { AppLink, Providers, useUi } = await import("./providers");
+// The server renderer has no transitions. Replacing React itself also resets Next's router context.
+const transition = spyOn(React, "useTransition").mockReturnValue([
+  false,
+  (run) => run(),
+]);
+afterAll(() => transition.mockRestore());
 
 const realDocument = globalThis.document;
 const realLocation = globalThis.location;

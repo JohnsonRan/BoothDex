@@ -19,7 +19,6 @@ import {
   useTransition,
 } from "react";
 import { defaultThemeSlug, themes } from "@/astryx-themes";
-import "@/lib/icons";
 import type { Dict, UiLang } from "@/lib/messages";
 import { savePreferences } from "@/lib/preferences";
 import {
