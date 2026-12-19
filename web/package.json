@@ -17,27 +17,27 @@
     "format": "biome format --write"
   },
   "dependencies": {
-    "@astryxdesign/core": "^0.7.24",
-    "@astryxdesign/theme-neutral": "^0.7.24",
+    "@astryxdesign/core": "^0.7.29",
+    "@astryxdesign/theme-neutral": "^0.7.29",
     "@fontsource/figtree": "5.3.1",
     "@stylexjs/stylex": "^0.19.2",
-    "lucide-react": "^1.89.0",
-    "next": "16.5.1",
+    "lucide-react": "^1.94.0",
+    "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "recharts": "3.11.3",
     "webauthn-polyfills": "^0.1.7"
   },
   "devDependencies": {
-    "@astryxdesign/cli": "0.7.24",
-    "@biomejs/biome": "2.6.10",
-    "@types/bun": "^1.4.5",
-    "@types/node": "^26.6.11",
-    "@types/react": "^19.3.3",
+    "@astryxdesign/cli": "0.7.29",
+    "@biomejs/biome": "2.6.11",
+    "@types/bun": "^1.5.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   },
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "ignoreScripts": [
     "sharp",
     "unrs-resolver"
