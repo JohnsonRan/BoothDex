@@ -10,12 +10,7 @@ import { HStack, StackItem, VStack } from "@astryxdesign/core/Stack";
 import type { ComponentProps, CSSProperties, Ref } from "react";
 
 type TextType =
-  | "display-2"
-  | "heading-1"
-  | "heading-4"
-  | "supporting"
-  | "body"
-  | "large";
+  "display-2" | "heading-1" | "heading-4" | "supporting" | "body" | "large";
 
 /** `lines` lines of `type` text, each a bar of the font's size centred in the text's line box. */
 export function TextSilhouette({
