@@ -31,10 +31,10 @@ Template names are the ids from `bunx astryx template --list` (page templates) o
    title row is taller than the side nav's heading row (h1 against the nav's heading), so the two are not on
    one line; both rows are the templates' own.
 6. Icons: all lucide (owner: 「全 lucide」), always through Astryx's `Icon`. The theme's semantic names
-   (`search`, `funnel`, `error`, ...) first; the neutral registry maps all 29 of them to lucide, so components'
+   (`search`, `funnel`, `error`, ...) first; the neutral registry maps all 30 of them to lucide, so components'
    internal glyphs (chevrons, close, check) are lucide too and none falls back to core's heroicons. Glyphs with
-   no semantic name are registered once under `site:` (`lib/icons.tsx`, table below). No hand-drawn glyphs
-   (the logo is the brand mark, not an icon).
+   no semantic name go directly to `Icon` as Lucide components. Server components import those glyphs
+   from the client boundary `lib/icons.tsx`. No hand-drawn glyphs (the logo is the brand mark, not an icon).
 7. Appearance: System (default), Light, Dark from the settings cookie; a head script sets `data-theme` and
    `lang` before first paint, and the root `Theme` gets the same mode from the server. The theme is neutral, the
    only one (owner, 2026-11-13: the six other Astryx themes were removed). Pure black (a `Switch` under the colour
@@ -186,9 +186,8 @@ Templates are read from `node_modules/@astryxdesign/cli/assets/templates/` (@ast
 - Top bar inset: the template leaves TopNav at its own 8 px while its content sits at 24 px. One `style`
   (`padding-inline: var(--spacing-4)`) puts the logo on the content's 24 px edge and the last borderless
   action's label within its own padding (~5 px) of the right edge (rule 5). All end actions stay ghost, size md, as the template's (lines 186-194).
-- Icons are registered with `registerIcons()`, not `defineTheme({ extends: neutralTheme, icons })` as Astryx's
-  dev warning suggests: extending the prebuilt theme makes it an unbuilt theme whose CSS `Theme` generates and
-  injects at run time, on top of the shipped `theme.css`.
+- Each surface imports its own Lucide components. This keeps icons used only in dialogs and the console
+  out of the homepage without a global registry or a second theme stylesheet generated at runtime.
 - Tile title: `weight="normal"` on the level-4 Heading, the weight the tiles were approved with at checkpoint 1.
 - Avatar strip folding: no template shrinks a strip with the scroll. The strip stays one Carousel Snap strip (owner
   2026-11-09: 「跟著捲動連續縮小」): the band sticks higher by the strip's shrink with its toolbar pinned inside (two nested
@@ -276,26 +275,26 @@ Templates are read from `node_modules/@astryxdesign/cli/assets/templates/` (@ast
 
 ## Icons
 
-| Use | Name | lucide glyph |
-|---|---|---|
-| Search field, suggestion "Search “q”" row | `search` (theme) | Search |
-| Filters | `funnel` (theme) | Filter |
-| Suggestions: recent search (remove: `close`) | `clock` (theme) | Clock |
-| Favourite (TopNav link, menu, tiles, item dialog; saved: filled by CSS on `aria-pressed`) | `site:favourite` | Heart |
-| For you (signed-in TopNav link, menu, cold-start empty state) | `site:forYou` | Sparkles |
-| Recently viewed (TopNav link, menu, empty state) | `site:recent` | History |
-| Language menu | `site:language` | Languages |
-| Account menu (signed in) | `site:account` | CircleUser |
-| Colour mode | `site:dark` / `site:light` | Moon / Sun |
-| Avatar strip "All", TopNav "All items", avatar without image | `site:allAvatars` | LayoutGrid |
-| Suggestions: tag row, clear recent | `site:tag`, `site:clear` | Hash, Trash2 |
-| Save this search, saved views (pressed: filled by `fill`) | `site:save`, `site:saved` / `site:savedFilled` | BookmarkPlus, Bookmark |
-| Saved views: edit; saved-search form: feed | `site:edit`, `site:feed` (`lib/icons-on-demand.tsx`) | Pencil, Rss |
-| Tag editor: include, exclude | `site:add`, `site:remove` (`lib/icons-on-demand.tsx`) | Plus, Minus |
-| Item dialog: download, "More from" link | `site:download`, `site:arrowRight` (`item/item-icons.tsx`) | Download, ArrowRight |
-| Search token of a word read as a category | `site:category` (`lib/icons-on-demand.tsx`) | Shapes |
-| Settings: Devices panel and its rows | `site:devices` (`lib/icons-on-demand.tsx`) | MonitorSmartphone |
-| Component internals (chevrons, close, check, carousel arrows, pagination) | theme semantic names | ChevronDown/Left/Right, X, Check, ... |
+| Use | Lucide glyph |
+|---|---|
+| Search field, suggestion "Search “q”" row | Search (theme `search`) |
+| Filters | Filter (theme `funnel`) |
+| Suggestions: recent search, remove | Clock, X (theme `clock`, `close`) |
+| Favourite (TopNav link, menu, tiles, item dialog; saved: filled by CSS on `aria-pressed`) | Heart |
+| For you (signed-in TopNav link, menu, cold-start empty state) | Sparkles |
+| Recently viewed (TopNav link, menu, empty state) | History |
+| Language menu | Languages |
+| Account menu (signed in) | CircleUser |
+| Colour mode | Moon / Sun |
+| Avatar strip "All", TopNav "All items", avatar without image | LayoutGrid |
+| Suggestions: tag row, clear recent | Hash, Trash2 |
+| Save this search, saved views (pressed: filled by `fill`) | BookmarkPlus, Bookmark |
+| Saved views: edit; saved-search form: feed | Pencil, Rss |
+| Tag editor: include, exclude | Plus, Minus |
+| Item dialog: download, "More from" link | Download, ArrowRight |
+| Search token of a word read as a category | Shapes |
+| Settings: Devices panel and its rows | MonitorSmartphone |
+| Component internals (chevrons, close, check, carousel arrows, pagination) | ChevronDown/Left/Right, X, Check, ... (theme) |
 
 Sizes: `sm` in the top bar, tiles and menus (as shell-top-nav), `lg` for the strip's "All" glyph.
 
@@ -463,8 +462,9 @@ Checked and kept as the template:
 `web/AGENTS.md` asks for component props, then token-backed utilities, and no `style` objects or raw `<div>`/`<span>`.
 This site compiles neither StyleX nor Tailwind, so `xstyle` and utility classes are not available. Where Astryx has a
 prop, the prop is used. Where it has none, a `style` object stays, holding tokens or values computed at run time, never
-a raw colour. Each one is converted when its file is next changed and a prop covers it (owner). 73 remain:
+a raw colour. Each one is converted when its file is next changed and a prop covers it (owner).
 
+- The pressed saved-search bookmark uses `fill: currentColor` on the SVG because `Icon` has no fill prop.
 - Positioning: the sticky filter band, item columns and settings tabs; the refresh bar and the boxes' probe
   (`absolute`).
 - Showing and hiding without moving anything: `visibility` on silhouettes, the folded filter readout and the rail's

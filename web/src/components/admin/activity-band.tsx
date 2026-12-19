@@ -7,6 +7,7 @@
 
 import { Selector } from "@astryxdesign/core/Selector";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
+import { PackagePlus, RefreshCcw } from "lucide-react";
 import { useState } from "react";
 import { useUi } from "@/components/providers";
 import { LOCALES } from "@/lib/settings-core";
@@ -52,13 +53,13 @@ export function ActivityBand({ trends }: { trends?: Trends }) {
     <Band title={t("band.activity")}>
       <Tiles>
         <MetricCard
-          icon="admin:new"
+          icon={PackagePlus}
           label={t("tile.new")}
           value={n(d.published_24h)}
           sub={t("tile.newSub")}
         />
         <MetricCard
-          icon="admin:refreshed"
+          icon={RefreshCcw}
           label={t("tile.refreshed")}
           value={n(d.refreshed_24h)}
           sub={

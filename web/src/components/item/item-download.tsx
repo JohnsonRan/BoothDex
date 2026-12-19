@@ -9,6 +9,7 @@ import {
 } from "@astryxdesign/core/DropdownMenu";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
+import { Download as DownloadIcon } from "lucide-react";
 import { useUi } from "@/components/providers";
 import { useToast } from "@/components/toasts";
 import type { ItemResponse } from "@/lib/api-types";
@@ -61,7 +62,7 @@ export function Download({
           label={t("detail.download")}
           tooltip={t("detail.download")}
           variant="ghost"
-          icon={<Icon icon="site:download" size="sm" />}
+          icon={<Icon icon={DownloadIcon} size="sm" />}
         />
       )}
     >

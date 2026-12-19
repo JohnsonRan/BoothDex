@@ -10,6 +10,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { HStack, StackItem } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
+import { Heart, UserCheck, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAccount } from "@/components/account/session";
 import { useFilterUrl } from "@/components/catalog/filter/filter-url";
@@ -168,7 +169,7 @@ export function OwnAvatar({
     "aria-pressed": own,
     // a full list takes no more, but one already in it can still go
     isDisabled: !own && owned.length >= OWNED_MAX,
-    icon: <Icon icon={own ? "site:ownedAvatars" : "site:ownAvatar"} />,
+    icon: <Icon icon={own ? UserCheck : UserPlus} />,
     onClick: () =>
       saveOwned(
         own ? owned.filter((a) => a.slug !== slug) : [...owned, avatar],
@@ -232,7 +233,7 @@ export function PhoneBar({
         aria-pressed={false}
         label={t("fav.add")}
         size="lg"
-        icon={<Icon icon="site:favourite" />}
+        icon={<Icon icon={Heart} />}
       />
       <OwnAvatar item={item} isIconOnly />
       <Button

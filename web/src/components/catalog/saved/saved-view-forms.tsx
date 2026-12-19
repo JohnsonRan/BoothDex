@@ -13,16 +13,16 @@ import { HStack, StackItem, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Token } from "@astryxdesign/core/Token";
+import { Rss } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useUi } from "@/components/providers";
-import { useToast } from "@/components/toasts";
-import { type Filters, parseFilters } from "@/lib/catalog";
-import "@/lib/icons-on-demand";
 import {
   type ClauseNames,
   sortLabel,
   summaryTokens,
 } from "@/components/catalog/filter/clause-text";
+import { useUi } from "@/components/providers";
+import { useToast } from "@/components/toasts";
+import { type Filters, parseFilters } from "@/lib/catalog";
 import type { Saved, useSavedSearches } from "./saved-searches";
 import { AdaptiveSavedViewForm } from "./saved-view-host";
 
@@ -226,7 +226,7 @@ export function EditSavedForm({
                     type="button"
                     label={t("saved.copy")}
                     variant="secondary"
-                    icon={<Icon icon="site:feed" size="sm" />}
+                    icon={<Icon icon={Rss} size="sm" />}
                     onClick={() => saved && copyFeed(saved)}
                   />
                 )}

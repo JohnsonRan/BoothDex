@@ -17,6 +17,7 @@ import {
 } from "@astryxdesign/core/SegmentedControl";
 import { HStack, StackItem, VStack } from "@astryxdesign/core/Stack";
 import { Heading, Text } from "@astryxdesign/core/Text";
+import { ArrowRight, Heart } from "lucide-react";
 import { useState } from "react";
 import { useUi } from "@/components/providers";
 import type { ContentRating, ItemResponse } from "@/lib/api-types";
@@ -102,7 +103,7 @@ export function ItemInfo({
         )}
         {/* the template's rating row (StarRating, page.tsx:55-72) */}
         <HStack gap={1} vAlign="center">
-          <Icon icon="site:favourite" size="sm" color="secondary" />
+          <Icon icon={Heart} size="sm" color="secondary" />
           <Text type="body" color="secondary" hasTabularNumbers>
             {item.likes.toLocaleString(LOCALES[settings.ui])}
           </Text>
@@ -139,7 +140,7 @@ export function ItemInfo({
                 // answered by account/favourites.tsx, as the tiles' buttons are
                 data-fav={String(item.id)}
                 aria-pressed={false}
-                icon={<Icon icon="site:favourite" />}
+                icon={<Icon icon={Heart} />}
               />
             </StackItem>
             <StackItem size="fill">
@@ -186,7 +187,7 @@ function Marks({ item }: { item: ItemResponse }) {
           label={t("detail.relisted")}
           variant="ghost"
           size="sm"
-          endContent={<Icon icon="site:arrowRight" />}
+          endContent={<Icon icon={ArrowRight} />}
           onClick={() => item.relisted_as && open(item.relisted_as)}
         />
       )}

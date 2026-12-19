@@ -10,6 +10,7 @@ import { EmptyState } from "@astryxdesign/core/EmptyState";
 import { Icon } from "@astryxdesign/core/Icon";
 import { VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
+import { History } from "lucide-react";
 import { use, useEffect, useState } from "react";
 import {
   CountSilhouette,
@@ -124,7 +125,7 @@ export function RecentContent({
   if (!items.length)
     return (
       <EmptyState
-        icon={<Icon icon="site:recent" size="lg" />}
+        icon={<Icon icon={History} size="lg" />}
         title={t("recent.empty")}
         description={signedOut ? t("recent.localSync") : undefined}
         actions={

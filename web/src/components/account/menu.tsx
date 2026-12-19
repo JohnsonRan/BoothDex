@@ -11,6 +11,15 @@ import {
   type DropdownMenuOption,
 } from "@astryxdesign/core/DropdownMenu";
 import { Icon } from "@astryxdesign/core/Icon";
+import {
+  Heart,
+  History,
+  LayoutDashboard,
+  LogOut,
+  type LucideIcon,
+  Settings,
+  Sparkles,
+} from "lucide-react";
 import { useFilterUrl } from "@/components/catalog/filter/filter-url";
 import {
   FAVOURITES_PATCH,
@@ -18,13 +27,12 @@ import {
   RECENT_PATCH,
 } from "@/components/frame/site-nav";
 import { useUi } from "@/components/providers";
-import { type Me, useAccount } from "./session";
-import { AccountTrigger } from "./trigger";
-import "@/lib/icons-on-demand";
 import { useLateMenu } from "@/lib/late-menu";
 import { MENU_MAX_HEIGHT } from "@/lib/menu-height";
+import { type Me, useAccount } from "./session";
+import { AccountTrigger } from "./trigger";
 
-const icon = (name: `site:${string}`) => <Icon icon={name} size="sm" />;
+const icon = (glyph: LucideIcon) => <Icon icon={glyph} size="sm" />;
 
 export default function AccountMenu({
   me,
@@ -41,18 +49,18 @@ export default function AccountMenu({
   const lists: DropdownMenuItemData[] = [
     {
       label: t("title.forYou"),
-      icon: icon("site:forYou"),
+      icon: icon(Sparkles),
       onClick: () => apply(FOR_YOU_PATCH),
     },
     {
       label: t("account.myFavourites"),
-      icon: icon("site:favourite"),
+      icon: icon(Heart),
       // the account's whole list: the search, shop, avatar and categories are cleared, as on master
       onClick: () => apply(FAVOURITES_PATCH),
     },
     {
       label: t("account.recent"),
-      icon: icon("site:recent"),
+      icon: icon(History),
       // keeps the avatar, so going back to all shows it again
       onClick: () => apply(RECENT_PATCH),
     },
@@ -66,21 +74,21 @@ export default function AccountMenu({
     { type: "divider" },
     {
       label: t("settings.title"),
-      icon: icon("site:settings"),
+      icon: icon(Settings),
       onClick: onSettings,
     },
     ...(me.is_admin
       ? [
           {
             label: t("account.admin"),
-            icon: icon("site:admin"),
+            icon: icon(LayoutDashboard),
             href: "/admin",
           },
         ]
       : []),
     {
       label: t("account.signOut"),
-      icon: icon("site:signOut"),
+      icon: icon(LogOut),
       onClick: signOut,
     },
   ];

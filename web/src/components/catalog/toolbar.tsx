@@ -12,6 +12,7 @@ import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import { HStack, StackItem } from "@astryxdesign/core/Stack";
 import { ToggleButton } from "@astryxdesign/core/ToggleButton";
+import { Bookmark, BookmarkPlus } from "lucide-react";
 import dynamic from "next/dynamic";
 import { type ReactNode, useEffect, useState } from "react";
 import { preloadSignIn, useAccount } from "@/components/account/session";
@@ -150,7 +151,7 @@ export function Toolbar({
                 tooltip={t("saved.create")}
                 variant="ghost"
                 size={CONTROL_SIZE}
-                icon={<Icon icon="site:save" size="sm" />}
+                icon={<Icon icon={BookmarkPlus} size="sm" />}
                 isDisabled={!isSavable(filters)}
                 onClick={signedIn(() => setCreating(true))}
                 {...preloadOn(me ? loadForms : preloadSignIn)}
@@ -165,8 +166,14 @@ export function Toolbar({
             isIconOnly
             size={CONTROL_SIZE}
             isPressed={isBarOpen}
-            icon={<Icon icon="site:saved" size="sm" />}
-            pressedIcon={<Icon icon="site:savedFilled" size="sm" />}
+            icon={<Icon icon={Bookmark} size="sm" />}
+            pressedIcon={
+              <Icon
+                icon={Bookmark}
+                size="sm"
+                style={{ fill: "currentColor" }}
+              />
+            }
             onPressedChange={(next) =>
               signedIn(() => {
                 setIsBarOpen(next);

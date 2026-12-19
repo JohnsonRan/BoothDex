@@ -6,6 +6,7 @@
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
 import { HStack, StackItem } from "@astryxdesign/core/Stack";
+import { Trash2 } from "lucide-react";
 import { useFilterUrl } from "@/components/catalog/filter/filter-url";
 import { SearchShortcut } from "@/components/catalog/search/search-box";
 import { useUi } from "@/components/providers";
@@ -24,7 +25,7 @@ export function ViewActions() {
           <Button
             label={t("recent.clear")}
             variant="ghost"
-            icon={<Icon icon="site:clear" size="sm" />}
+            icon={<Icon icon={Trash2} size="sm" />}
             onClick={clearViewed}
           />
         )}

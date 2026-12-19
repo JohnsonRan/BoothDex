@@ -16,6 +16,25 @@ import { Spinner } from "@astryxdesign/core/Spinner";
 import { Switch } from "@astryxdesign/core/Switch";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
 import { Token } from "@astryxdesign/core/Token";
+import {
+  Braces,
+  CircleUser,
+  Code,
+  Coffee,
+  Coins,
+  FileText,
+  Languages,
+  type LucideIcon,
+  MessageSquare,
+  MonitorSmartphone,
+  Moon,
+  Palette,
+  PanelTop,
+  ShieldCheck,
+  Trash2,
+  Type,
+  UserCheck,
+} from "lucide-react";
 import { type ComponentProps, useCallback, useEffect, useState } from "react";
 import { useAccount } from "@/components/account/session";
 import { CURRENCY_SYMBOLS } from "@/components/frame/header-controls";
@@ -60,7 +79,7 @@ type PanelGroup = {
     id: PanelId;
     label: MessageKey;
     description: MessageKey;
-    icon: `site:${string}` | "info";
+    icon: LucideIcon | "info";
   }[];
   /** shown only to a signed-in visitor */
   signedIn?: true;
@@ -75,19 +94,19 @@ export const PANEL_GROUPS: PanelGroup[] = [
         id: "appearance",
         label: "settings.appearance",
         description: "settings.appearanceDesc",
-        icon: "site:appearance",
+        icon: Palette,
       },
       {
         id: "language",
         label: "settings.language",
         description: "settings.languageDesc",
-        icon: "site:language",
+        icon: Languages,
       },
       {
         id: "avatars",
         label: "settings.avatars",
         description: "settings.avatarsDesc",
-        icon: "site:ownedAvatars",
+        icon: UserCheck,
       },
     ],
   },
@@ -99,19 +118,19 @@ export const PANEL_GROUPS: PanelGroup[] = [
         id: "profile",
         label: "settings.profile",
         description: "settings.profileDesc",
-        icon: "site:account",
+        icon: CircleUser,
       },
       {
         id: "devices",
         label: "settings.devices",
         description: "settings.devicesDesc",
-        icon: "site:devices",
+        icon: MonitorSmartphone,
       },
       {
         id: "data",
         label: "settings.data",
         description: "settings.dataDesc",
-        icon: "site:clear",
+        icon: Trash2,
       },
     ],
   },
@@ -134,7 +153,7 @@ function AppearancePanel() {
     <SettingsCard>
       <SettingsRow
         title={t("settings.theme")}
-        icon="site:appearance"
+        icon={Palette}
         description={t("settings.syncNote")}
         detail={
           <ThemeChoiceCards
@@ -145,7 +164,7 @@ function AppearancePanel() {
       />
       <SettingsRow
         title={t("settings.black")}
-        icon="site:dark"
+        icon={Moon}
         description={t("settings.blackDesc")}
         control={
           <Switch
@@ -158,7 +177,7 @@ function AppearancePanel() {
       />
       <SettingsRow
         title={t("settings.filters")}
-        icon="site:filterRow"
+        icon={PanelTop}
         description={t("settings.filtersDesc")}
         control={
           <Switch
@@ -196,7 +215,7 @@ function LanguagePanel() {
     <SettingsCard>
       <SettingsRow
         title={t("settings.ui")}
-        icon="site:language"
+        icon={Languages}
         description={t("settings.uiDesc")}
         control={selector<UiLang>(
           "settings.ui",
@@ -207,7 +226,7 @@ function LanguagePanel() {
       />
       <SettingsRow
         title={t("settings.content")}
-        icon="site:itemText"
+        icon={Type}
         description={t("settings.contentDesc")}
         control={selector<ItemTextSetting>(
           "settings.content",
@@ -226,7 +245,7 @@ function LanguagePanel() {
       />
       <SettingsRow
         title={t("settings.currency")}
-        icon="site:currency"
+        icon={Coins}
         description={t("settings.currencyDesc")}
         control={selector<Currency>(
           "settings.currency",
@@ -247,29 +266,29 @@ const LEGAL = [
   {
     kind: "privacy",
     description: "legal.privacyDesc",
-    icon: "site:privacy",
+    icon: ShieldCheck,
   },
   {
     kind: "terms",
     description: "legal.termsDesc",
-    icon: "site:terms",
+    icon: FileText,
   },
 ] as const;
 
 const LINKS = [
   {
     title: "nav.support",
-    icon: "site:support",
+    icon: Coffee,
     href: SUPPORT_URL,
   },
   {
     title: "settings.feedback",
-    icon: "site:feedback",
+    icon: MessageSquare,
     href: "https://github.com/JohnsonRan/BoothDex/issues",
   },
   {
     title: "settings.source",
-    icon: "site:code",
+    icon: Code,
     href: "https://github.com/JohnsonRan/BoothDex",
   },
 ] as const;
@@ -338,7 +357,7 @@ function AboutPanel() {
         })}
         <SettingsRow
           title={t("settings.api")}
-          icon="site:api"
+          icon={Braces}
           description={t("settings.apiDesc")}
           control={
             <Button
@@ -414,7 +433,7 @@ function DevicesPanel() {
           <SettingsRow
             key={s.id}
             title={name}
-            icon="site:devices"
+            icon={MonitorSmartphone}
             description={
               <>
                 {s.ip && `${s.ip} · `}

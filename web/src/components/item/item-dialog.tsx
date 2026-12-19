@@ -38,7 +38,6 @@ import {
   PhoneBarSilhouette,
 } from "./item-silhouette";
 import { MoreFrom } from "./more-from";
-import "./item-icons";
 
 /** Below lg the dialog is full screen (master's breakpoint). */
 const PHONE = "(max-width: 1023px)";

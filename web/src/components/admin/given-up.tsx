@@ -16,6 +16,7 @@ import { Link } from "@astryxdesign/core/Link";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
+import { Inbox } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useToast } from "@/components/toasts";
 import { api } from "@/lib/api";
@@ -46,7 +47,7 @@ export function GivenUpList({
       {shown === 0 ? (
         <EmptyState
           title={t("givenUp.empty")}
-          icon={<Icon icon="admin:empty" size="lg" />}
+          icon={<Icon icon={Inbox} size="lg" />}
         />
       ) : (
         <>
@@ -143,7 +144,7 @@ function GivenUp() {
     return (
       <EmptyState
         title={errorText(t, error)}
-        icon={<Icon icon="admin:failed" size="lg" />}
+        icon={<Icon icon="warning" size="lg" />}
         actions={<Button label={t("gate.retry")} onClick={load} />}
       />
     );

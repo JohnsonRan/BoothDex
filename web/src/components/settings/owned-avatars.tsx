@@ -13,6 +13,7 @@ import {
   type SearchSource,
   TypeaheadItem,
 } from "@astryxdesign/core/Typeahead";
+import { UserCheck } from "lucide-react";
 import { useMemo } from "react";
 import { useAccount } from "@/components/account/session";
 import { useUi } from "@/components/providers";
@@ -57,7 +58,7 @@ export function OwnedAvatarsPanel() {
     <SettingsCard>
       <SettingsRow
         title={t("settings.owned")}
-        icon="site:ownedAvatars"
+        icon={UserCheck}
         description={t("settings.ownedDesc", { count: OWNED_MAX })}
         detail={
           <Tokenizer<Row>

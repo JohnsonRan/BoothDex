@@ -31,6 +31,7 @@ import { Selector } from "@astryxdesign/core/Selector";
 import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
+import { Coffee } from "lucide-react";
 import {
   type CSSProperties,
   memo,
@@ -480,7 +481,7 @@ const RailFields = memo(function RailFields({
         </VStack>
         <Divider />
         <HStack gap={1.5} vAlign="center">
-          <Icon icon="site:support" size="sm" color="secondary" />
+          <Icon icon={Coffee} size="sm" color="secondary" />
           <Link
             href={SUPPORT_URL}
             target="_blank"

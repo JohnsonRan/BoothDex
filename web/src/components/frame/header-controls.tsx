@@ -8,6 +8,7 @@ import type { DropdownMenuTriggerProps } from "@astryxdesign/core/DropdownMenu";
 import { useMediaQuery } from "@astryxdesign/core/hooks";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
+import { Languages, Moon, Sun } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useUi } from "@/components/providers";
 import { lateMenuButton } from "@/lib/late-menu";
@@ -40,7 +41,7 @@ export function LanguageButton(props: Partial<DropdownMenuTriggerProps>) {
       label={t("nav.language")}
       tooltip={t("nav.language")}
       variant="ghost"
-      icon={<Icon icon="site:language" size="sm" />}
+      icon={<Icon icon={Languages} size="sm" />}
     />
   );
 }
@@ -118,7 +119,7 @@ export function ColorModeToggle() {
       label={label}
       tooltip={label}
       variant="ghost"
-      icon={<Icon icon={isDark ? "site:light" : "site:dark"} size="sm" />}
+      icon={<Icon icon={isDark ? Sun : Moon} size="sm" />}
       onClick={() => update({ theme: toggledTheme(mode, prefersDark) })}
     />
   );

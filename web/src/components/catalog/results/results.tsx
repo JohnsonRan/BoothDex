@@ -16,6 +16,7 @@ import { SearchTrace } from "@/components/catalog/search/search-trace";
 import type { RelatedSearch } from "@/lib/api-types";
 import { type Filters, filtersToQuery } from "@/lib/catalog";
 import { translator } from "@/lib/dictionaries";
+import { Sparkles } from "@/lib/icons";
 import { drawnWith, pageQuery } from "@/lib/result-pages";
 import type { SearchOutcome } from "@/lib/server-data";
 import { LOCALES, type Rates, type Settings } from "@/lib/settings-core";
@@ -95,7 +96,7 @@ export async function Results({
   const t = translator(settings.ui);
   if (o.state === "unauthorized") {
     return filters.view === "for-you" ? (
-      <SignInRequired icon="site:forYou" title={t("forYou.signInTitle")} />
+      <SignInRequired icon={Sparkles} title={t("forYou.signInTitle")} />
     ) : (
       <SignInRequired />
     );

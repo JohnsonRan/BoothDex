@@ -5,6 +5,7 @@
 // signed out, as after Sign out.
 
 import { Button } from "@astryxdesign/core/Button";
+import { Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { useAccount } from "@/components/account/session";
 import { PasswordField } from "@/components/password-field";
@@ -25,7 +26,7 @@ export function DataPanel() {
     <SettingsCard>
       <SettingsRow
         title={t("delete.title")}
-        icon="site:clear"
+        icon={Trash2}
         description={t(isAdmin ? "delete.admin" : "delete.desc")}
         control={
           <Button

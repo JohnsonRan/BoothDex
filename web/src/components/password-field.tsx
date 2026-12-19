@@ -4,9 +4,9 @@ import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
 import { InputGroup, type InputGroupSize } from "@astryxdesign/core/InputGroup";
 import { TextInput, type TextInputStatus } from "@astryxdesign/core/TextInput";
+import { Eye } from "lucide-react";
 import { type Ref, useState } from "react";
 import { useUi } from "@/components/providers";
-import "@/lib/icons-on-demand";
 
 /** Password input with an inline show/hide visibility toggle inside an Astryx InputGroup. */
 export function PasswordField({
@@ -71,7 +71,7 @@ export function PasswordField({
         isIconOnly
         variant="secondary"
         aria-pressed={shown}
-        icon={<Icon icon={shown ? "eyeSlash" : "site:viewed"} size="sm" />}
+        icon={<Icon icon={shown ? "eyeSlash" : Eye} size="sm" />}
         onClick={() => setShown((v) => !v)}
       />
     </InputGroup>

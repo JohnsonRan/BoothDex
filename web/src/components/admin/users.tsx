@@ -15,6 +15,7 @@ import { Spinner } from "@astryxdesign/core/Spinner";
 import { Text } from "@astryxdesign/core/Text";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import { Timestamp } from "@astryxdesign/core/Timestamp";
+import { Inbox } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { type ComponentProps, useEffect, useState } from "react";
 import { AppLink } from "@/components/providers";
@@ -126,14 +127,14 @@ function UserList() {
       {error ? (
         <EmptyState
           title={errorText(t, error)}
-          icon={<Icon icon="admin:failed" size="lg" />}
+          icon={<Icon icon="warning" size="lg" />}
         />
       ) : !data ? (
         <Spinner label={t("nav.users")} />
       ) : data.users.length === 0 ? (
         <EmptyState
           title={q ? t("users.noMatch") : t("users.empty")}
-          icon={<Icon icon="admin:empty" size="lg" />}
+          icon={<Icon icon={Inbox} size="lg" />}
         />
       ) : (
         <>

@@ -8,12 +8,12 @@ import { IconButton } from "@astryxdesign/core/IconButton";
 import { HStack, StackItem } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { ToggleButton } from "@astryxdesign/core/ToggleButton";
-import { useUi } from "@/components/providers";
-import "@/lib/icons-on-demand";
+import { Bookmark, Pencil } from "lucide-react";
 import {
   CONTROL_SIZE,
   toggleStyle,
 } from "@/components/catalog/filter/filter-style";
+import { useUi } from "@/components/providers";
 import type { Saved } from "./saved-searches";
 
 // savedViewChip (:1438): in a scrolling nowrap row a chip keeps its width instead of squeezing
@@ -67,7 +67,7 @@ export function SavedViewsBar({
                 label={saved.name}
                 size={CONTROL_SIZE}
                 isPressed={isPressed}
-                icon={<Icon icon="site:saved" size="sm" />}
+                icon={<Icon icon={Bookmark} size="sm" />}
                 // one saved in the old format cannot be opened: its chip opens the form that renames or deletes it
                 tooltip={saved.legacy_query ? t("saved.legacy") : undefined}
                 style={{ ...CHIP, ...toggleStyle(isPressed) }}
@@ -85,7 +85,7 @@ export function SavedViewsBar({
               tooltip={t("saved.edit")}
               variant="ghost"
               size={CONTROL_SIZE}
-              icon={<Icon icon="site:edit" size="sm" />}
+              icon={<Icon icon={Pencil} size="sm" />}
               style={CHIP}
               onClick={() => onEdit(active)}
             />

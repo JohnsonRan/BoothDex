@@ -1,7 +1,9 @@
 "use client";
+
 // The overview's catalogue band: what the site holds, the items with their listed and delisted split, the
 // accounts with what they keep, and the database on disk.
 
+import { Database, Package, Users } from "lucide-react";
 import { useUi } from "@/components/providers";
 import { LOCALES } from "@/lib/settings-core";
 import { useLive } from "./admin-console";
@@ -20,7 +22,7 @@ export function CatalogueBand() {
     <Band title={t("band.catalogue")}>
       <Tiles>
         <MetricCard
-          icon="admin:items"
+          icon={Package}
           label={t("tile.items")}
           value={n(d.items)}
           sub={t("tile.itemsSub", {
@@ -29,7 +31,7 @@ export function CatalogueBand() {
           })}
         />
         <MetricCard
-          icon="admin:users"
+          icon={Users}
           label={t("tile.users")}
           value={n(d.users)}
           sub={t("tile.usersSub", {
@@ -38,7 +40,7 @@ export function CatalogueBand() {
           })}
         />
         <MetricCard
-          icon="admin:db"
+          icon={Database}
           label={t("tile.db")}
           value={formatBytes(d.db_bytes, locale)}
           sub={t("tile.dbSub", {

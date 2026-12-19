@@ -5,6 +5,7 @@
 
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
+import { MessagesSquare } from "lucide-react";
 import { useState } from "react";
 import { useUi } from "@/components/providers";
 import { Lazy, lazySurface, preloadOn } from "@/lib/lazy";
@@ -23,7 +24,7 @@ export function Guestbook() {
         label={t("nav.guestbook")}
         tooltip={t("nav.guestbook")}
         variant="ghost"
-        icon={<Icon icon="site:guestbook" size="sm" />}
+        icon={<Icon icon={MessagesSquare} size="sm" />}
         onClick={() => setOpen(true)}
         {...preloadOn(GuestbookDrawer.preload)}
       />

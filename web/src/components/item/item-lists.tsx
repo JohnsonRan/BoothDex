@@ -11,6 +11,7 @@ import { HStack, VStack } from "@astryxdesign/core/Stack";
 import { Text } from "@astryxdesign/core/Text";
 import { Token } from "@astryxdesign/core/Token";
 import { VisuallyHidden } from "@astryxdesign/core/VisuallyHidden";
+import { UserCheck } from "lucide-react";
 import { useId, useState } from "react";
 import { useFilterUrl } from "@/components/catalog/filter/filter-url";
 import { useUi } from "@/components/providers";
@@ -189,7 +190,7 @@ export function FitsAvatars({
             endContent={
               isActive ? (
                 <>
-                  {isOwned && <Icon icon="site:ownedAvatars" size="xsm" />}
+                  {isOwned && <Icon icon={UserCheck} size="xsm" />}
                   {isPicked && <Icon icon="check" size="xsm" />}
                 </>
               ) : undefined

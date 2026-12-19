@@ -29,6 +29,7 @@ import {
   priceOf,
 } from "@/lib/catalog";
 import { remColumns } from "@/lib/grid";
+import { Heart, UserCheck } from "@/lib/icons";
 import {
   contentLang,
   formatPrice,
@@ -159,7 +160,7 @@ export function ItemTile({
               role="img"
               data-fits={tile.fits.join(" ")}
             >
-              <Icon icon="site:ownedAvatars" size="xsm" />
+              <Icon icon={UserCheck} size="xsm" />
             </span>
           )}
           {tile.marks.length > 0 && (
@@ -228,7 +229,7 @@ export function ItemTile({
             label={`${favLabel}: ${tile.title}`}
             variant="ghost"
             size="sm"
-            icon={<Icon icon="site:favourite" size="sm" />}
+            icon={<Icon icon={Heart} size="sm" />}
           />
         </HStack>
       </VStack>
