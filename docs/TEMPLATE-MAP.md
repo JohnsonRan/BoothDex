@@ -53,7 +53,7 @@ Template names are the ids from `bunx astryx template --list` (page templates) o
 | Density | `html { font-size: clamp(100%, …, 115%) }` in `globals.css`: the template's 100 % up to a 1440 px window, growing to 115 % at 2560 px (a 4K screen at 150 % display scaling; owner, 2026-11-13); every rem token follows it, and `--size-element-sm/md/lg` are restated as 1.75 / 2 / 2.25rem so controls scale with their text |
 | Control size | `sm` for the whole toolbar row, as the table-filter template: search, every filter clause, presets, sort, save and saved views |
 | Type | neutral scale: page title `Heading level={1}` (2xl); tile title `Heading level={4}` (base) at outline level 2; shop `Text type="body" color="secondary"` and price `Text type="large" weight="bold"`, as product-gallery's description and price (page.tsx:106-109) |
-| Colour | the neutral theme's tokens, light and dark via `light-dark()`; the one override is pure black (Deviations after the style audit) |
+| Colour | the neutral theme's tokens, light and dark via `light-dark()`; control edges and pure black differ (Deviations) |
 | Radius, elevation | component defaults |
 
 ## Surfaces
@@ -92,7 +92,11 @@ Template names are the ids from `bunx astryx template --list` (page templates) o
 
 ## Deviations from the templates in phase 1
 
-Theme fix (rule 3), the only style override:
+Theme fixes (rule 3):
+
+- Control edges. Neutral's `--color-border-control` gives unchecked radios 1.48:1 against the light surface,
+  1.94:1 in dark mode and 2.69:1 on pure black. `app/globals.css` uses Neutral's `--color-icon-secondary`
+  for this token so fields, checkboxes and radios clear 3:1 without changing dividers.
 
 - Fonts. The neutral theme's `fonts.css`, imported by the generated `src/astryx-themes.ts`, `@import`s Figtree
   from Google Fonts: a render-blocking request chain (~850 ms in Lighthouse). `next.config.ts` aliases that
@@ -424,7 +428,7 @@ Checked and kept as the template:
   on the row's one line at `--size-element-sm`, scrolling sideways (the Tokenizer wraps them). A marked token
   reserves 1rem for its picture, so the field keeps its width when the search answers; marks apply only to the
   query they answered. The list's 36rem rule skips `.astryx-tooltip`, so a token's tooltip keeps its own size.
-- Pure black (`app/globals.css`), the one colour override (rule 3): under `html[data-black]` in dark mode, pinned
+- Pure black (`app/globals.css`, rule 3): under `html[data-black]` in dark mode, pinned
   or followed from the system, the surface and body backgrounds are restated as `#000` and card, muted and
   popover as `#111`, unlayered so it wins over the theme's layer. Synced to the account as `black`.
 - iOS Safari 26 ignores `theme-color` and tints its bars from the page's background: `<html>` takes
