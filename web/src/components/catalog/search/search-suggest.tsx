@@ -194,7 +194,7 @@ export function SearchSuggest({
           value: mark.name,
         });
         return (
-          <Tooltip content={read}>
+          <Tooltip content={read} maxWidth="24rem">
             <Token
               // a model token is named for the model, so a misspelt name ("shinnano") reads as what was searched;
               // the query keeps the words as typed (`word.label`)

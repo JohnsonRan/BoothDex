@@ -244,6 +244,8 @@ after a release.
 
 | Option | Source | Why it waits |
 | --- | --- | --- |
+| Force the search token's tooltip to open on touch | Astryx 0.7.29 phone check, 2026-12-19 | `touchTrigger="tap"` did not keep the hint open when tapping the token in the 390 px field. Keep the default trigger and the token's accessible description. The field uses taps to edit and remove words. |
+| Replace the on-demand toast viewport with `LayerProvider` and `useAstryxToast` | Astryx 0.7.29 trial, 2026-12-19 | The provider raised homepage JS from 538,586 to 541,283 B gzip on the same 300-item fixture, above the 539,000 B budget. Keep loading the viewport on the first notification. |
 | Add shared bases as avatar rows: まめふれんず, PlusHead, MARUBODY, Bodyset2, LSBody, EFBody, 珍飯亭ボディ | avatar research, 2026-11-21 | The owner chose not now (2026-11-21); each base would get its own page and search key |
 | Add the original Masscat (ますきゃっと, 量産型のらきゃっと) as an avatar of its own; its listings are not linked to ますきゃっとぷらす | alias measurement for migration 0032, 2026-11-21 | It was not among the measured candidates |
 | Check the gender of the 42 added avatars without one and the Hepburn romaji of the 68 whose body listing shows no Latin name | avatar research, 2026-11-21 | It needs reading the listing images and the shops' pages |

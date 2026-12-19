@@ -308,8 +308,9 @@ command palette. The search is a `Tokenizer` with block TypeaheadSearchField's s
 `TypeaheadItem` rows with a leading Avatar (the component's own example). Each word of the applied query is its own token, as on Mercari
 (a quoted phrase stays one): its × or Backspace searches the remaining words, Enter adds the typed words, a tag
 suggestion adds its name to them and a recent search replaces them. The words the search read as an avatar or a
-smart category (the API's `recognized`) join one token, led by the avatar's picture or the `site:category` glyph,
-its tooltip naming the reading ("Avatar: Mao", "Categories: Hair · Short"); removing it removes all its words. Not
+smart category (the API's `recognized`) join one token, led by the avatar's picture or the `Shapes` glyph.
+Its tooltip names the reading ("Avatar: Mao", "Categories: Hair · Short") and wraps at up to 24rem.
+Removing the token removes all its words. Not
 1:1: the list is 36rem wide and up to 60vh tall instead of the field's width and 300 px (`app/filter-row.css`).
 With a text query, the readout's count is a link that opens the search
 trace (how the search was answered and the time of each step) in a `Popover` laid out as block
