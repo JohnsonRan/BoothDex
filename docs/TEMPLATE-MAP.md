@@ -328,7 +328,7 @@ last clause (owner, 2026-11-14).
 | Known avatars only (avatar view) | preset `ToggleButton` | - |
 | Price: free, presets, min/max, swap | `ComplexSelector` (the template's Quote shell) with `CheckboxInput`, `RadioList`, two `TextInput`s, Clear / Apply | a preset is cleared by choosing "Any" (RadioList); no × on the trigger (ComplexSelector has no `hasClear`, as the template's Quote) |
 | Published range | `Selector` with `hasClear` | - |
-| Features with counts | `MultiSelector`; counts as the option description | - |
+| Features with counts | `MultiSelector`; counts as the option description | `feature-clause.tsx` renders the closed field and clear button with `Selector` until the first press or opening key loads `MultiSelector`. |
 | Include / exclude tags, search, counts | `ComplexSelector` whose editor is the tag picker; staged, Clear / Apply; the trigger shows display names | - |
 | Shop (the item dialog's "All items from shop") | `Selector` holding the one shop, × removes it | master showed it as a token |
 | Active-filter tokens | gone: each set clause is its chip; the query is in the search field | - |

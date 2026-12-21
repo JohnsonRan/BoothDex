@@ -56,7 +56,7 @@
     "MetadataList#MetadataList",
     "MetadataList#MetadataListItem",
     "MoreMenu#MoreMenu",
-    "MultiSelector#MultiSelector",
+    "MultiSelector#*",
     "NumberInput#NumberInput",
     "OverflowList#OverflowList",
     "Overlay#Overlay",
