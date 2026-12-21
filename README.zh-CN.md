@@ -244,6 +244,8 @@ python3 scripts/check-requirements.py && python3 scripts/test_check_requirements
 cd web && bun test && bunx next typegen && bunx tsc --noEmit && bunx biome check
 ```
 
+在 `web/` 中运行 `bun run build && bun run lab:size`，用 300 件模拟商品测量 3 次首页首屏体积。测量脚本在本机启动构建产物，用固定数据代替商品和汇率接口的响应，无需启动 API。要测量已运行的本地站点，请改用 `bun run check:size http://127.0.0.1:3100/`。
+
 ## API
 
 API 以版本 1 的形式在 `/api/v1` 下提供。`GET /api/v1/items` 用于搜索，可按 `q`、`avatar`、`shop`、`tag`、`content_rating` 等参数筛选；其余接口提供商品数据、查找、RSS 源、账户和留言板。全部接口、参数和响应字段见 [API 参考](docs/API.md)（英文），完整规范见 [openapi.yaml](docs/openapi.yaml)，API 也在 `/api/v1/openapi.yaml` 提供该文件。

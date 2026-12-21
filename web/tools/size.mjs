@@ -78,8 +78,16 @@ const BUDGET = { html: 53_000, js: 539_000, css: 60_000 };
 
 const gz = (buf) => gzipSync(buf, { level: 9 }).length;
 const get = async (url) => {
-  const res = await fetch(url, { headers: { "accept-encoding": "identity" } });
+  if (fixture && new URL(url).origin !== page.origin)
+    throw new Error("External fixture asset");
+  const res = await fetch(url, {
+    headers: { "accept-encoding": "identity" },
+    redirect: fixture ? "error" : "follow",
+  });
   if (!res.ok) throw new Error(`${url}: ${res.status}`);
+const fixture = process.argv.includes("--fixture");
+if (fixture && (page.protocol !== "http:" || page.hostname !== "127.0.0.1"))
+  throw new Error("Fixture reads require the loopback server");
   return Buffer.from(await res.arrayBuffer());
 };
 
@@ -88,6 +96,9 @@ const text = html.toString("utf8");
 const refs = (re) => [
   ...new Set([...text.matchAll(re)].map((m) => new URL(m[1], page).href)),
 ];
+if (fixture && new Set(text.match(/data-item="\d+"/g)).size !== 24) {
+  throw new Error("The fixture did not render the first page of 24 items");
+}
 // A chunk the page preloads (`<link rel="preload" as="script">`, such as the filter rail's) is fetched with the first
 // load as a script tag's is, so it counts too.
 const preloads = [...text.matchAll(/<link\b[^>]*>/g)]
@@ -105,6 +116,8 @@ const css = refs(/<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"/g);
 const total = async (urls) =>
   (await Promise.all(urls.map(async (u) => gz(await get(u))))).reduce(
     (a, b) => a + b,
+if (fixture && (!js.length || !css.length))
+  throw new Error("Missing fixture assets");
     0,
   );
 const rows = {
