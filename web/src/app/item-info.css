@@ -1,0 +1,6 @@
+/* Trim the favourite and copy labels to their capitals and baseline so Button centres them on their icons.
+   Equal padding restores the line height and keeps the clipped span's ascenders and descenders visible. */
+.item-acts .astryx-button > span > span:not(:has(svg)) {
+  text-box: trim-both cap alphabetic;
+  padding-block: calc((1lh - 1cap) / 2);
+}

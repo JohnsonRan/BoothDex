@@ -242,6 +242,8 @@ python3 scripts/check-requirements.py && python3 scripts/test_check_requirements
 cd web && bun test && bunx next typegen && bunx tsc --noEmit && bunx biome check
 ```
 
+`web/` で `bun run build && bun run lab:size` を実行すると、テスト用の商品 300 件でトップページの初回読み込みサイズを 3 回測定します。スクリプトはビルドしたサイトをローカルで起動し、商品と為替レートの取得に固定データを使います。API の起動は不要です。起動済みのローカルサイトを測定する場合は `bun run check:size http://127.0.0.1:3100/` を使います。
+
 ## API
 
 API はバージョン 1 として `/api/v1` で提供されます。`GET /api/v1/items` が検索で、`q`、`avatar`、`shop`、`tag`、`content_rating` などのパラメーターで絞り込めます。その他のエンドポイントは、商品データ、ルックアップ、フィード、アカウント、ゲストブックを扱います。すべてのエンドポイント、パラメーター、レスポンスのフィールドは [API リファレンス](docs/API.md) (英語) に、仕様は [openapi.yaml](docs/openapi.yaml) にあります。API はこのファイルを `/api/v1/openapi.yaml` で提供します。

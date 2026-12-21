@@ -14,8 +14,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 <!-- END:nextjs-agent-rules -->
 
 <!-- ASTRYX:START -->
-Astryx v0.7.29 · 179 components
-CLI: run every command as `bunx @astryxdesign/cli@0.7.29 <cmd>` (shown below as `astryx ...`).
+Astryx v0.7.31 · 180 components
+CLI: run every command as `bunx @astryxdesign/cli@0.7.31 <cmd>` (shown below as `astryx ...`).
 
 SETUP (once, in app entry e.g. main.tsx) — without these, components render unstyled:
 import "@astryxdesign/core/reset.css";

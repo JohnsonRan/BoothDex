@@ -311,7 +311,7 @@ suggestion adds its name to them and a recent search replaces them. The words th
 smart category (the API's `recognized`) join one token, led by the avatar's picture or the `Shapes` glyph.
 Its tooltip names the reading ("Avatar: Mao", "Categories: Hair · Short") and wraps at up to 24rem.
 Removing the token removes all its words. Not
-1:1: the list is 36rem wide and up to 60vh tall instead of the field's width and 300 px (`app/filter-row.css`).
+1:1: the list is 36rem wide and up to 60vh tall instead of the field's width and 300 px (`app/search-suggest.css`).
 With a text query, the readout's count is a link that opens the search
 trace (how the search was answered and the time of each step) in a `Popover` laid out as block
 PopoverKeyboardShortcuts; master showed it as a chip beside the count, which the readout's reserved width has no
@@ -328,7 +328,7 @@ last clause (owner, 2026-11-14).
 | Known avatars only (avatar view) | preset `ToggleButton` | - |
 | Price: free, presets, min/max, swap | `ComplexSelector` (the template's Quote shell) with `CheckboxInput`, `RadioList`, two `TextInput`s, Clear / Apply | a preset is cleared by choosing "Any" (RadioList); no × on the trigger (ComplexSelector has no `hasClear`, as the template's Quote) |
 | Published range | `Selector` with `hasClear` | - |
-| Features with counts | `MultiSelector`; counts as the option description | - |
+| Features with counts | `MultiSelector`; counts as the option description | `feature-clause.tsx` renders the closed field and clear button with `Selector` until the first press or opening key loads `MultiSelector`. |
 | Include / exclude tags, search, counts | `ComplexSelector` whose editor is the tag picker; staged, Clear / Apply; the trigger shows display names | - |
 | Shop (the item dialog's "All items from shop") | `Selector` holding the one shop, × removes it | master showed it as a token |
 | Active-filter tokens | gone: each set clause is its chip; the query is in the search field | - |
@@ -408,7 +408,7 @@ Deviations, all prop values or token-backed inline styles:
   the viewport still bounds them.
 - Dialog height: the item dialog takes settings' cap, `min(50rem, calc(100dvh - 2rem))` (`lib/dialog-height.ts`),
   instead of Dialog's default 75dvh, so on a short window it is as tall as settings (owner, 2026-11-09).
-- Search tokens: the Tokenizer's cap of a token's wrapper at the field's width is lifted (`app/filter-row.css`),
+- Search tokens: the Tokenizer's cap of a token's wrapper at the field's width is lifted (`app/search-suggest.css`),
   so a token in a phone's narrow field keeps its words and the field scrolls them sideways.
 
 Checked and kept as the template:

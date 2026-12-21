@@ -74,17 +74,31 @@ const page = new URL(process.argv[2] ?? "http://127.0.0.1:3100/");
 // most of the growth to Astryx core and the neutral theme. Owner chose option A on 2026-12-19: raise JS and CSS only.
 // Local Lucide imports and control edge contrast: 34,703 / 538,674 / 59,970 B on the same 300-item fixture
 // (3 reads, same host, CPU load 32 to 38 %). No further budget change.
+// Astryx 0.7.31, before and after deferring MultiSelector and surface styles and splitting out the failed-image
+// mask: 33,922 / 539,542 / 60,483 to 33,852 / 530,452 / 59,992 B. Three lab:size reads per build on one host,
+// CPU load 4 to 7 % (2026-12-21). The synthetic catalogue is for comparisons, not a live-title HTML baseline.
 const BUDGET = { html: 53_000, js: 539_000, css: 60_000 };
 
 const gz = (buf) => gzipSync(buf, { level: 9 }).length;
+const fixture = process.argv.includes("--fixture");
+if (fixture && (page.protocol !== "http:" || page.hostname !== "127.0.0.1"))
+  throw new Error("Fixture reads require the loopback server");
 const get = async (url) => {
-  const res = await fetch(url, { headers: { "accept-encoding": "identity" } });
+  if (fixture && new URL(url).origin !== page.origin)
+    throw new Error("External fixture asset");
+  const res = await fetch(url, {
+    headers: { "accept-encoding": "identity" },
+    redirect: fixture ? "error" : "follow",
+  });
   if (!res.ok) throw new Error(`${url}: ${res.status}`);
   return Buffer.from(await res.arrayBuffer());
 };
 
 const html = await get(page);
 const text = html.toString("utf8");
+if (fixture && new Set(text.match(/data-item="\d+"/g)).size !== 24) {
+  throw new Error("The fixture did not render the first page of 24 items");
+}
 const refs = (re) => [
   ...new Set([...text.matchAll(re)].map((m) => new URL(m[1], page).href)),
 ];
@@ -102,6 +116,8 @@ const preloads = [...text.matchAll(/<link\b[^>]*>/g)]
   .map((href) => new URL(href, page).href);
 const js = [...new Set([...refs(/<script[^>]+src="([^"]+)"/g), ...preloads])];
 const css = refs(/<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"/g);
+if (fixture && (!js.length || !css.length))
+  throw new Error("Missing fixture assets");
 const total = async (urls) =>
   (await Promise.all(urls.map(async (u) => gz(await get(u))))).reduce(
     (a, b) => a + b,

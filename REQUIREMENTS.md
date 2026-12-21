@@ -52,6 +52,12 @@ A test suite that runs past its limit is made faster before tests are added. The
 home page are set in `web/tools/size.mjs`, which records each measurement and each owner ruling
 that raised one.
 
+`bun run lab:size` measures a local build against fixed responses for 300 synthetic items. It does not
+replace checks with the API and a populated database. On 2026-12-21, with Astryx 0.7.31, loading the feature
+picker and surface-specific styles on demand and serving the failed-image mask separately took first-load
+HTML from 33,922 to 33,852 B, JS from 539,542 to 530,452 B and CSS from 60,483 to 59,992 B
+(three reads per build on the same host, CPU load 4 to 7 %). The budgets did not change.
+
 ## Database benchmark
 
 `scripts/bench/run.sh` measures the database side of opening an item, trimming viewed items, reading and changing
@@ -133,7 +139,9 @@ section that checks it) or both. A rule without a row is checked in review again
 | crates/AGENTS.md: Verification | `cargo test --workspace -- --include-ignored` (against PostgreSQL in CI) | |
 
 Lab checks, run by hand and not part of a gate: `web/tools/motion.cjs`, `web/tools/loading-layout.cjs`,
-`web/tools/nav.cjs` and `bun run check:size` in `web/`; `scripts/bench/run.sh`. The two loading checks run once on
+`web/tools/nav.cjs`, `web/tools/features.cjs`, `bun run check:size` and `bun run lab:size` in `web/`; `scripts/bench/run.sh`.
+`features.cjs` checks the first open, multi-selection and clear in the wide row and phone sheet.
+The two loading checks run once on
 `/`, which arrives in one paint, and once on a URL with `q`, which streams its results behind silhouettes; the
 second, and every run of `nav.cjs`, needs `LAB_AI_OFF=1`, an API on this machine started with `AI_BASE_URL` at a
 closed port (`http://127.0.0.1:9`), so the search embeds nothing, and `slow-api.mjs` pointed at that API; the proxy
@@ -245,7 +253,7 @@ after a release.
 | Option | Source | Why it waits |
 | --- | --- | --- |
 | Force the search token's tooltip to open on touch | Astryx 0.7.29 phone check, 2026-12-19 | `touchTrigger="tap"` did not keep the hint open when tapping the token in the 390 px field. Keep the default trigger and the token's accessible description. The field uses taps to edit and remove words. |
-| Replace the on-demand toast viewport with `LayerProvider` and `useAstryxToast` | Astryx 0.7.29 trial, 2026-12-19 | The provider raised homepage JS from 538,586 to 541,283 B gzip on the same 300-item fixture, above the 539,000 B budget. Keep loading the viewport on the first notification. |
+| Replace the on-demand toast viewport with `LayerProvider` and `useAstryxToast` | Astryx 0.7.29 trial, 2026-12-19 | The provider raised homepage JS from 538,586 to 541,283 B gzip on the same 300-item fixture, above the 539,000 B budget. Keep loading the viewport on the first notification. The [0.7.30 release notes](https://github.com/meta/astryx/releases/tag/v0.7.30) report a saving for pages without `Theme`; `web/src/components/providers.tsx` renders `Theme` on every route. |
 | Add shared bases as avatar rows: まめふれんず, PlusHead, MARUBODY, Bodyset2, LSBody, EFBody, 珍飯亭ボディ | avatar research, 2026-11-21 | The owner chose not now (2026-11-21); each base would get its own page and search key |
 | Add the original Masscat (ますきゃっと, 量産型のらきゃっと) as an avatar of its own; its listings are not linked to ますきゃっとぷらす | alias measurement for migration 0032, 2026-11-21 | It was not among the measured candidates |
 | Check the gender of the 42 added avatars without one and the Hepburn romaji of the 68 whose body listing shows no Latin name | avatar research, 2026-11-21 | It needs reading the listing images and the shops' pages |
@@ -255,5 +263,4 @@ after a release.
 | Let profile matches compete with item vectors in the hybrid pool: a candidate only the profile recalled scores at most 0.45 × profile, against 0.55 × vector + 0.45 × profile for a neighbour (`crates/api/src/recommend/score.rs`). Before the exploration share, all of the Shinano hats history's hybrid top 30 were vector neighbours and 40% were accessories; the exploration share now divides down the neighbours from other subcategories, and the history's hybrid leaf share is 0.77 | For You calibration eval, 2026-12-02 | The fusion is outside the profile's calibration; changing it moves every hybrid result and needs the same holdout |
 | Leave avatar-name variants out of the tag profile: 萌対応, 萌用, sinano, kikyou and Eku3D still count as style tags, because `AvatarNames::named_in` matches names, not misspellings or a one-character name with a suffix. Dropping every BOOTH tag whose items fit one avatar at least 80% of the time was rejected (owner, 2026-12-03), because it drops 2,940 of the 11,519 tags on 20 or more items, including single-shop style tags such as ベアトップ and 市松模様 | For You calibration eval's tag affinities, development catalogue, 2026-12-02; narrowed 2026-12-03 | PR #107 already removed canonical avatar names and tag-volume saturation; if variants still interfere after production observation, add high-frequency aliases or strip `対応`/`用` suffixes before matching instead of a statistical cutoff |
 | Re-measure homepage first-load HTML (`web/tools/size.mjs`, 56,000 B budget) on the calibrated 300-item fixture with host load recorded | owned-avatars integration review, 2026-12-07 | On the 224,519-item development database over 3 reads each on the same host, `master` already reads 56,009 B and the branch reads 56,031 B (+22 B from `detail.ownedAvatar` and `detail.activeAvatar`, while JS is 534,074 B / 534,500 B and CSS is 51,846 B / 52,000 B). Checking whether the +22 B stays within the 56,000 B budget requires the 300-item fixture |
-| Load the filter row's features clause (`MultiSelector` in `web/src/components/catalog/filter/filter-clauses.tsx`) on open, or draw it with a `Selector`: `MultiSelector.js` and its `hooks.js` are 9,875 B of the home page's first-load chunks in `next analyze` (2026-12-11) | raising the budgets for Astryx 0.7.20, 2026-12-08; narrowed 2026-12-11, when the filter rail's view toggles became `CheckboxInput`s and the gesture runtime left the rail's preloads | Not measured with `check:size`, whose gzip -9 bytes read lower than the analyzer's. A `Selector` would let the clause hold one feature where it holds several, and loading on open needs a trigger the server draws without the component |
 | Make the avatar strip's cards a `SelectableCardGroup` | Astryx 0.7.20 upgrade, 2026-12-08; checked 2026-12-09 | The strip is not a single choice, as the Astryx 0.7.20 upgrade assumed: its selection is a set (`selectedAvatars` in `lib/catalog.ts` holds every avatar the URL picks and every one the query names), and a press on a selected card clears it back to "all". A radio group shows one choice and never clears one, and `type="multiple"` would toggle a card into the set where a press replaces it. So each card stays a standalone `SelectableCard` checkbox, one Tab stop each. A single-choice strip would be a product change to the picker |

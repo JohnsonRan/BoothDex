@@ -4,7 +4,6 @@ import { SKELETON_PAINTED } from "@/components/catalog/silhouette";
 import { EARLY_CLICKS } from "@/lib/early-clicks";
 import { SESSION_HINT_SCRIPT } from "@/lib/session-hint";
 import "./globals.css";
-import "./settings.css";
 import "./account.css";
 import "./catalog.css";
 import "./strip.css";

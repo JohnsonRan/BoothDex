@@ -13,12 +13,13 @@
     "check:layout": "node tools/loading-layout.cjs",
     "check:motion": "node tools/motion.cjs",
     "check:nav": "node tools/nav.cjs",
+    "lab:size": "node tools/size-fixture.mjs",
     "lab:slow-api": "node tools/slow-api.mjs",
     "format": "biome format --write"
   },
   "dependencies": {
-    "@astryxdesign/core": "^0.7.29",
-    "@astryxdesign/theme-neutral": "^0.7.29",
+    "@astryxdesign/core": "^0.7.31",
+    "@astryxdesign/theme-neutral": "^0.7.31",
     "@fontsource/figtree": "5.3.1",
     "@stylexjs/stylex": "^0.19.2",
     "lucide-react": "^1.94.0",
@@ -29,7 +30,7 @@
     "webauthn-polyfills": "^0.1.7"
   },
   "devDependencies": {
-    "@astryxdesign/cli": "0.7.29",
+    "@astryxdesign/cli": "0.7.31",
     "@biomejs/biome": "2.6.11",
     "@types/bun": "^1.5.0",
     "@types/node": "^26.6.12",

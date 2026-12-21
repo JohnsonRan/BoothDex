@@ -6,6 +6,7 @@
 // are read at a glance. Nothing in the panels is typed, so a click on the backdrop closes it like Escape does;
 // the account deletion form opens its own dialog, which keeps that click from losing a half-typed password.
 
+import "@/app/settings.css";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog } from "@astryxdesign/core/Dialog";
 import { Divider } from "@astryxdesign/core/Divider";

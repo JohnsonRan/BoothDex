@@ -8,6 +8,7 @@
 // search answers, the words it read as a model or a smart category (its `recognized`) are one token, led by the
 // model's picture or a category glyph and described as what they were read as; a model's token shows its name.
 
+import "@/app/search-suggest.css";
 import { Avatar } from "@astryxdesign/core/Avatar";
 import { Icon } from "@astryxdesign/core/Icon";
 import { IconButton } from "@astryxdesign/core/IconButton";
@@ -242,7 +243,7 @@ export function SearchSuggest({
           <>
             <TypeaheadItem
               item={row}
-              // the hook for the list's width (app/filter-row.css)
+              // the hook for the list's width (app/search-suggest.css)
               className="search-suggest"
               style={{ flex: 1, minWidth: 0 }}
               icon={

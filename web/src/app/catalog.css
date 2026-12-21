@@ -31,9 +31,7 @@ img[data-failed] {
   inline-size: var(--spacing-6);
   block-size: var(--spacing-6);
   background-color: var(--color-icon-secondary);
-  mask:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 2l20 20M10.41 10.41a2 2 0 1 1-2.83-2.83M13.5 13.5 6 21M18 12l3 3M3.59 3.59A1.99 1.99 0 0 0 3 5v14a2 2 0 0 0 2 2h14c.55 0 1.052-.22 1.41-.59M21 15V5a2 2 0 0 0-2-2H9'/%3E%3C/svg%3E")
-    center / contain no-repeat;
+  mask: url("./image-off.svg") center / contain no-repeat;
 }
 
 /* A box standing in for tiles not drawn (catalog/results/result-pages.tsx, page-tiles.tsx): their silhouettes,
@@ -46,15 +44,6 @@ img[data-failed] {
   mask-repeat: space repeat;
 }
 
-/* The item dialog's favourite and copy buttons (item/item-info.tsx): each label (the Button's text span, beside its
-   icon's) trimmed to its capitals and baseline, so the Button centres the text's middle on its icon's. In the full line
-   box the text stood 1.5-2.3 px above the heart. Both are trimmed, so the two labels keep one baseline. The span clips
-   its overflow (the Button's truncation), so equal padding gives the trimmed box back its line's height: the glyphs
-   above the capitals and below the baseline stay inside it, and its middle stays the capitals' middle. */
-.item-acts .astryx-button > span > span:not(:has(svg)) {
-  text-box: trim-both cap alphabetic;
-  padding-block: calc((1lh - 1cap) / 2);
-}
 /* A tile's cover cell (catalog/results/item-tile.tsx): the cover, the second image over it and the badges along
    its lower edge share one grid area, so none of them is positioned. The second image has no address until a
    pointer first rests on the tile (item/item-host.tsx), and shows only while one does. */
