@@ -1,0 +1,25 @@
+/* Keep the Tokenizer on the plain field's single line. A long token scrolls instead of shrinking down
+   to its picture and × on a phone. The folded "+N more" list keeps the cap. */
+.filter-search .astryx-tokenizer {
+  block-size: var(--size-element-sm);
+  padding-block: 0;
+  align-items: center;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.filter-search .astryx-token {
+  flex-shrink: 0;
+}
+.filter-search .astryx-tokenizer > span:has(.astryx-token) {
+  max-width: none;
+}
+
+/* Suggestions carry pictures, titles and prices, so the list can be wider than the field. A token's
+   tooltip is also a popover in the field and keeps its own size. */
+.filter-search [popover]:not(.astryx-tooltip) {
+  width: min(36rem, calc(100dvw - 2rem));
+}
+.filter-search .astryx-typeahead-dropdown {
+  max-height: 60dvh;
+}

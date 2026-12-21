@@ -314,6 +314,9 @@
   min-width: 7.5rem;
   width: 7.5rem;
   transition: width var(--duration-fast) var(--ease-standard);
+  @media (prefers-reduced-motion: reduce) {
+    transition-duration: 0s;
+  }
 }
 .filter-search:focus-within {
   width: 15rem;
@@ -328,39 +331,6 @@
 }
 .filter-search[data-query]:focus-within {
   width: clamp(15rem, var(--search-width) + 6rem, 28rem);
-}
-.filter-search .astryx-tokenizer {
-  block-size: var(--size-element-sm);
-  padding-block: 0;
-  align-items: center;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.filter-search .astryx-token {
-  flex-shrink: 0;
-}
-/* The Tokenizer caps each token's wrapper at the field's width (core src/Tokenizer/Tokenizer.tsx:404-410), which
-   in a phone's 7.5rem field squeezes a token of a few words down to its picture and ×. Uncapped, a
-   token keeps its words and the field scrolls them. The folded "+N more" list keeps the cap. */
-.filter-search .astryx-tokenizer > span:has(.astryx-token) {
-  max-width: none;
-}
-.filter-search {
-  @media (prefers-reduced-motion: reduce) {
-    transition-duration: 0s;
-  }
-}
-
-/* The search suggestions (catalog/search/search-suggest.tsx). The Typeahead's list takes the field's width and 300 px of
-   height; its rows carry pictures, titles and prices, so it gets the old quick search's card instead: 36rem wide
-   (within the viewport, the whole width on a phone) and up to 60% of the viewport tall. Not a token's tooltip,
-   also a popover in the field, which keeps its own size. */
-.filter-search [popover]:not(.astryx-tooltip) {
-  width: min(36rem, calc(100dvw - 2rem));
-}
-.filter-search .astryx-typeahead-dropdown {
-  max-height: 60dvh;
 }
 
 /* The refresh progress on the filter band's bottom edge (catalog/refresh.tsx), by its theme hooks and only here:

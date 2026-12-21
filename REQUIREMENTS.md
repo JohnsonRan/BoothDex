@@ -52,6 +52,12 @@ A test suite that runs past its limit is made faster before tests are added. The
 home page are set in `web/tools/size.mjs`, which records each measurement and each owner ruling
 that raised one.
 
+`bun run lab:size` measures a local build against fixed responses for 300 synthetic items. It does not
+replace checks with the API and a populated database. On 2026-12-21, with Astryx 0.7.31, loading the feature
+picker and surface-specific styles on demand and serving the failed-image mask separately took first-load
+HTML from 33,922 to 33,852 B, JS from 539,542 to 530,452 B and CSS from 60,483 to 59,992 B
+(three reads per build on the same host, CPU load 4 to 7 %). The budgets did not change.
+
 ## Database benchmark
 
 `scripts/bench/run.sh` measures the database side of opening an item, trimming viewed items, reading and changing

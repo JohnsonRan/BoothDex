@@ -15,12 +15,14 @@
   --color-border-control: var(--color-icon-secondary);
 }
 
-/* Documented deviation (docs/TEMPLATE-MAP.md): the page density. The root font size is the template's 100 % up
-   to a 1440 px window and grows with the window to 115 % at 2560 px (a 4K screen at 150 % display scaling), the
-   owner's best view on a wide screen, so a smaller window keeps the template's density (owner, 2026-11-13). Every
-   rem token (type, spacing, radius, icons) follows it. The 100 % term keeps a larger browser default font in
-   effect, and the clamp's floor keeps zoom working. Control heights are px in Astryx (28/32/36), so they are
-   restated in rem to scale with the text they hold. Viewport breakpoints stay px. */
+/* Astryx control heights (28/32/36 px) scale with the text; viewport breakpoints stay in px. */
+:root,
+[data-astryx-theme] {
+  --size-element-sm: 1.75rem;
+  --size-element-md: 2rem;
+  --size-element-lg: 2.25rem;
+}
+
 /* The colour scheme of a Theme's element follows its data-theme alone, as Theme's own styles set it per mode, so a
    mode switch shows at once from the attributes (components/providers.tsx showLook) and React's render
    of it follows in a transition. Unlayered, so it wins over those styles' layer. */
@@ -40,6 +42,9 @@
    insets keep the content clear of them. */
 html {
   background-color: var(--color-background-surface);
+  /* Keep the browser's font setting up to 1440 px and scale rem tokens to 115 % at 2560 px
+     (owner, 2026-11-13). The floor preserves zoom and larger browser defaults. */
+  font-size: clamp(100%, calc(100% + (100vw - 1440px) * 0.0021429), 115%);
 }
 body {
   padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
@@ -66,16 +71,6 @@ html[data-black] [data-astryx-theme][data-theme="dark"] {
     --color-background-muted: #111;
     --color-background-popover: #111;
   }
-}
-
-html {
-  font-size: clamp(100%, calc(100% + (100vw - 1440px) * 0.0021429), 115%);
-}
-:root,
-[data-astryx-theme] {
-  --size-element-sm: 1.75rem;
-  --size-element-md: 2rem;
-  --size-element-lg: 2.25rem;
 }
 
 /* Documented deviation (docs/TEMPLATE-MAP.md): on phones the top bar shows only the logo, as on master, so the

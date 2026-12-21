@@ -8,6 +8,7 @@
 // Badges, the avatar-fit Banner, and Buy on Booth / favourite / copy link / own avatar as the actions. Phones get the
 // actions in the dialog's footer instead (PhoneBar).
 
+import "@/app/item-info.css";
 import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Icon } from "@astryxdesign/core/Icon";
