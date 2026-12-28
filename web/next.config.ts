@@ -29,8 +29,8 @@ const SHARP = "node_modules/sharp/package.json";
 const SHARE_IMAGE_INPUTS = [
   "src/app/og.png/route.tsx",
   "src/lib/seo.ts",
-  "node_modules/@fontsource/figtree/files/figtree-latin-500-normal.woff",
-  "node_modules/@fontsource/figtree/files/figtree-latin-700-normal.woff",
+  "node_modules/@fontsource/figtree/files/figtree-latin-500-normal.woff2",
+  "node_modules/@fontsource/figtree/files/figtree-latin-700-normal.woff2",
   "node_modules/next/dist/compiled/@vercel/og/index.node.js",
   "node_modules/next/dist/compiled/@vercel/og/resvg.wasm",
   SHARP,
