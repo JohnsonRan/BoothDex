@@ -22,7 +22,7 @@ chrono.workspace = true
 form_urlencoded = "1"
 ml-dsa = { version = "0.1.2", default-features = false, features = ["alloc"] }
 lindera = { version = "7.4", features = ["embed-ipadic", "embed-cc-cedict"] }
-mimalloc = "0.1.52"
+mimalloc = "3.7"
 p384 = { version = "0.14", features = ["ecdsa"] }
 passkey-auth = { version = "0.3.2", features = ["pqc", "es384"] }
 moka = { version = "0.12", features = ["sync"] }
@@ -46,6 +46,6 @@ unicode-normalization = "0.1"
 boothdex-core = { workspace = true, features = ["test-util"] }
 ed25519-dalek = "3"
 p256 = { version = "0.14", features = ["ecdsa"] }
-jsonschema = { version = "0.66.1", default-features = false }
+jsonschema = { version = "0.68", default-features = false }
 ts-rs = { version = "12", features = ["chrono-impl", "serde-json-impl"] }
 yaml_serde = "0.10.7"

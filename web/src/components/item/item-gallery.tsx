@@ -213,6 +213,8 @@ export function ItemGallery({
                   padding={THUMB_PADDING}
                   width="100%"
                   height="100%"
+                  // the selection ring shows the state; a checkbox beside the image would shrink it
+                  renderIndicator={() => null}
                 >
                   {/* template thumbImage, over its loading Skeleton, inside the selection ring */}
                   <SkeletonImage

@@ -270,7 +270,7 @@ python3 scripts/check-requirements.py && python3 scripts/test_check_requirements
 cd web && bun test && bunx next typegen && bunx tsc --noEmit && bunx biome check
 ```
 
-In `web/`, run `bun run build && bun run lab:size` to measure the homepage three times with 300 synthetic items. The lab serves the build on loopback and substitutes catalogue and exchange-rate responses. It needs no running API. For a running local site, use `bun run check:size http://127.0.0.1:3100/` instead.
+In `web/`, `bun run build` also drops the Astryx styles of components the site does not use; `bun run dev` keeps them all. Run `bun run build && bun run lab:size` to measure the homepage three times with 300 synthetic items. The lab serves the build on loopback and substitutes catalogue and exchange-rate responses. It needs no running API. For a running local site, use `bun run check:size http://127.0.0.1:3100/` instead.
 
 ## API
 

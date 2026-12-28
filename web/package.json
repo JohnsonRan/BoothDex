@@ -5,7 +5,7 @@
   "license": "AGPL-3.0-or-later",
   "scripts": {
     "dev": "next dev -p 3100",
-    "build": "next build",
+    "build": "bun tools/astryx-css.mjs && ASTRYX_CSS=./node_modules/.cache/astryx.css next build",
     "start": "next start -p 3100",
     "lint": "biome check",
     "check:size": "node tools/size.mjs",
@@ -18,25 +18,30 @@
     "format": "biome format --write"
   },
   "dependencies": {
-    "@astryxdesign/core": "^0.7.31",
-    "@astryxdesign/theme-neutral": "^0.7.31",
-    "@fontsource/figtree": "5.3.1",
+    "@astryxdesign/core": "^0.7.36",
+    "@astryxdesign/theme-neutral": "^0.7.36",
+    "@fontsource/figtree": "6.0.0",
     "@stylexjs/stylex": "^0.19.2",
-    "lucide-react": "^1.94.0",
+    "lucide-react": "^1.96.0",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "recharts": "3.11.3",
-    "webauthn-polyfills": "^0.1.7"
+    "webauthn-polyfills": "^0.1.7",
+    "woff2-encoder": "^2.0.0"
   },
   "devDependencies": {
-    "@astryxdesign/cli": "0.7.31",
-    "@biomejs/biome": "2.6.11",
+    "@astryxdesign/cli": "0.7.36",
+    "@biomejs/biome": "2.6.12",
     "@types/bun": "^1.5.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "postcss": "^8.5.35",
     "typescript": "^7.1.2"
+  },
+  "overrides": {
+    "htmlparser2": "^11.0.0"
   },
   "packageManager": "bun@1.5.0",
   "ignoreScripts": [

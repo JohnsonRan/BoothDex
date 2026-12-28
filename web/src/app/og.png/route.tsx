@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
+import decompress from "woff2-encoder/decompress";
 import { SHARE_IMAGE } from "@/lib/seo";
 
 // The home page's link preview picture (SHARE_IMAGE in lib/seo.ts), drawn once at build time: the mark and name,
@@ -10,12 +11,17 @@ import { SHARE_IMAGE } from "@/lib/seo";
 // next/og lays out plain elements with inline styles only, so this file cannot use Astryx components or tokens:
 // the colours below are neutral's, named after their tokens.
 
-// the site's typeface (layout.tsx); next/og reads WOFF but not WOFF2, which next/font serves
-const font = (weight: 500 | 700) =>
-  readFile(
-    join(
-      process.cwd(),
-      `node_modules/@fontsource/figtree/files/figtree-latin-${weight}-normal.woff`,
+// the site's typeface (layout.tsx); its package ships WOFF2 only, which next/og cannot read, so each file is
+// unpacked to TrueType first
+const font = async (weight: 500 | 700) =>
+  Buffer.from(
+    await decompress(
+      await readFile(
+        join(
+          process.cwd(),
+          `node_modules/@fontsource/figtree/files/figtree-latin-${weight}-normal.woff2`,
+        ),
+      ),
     ),
   );
 const [medium, bold] = await Promise.all([font(500), font(700)]);

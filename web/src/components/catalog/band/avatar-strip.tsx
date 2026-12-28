@@ -488,6 +488,8 @@ function Tile({
           padding={THUMB_PADDING}
           width="100%"
           height="100%"
+          // the image fills the card and the selection ring shows its state; a checkbox beside it would shrink it
+          renderIndicator={() => null}
           className="strip-card"
         >
           {image(THUMB_RADIUS)}

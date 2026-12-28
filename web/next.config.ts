@@ -29,8 +29,8 @@ const SHARP = "node_modules/sharp/package.json";
 const SHARE_IMAGE_INPUTS = [
   "src/app/og.png/route.tsx",
   "src/lib/seo.ts",
-  "node_modules/@fontsource/figtree/files/figtree-latin-500-normal.woff",
-  "node_modules/@fontsource/figtree/files/figtree-latin-700-normal.woff",
+  "node_modules/@fontsource/figtree/files/figtree-latin-500-normal.woff2",
+  "node_modules/@fontsource/figtree/files/figtree-latin-700-normal.woff2",
   "node_modules/next/dist/compiled/@vercel/og/index.node.js",
   "node_modules/next/dist/compiled/@vercel/og/resvg.wasm",
   SHARP,
@@ -68,6 +68,10 @@ const nextConfig: NextConfig = {
     // the theme's font stylesheet is a render-blocking Google Fonts @import; Figtree comes from next/font
     resolveAlias: {
       "@astryxdesign/theme-neutral/fonts.css": "./src/app/theme-fonts.css",
+      // `bun run build` names a copy without the rules of unused components (tools/astryx-css.mjs)
+      ...(process.env.ASTRYX_CSS && {
+        "@astryxdesign/core/astryx.css": process.env.ASTRYX_CSS,
+      }),
     },
   },
   async headers() {

@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 20
     env:
       # the Redocly CLI that lints docs/openapi.yaml, and its self-test
-      REDOCLY: "@redocly/cli@2.97.0"
+      REDOCLY: "@redocly/cli@2.99.0"
     services:
       postgres:
         image: pgvector/pgvector:pg19
@@ -55,7 +55,7 @@ jobs:
       # seconds, so it runs every time instead of only when the lint's configuration changes.
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
       - run: npx --yes "$REDOCLY" lint docs/openapi.yaml
       - run: scripts/lint-spec-selftest.sh
       # the container images encode AVIF with libaom (imgproxy's libavif feature); the plain build above uses rav1e

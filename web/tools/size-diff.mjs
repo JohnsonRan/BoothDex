@@ -4,6 +4,8 @@
 // `check:size` reads over budget, before a budget raise is proposed.
 //   on the base:   bunx next analyze --output --snapshot base && bunx next analyze export --snapshot base > base.jsonl
 //   on the change: the same with `head`, then: node tools/size-diff.mjs base.jsonl head.jsonl
+// `next analyze` counts Astryx's whole stylesheet. To count what ships, first run `bun tools/astryx-css.mjs` and set
+// ASTRYX_CSS as the `build` script does.
 // The analyzer makes its own build: its chunk names differ from `next build`'s, and its per-module sizes sum higher
 // than the gzip -9 bytes `check:size` reads (554,067 B of JS against 521,999 B on 2026-11-14), so the totals here
 // explain a reading of `check:size` and never replace it.
