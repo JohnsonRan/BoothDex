@@ -7,7 +7,7 @@
 # against, libavif16 in its runtime image.
 FROM docker.io/library/rust:1-trixie AS chef
 RUN apt-get update && apt-get install -y --no-install-recommends libavif-dev pkg-config && rm -rf /var/lib/apt/lists/* \
- && cargo install cargo-chef --version 0.1.78 --locked
+ && cargo install cargo-chef --version 0.1.79 --locked
 WORKDIR /src
 
 FROM chef AS planner
