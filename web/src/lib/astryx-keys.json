@@ -1,5 +1,5 @@
 {
-  "astryx": "0.7.31",
+  "astryx": "0.7.36",
   "imports": [
     "AlertDialog#AlertDialog",
     "AppShell#AppShell",

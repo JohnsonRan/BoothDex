@@ -137,6 +137,8 @@ export function ThemeChoiceCards({
             value={m.value}
             label={t(m.label)}
             padding={2}
+            // the selection ring shows the state; a radio beside the preview would shrink it
+            renderIndicator={() => null}
           >
             <VStack gap={1.5}>
               <ThemePreviewMock scheme={m.value} />

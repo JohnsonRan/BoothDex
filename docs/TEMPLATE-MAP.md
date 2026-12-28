@@ -223,6 +223,9 @@ Templates are read from `node_modules/@astryxdesign/cli/assets/templates/` (@ast
   Astryx update.
 - Avatar strip: `SelectableCard` is documented for multi-select; the strip is single-select (one avatar or
   all). Kept because it is the component with a selected state for media cards; ClickableCard has none.
+- Card indicators: since Astryx 0.7.33 a `SelectableCard` draws a checkbox or radio beside its content. The avatar
+  strip, the item gallery's thumbnails and the theme cards pass a `renderIndicator` that draws nothing: the
+  indicator takes width from the image, and the selection ring already shows the state.
 - Strip toggle in the toolbar (`strip-toggle.tsx`; owner 2026-11-09: 「要不试试看直接放上门的收藏那里」): block
   `CollapsibleHookUsage` puts its trigger above its content; here the trigger is last in the filter toolbar's end
   cluster, after the saved-views toggle, so it stays in one place while the strip shrinks under the toolbar or
