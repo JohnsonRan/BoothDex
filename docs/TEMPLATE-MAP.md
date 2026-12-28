@@ -17,7 +17,9 @@ Template names are the ids from `bunx astryx template --list` (page templates) o
    measured on 2026-11-06 and not adopted: under Turbopack it emits the same stylesheet (240,691 B, 40.0 KB gz,
    against 241,014 B / 39.9 KB gz prebuilt); under webpack 189,870 B / 38.6 KB gz, still every rule of the package
    (both compile every source file of `@astryxdesign/*`, not only the imported ones), at the cost of Turbopack and
-   `next/font`.
+   `next/font`. One exception (owner, 2026-12-28: 「做进项目」): `bun run build` leaves out of the prebuilt
+   stylesheet the rules whose classes no imported component names (`web/tools/astryx-css.mjs`). The rules it keeps
+   are unchanged, and `next dev` loads the whole stylesheet.
 2. Every screen starts from an Astryx page template; parts it lacks come from template blocks. Layout comes
    from the template, features from the old site. A surface no template covers is listed as a gap, not invented.
 3. Every UI element is an Astryx component; site components only compose them. No theme overrides except

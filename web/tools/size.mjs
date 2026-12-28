@@ -77,7 +77,12 @@ const page = new URL(process.argv[2] ?? "http://127.0.0.1:3100/");
 // Astryx 0.7.31, before and after deferring MultiSelector and surface styles and splitting out the failed-image
 // mask: 33,922 / 539,542 / 60,483 to 33,852 / 530,452 / 59,992 B. Three lab:size reads per build on one host,
 // CPU load 4 to 7 % (2026-12-21). The synthetic catalogue is for comparisons, not a live-title HTML baseline.
-const BUDGET = { html: 53_000, js: 539_000, css: 60_000 };
+// Astryx 0.7.36: 33,851 / 530,454 / 59,992 to 34,223 / 526,815 / 61,296 B. Three lab:size reads per build on one
+// host with the official Node 26.15.1 build, CPU load 29 to 49 % (2026-12-28). size-diff.mjs attributes the CSS
+// growth to Astryx core and the neutral theme. Without the rules of unused components (astryx-css.mjs), CSS reads
+// 50,684 B, and 50,852 B with Homebrew's Node 26.15.1 (3 reads each, same host, CPU load 28 to 36 %): CSS down to
+// 51,000, HTML and JS unchanged (owner, 2026-12-28: "做进项目").
+const BUDGET = { html: 53_000, js: 539_000, css: 51_000 };
 
 const gz = (buf) => gzipSync(buf, { level: 9 }).length;
 const fixture = process.argv.includes("--fixture");

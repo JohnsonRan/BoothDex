@@ -68,6 +68,10 @@ const nextConfig: NextConfig = {
     // the theme's font stylesheet is a render-blocking Google Fonts @import; Figtree comes from next/font
     resolveAlias: {
       "@astryxdesign/theme-neutral/fonts.css": "./src/app/theme-fonts.css",
+      // `bun run build` names a copy without the rules of unused components (tools/astryx-css.mjs)
+      ...(process.env.ASTRYX_CSS && {
+        "@astryxdesign/core/astryx.css": process.env.ASTRYX_CSS,
+      }),
     },
   },
   async headers() {
