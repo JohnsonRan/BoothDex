@@ -43,7 +43,8 @@ async fn retry_test_server(
     let app = axum::Router::new().fallback(move || {
         count.fetch_add(1, Ordering::Relaxed);
         async move {
-            let mut response = (status, "busy").into_response();
+            // keeps the connection out of the client's pool, whose 90 s idle timer a paused test clock can jump to
+            let mut response = (status, [("connection", "close")], "busy").into_response();
             if let Some(wait) = retry_after {
                 response
                     .headers_mut()
