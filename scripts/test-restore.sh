@@ -26,8 +26,11 @@ fi
 trap '"$podman" rm -f "$name" >/dev/null 2>&1 || true' EXIT
 publish=()
 [ -n "${WORKER_BIN:-}" ] && publish=(-p "127.0.0.1:$port:5432")
-"$podman" run -d --name "$name" "${publish[@]}" -e POSTGRES_DB=catalogue -e POSTGRES_USER=catalogue \
-  -e POSTGRES_PASSWORD=x docker.io/pgvector/pgvector:pg19 >/dev/null || cannot "could not start Postgres"
+# With the default 64 MB, the graph of items_embedding_idx does not fit in memory, and building that index takes most of
+# the restore. Its parallel build keeps the graph in shared memory, so /dev/shm must hold maintenance_work_mem.
+"$podman" run -d --name "$name" --shm-size=2g "${publish[@]}" -e POSTGRES_DB=catalogue -e POSTGRES_USER=catalogue \
+  -e POSTGRES_PASSWORD=x docker.io/pgvector/pgvector:pg19 -c maintenance_work_mem=1GB >/dev/null ||
+  cannot "could not start Postgres"
 psql() { "$podman" exec -i "$name" psql -U catalogue -d catalogue -tA "$@"; }
 # TCP, not the socket: the image's first-start setup runs a server on the socket only, then restarts it
 ready=
